@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use melodia_model::{
-    Anchor, Document, EntryId, Fraction, Ids, Line, Measure, Note, NoteId, Passage,
+    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, Layout, Line, Measure,
+    Note, NoteId, Offset, Passage,
 };
 
 use crate::find::{self, Slot};
@@ -30,6 +31,20 @@ enum Old {
     Lines {
         piece: usize,
         lines: Vec<Line>,
+    },
+    /// The score or a part.
+    Layout {
+        index: usize,
+        layout: Box<Layout>,
+    },
+    /// The score and all parts.
+    Layouts(Vec<Layout>),
+    /// Something that was moved by hand in the score or a part.
+    Move {
+        layout: usize,
+        element: Element,
+        handle: Handle,
+        offset: Option<Offset>,
     },
 }
 
@@ -69,8 +84,45 @@ impl Old {
                 std::mem::swap(&mut document.pieces[piece].lines, &mut lines);
                 Self::Lines { piece, lines }
             }
+            Self::Layout { index, mut layout } => {
+                std::mem::swap(&mut document.layouts[index], &mut *layout);
+                Self::Layout { index, layout }
+            }
+            Self::Layouts(mut layouts) => {
+                std::mem::swap(&mut document.layouts, &mut layouts);
+                Self::Layouts(layouts)
+            }
+            Self::Move {
+                layout,
+                element,
+                handle,
+                offset,
+            } => {
+                let moves = &mut document.layouts[layout].adjustments;
+                let offset = place_by_hand(moves, element, handle, offset);
+                Self::Move {
+                    layout,
+                    element,
+                    handle,
+                    offset,
+                }
+            }
         }
     }
+}
+
+/// Moves something, or puts it back, and returns how far it was moved.
+fn place_by_hand(
+    moves: &mut Adjustments,
+    element: Element,
+    handle: Handle,
+    offset: Option<Offset>,
+) -> Option<Offset> {
+    let old = moves.reset(element, handle);
+    if let Some(offset) = offset {
+        moves.set(element, handle, offset);
+    }
+    old
 }
 
 /// Everything that one step replaced, in order.
@@ -175,6 +227,48 @@ impl<'a> Change<'a> {
         lines
     }
 
+    /// The score or a part, to change.
+    pub(crate) fn layout(&mut self, index: usize) -> &mut Layout {
+        // Later entries of the log are put back first, so once is only enough
+        // if this was the last.
+        let is_kept = |old: &Old| matches!(old, Old::Layout { index: i, .. } if *i == index);
+        let layout = &mut self.document.layouts[index];
+        if !self.log.last().is_some_and(is_kept) {
+            self.log.push(Old::Layout {
+                index,
+                layout: Box::new(layout.clone()),
+            });
+        }
+        layout
+    }
+
+    /// The list of the score and its parts, to change.
+    pub(crate) fn layouts(&mut self) -> &mut Vec<Layout> {
+        let layouts = &mut self.document.layouts;
+        self.log.push(Old::Layouts(layouts.clone()));
+        layouts
+    }
+
+    /// Moves something in the score or a part, or puts it back.
+    pub(crate) fn move_by_hand(
+        &mut self,
+        layout: usize,
+        element: Element,
+        handle: Handle,
+        to: Option<Offset>,
+    ) {
+        let moves = &mut self.document.layouts[layout].adjustments;
+        let offset = place_by_hand(moves, element, handle, to);
+        if offset != to {
+            self.log.push(Old::Move {
+                layout,
+                element,
+                handle,
+                offset,
+            });
+        }
+    }
+
     /// Changes a row of entries as a tree. A row that ends up empty in a second
     /// voice goes away.
     pub(crate) fn entries<T>(
@@ -236,6 +330,10 @@ impl<'a> Change<'a> {
     /// the score is as it was.
     pub(crate) fn finish(mut self) -> Option<(Log, Changed)> {
         self.remove_loose_lines();
+        let is_layout =
+            |old: &&Old| matches!(old, Old::Layout { .. } | Old::Layouts(_) | Old::Move { .. });
+        // With more than one, each only makes sense after the others.
+        let is_only_one = self.log.iter().filter(is_layout).count() == 1;
         self.log.retain(|old| match old {
             Old::Measure {
                 piece,
@@ -246,7 +344,10 @@ impl<'a> Change<'a> {
                 let now = self.document.pieces[*piece].measures.get(*index);
                 now != Some(measure)
             }
-            Old::Measures { .. } => true,
+            Old::Measures { .. } | Old::Move { .. } => true,
+            Old::Layout { .. } | Old::Layouts(_) if !is_only_one => true,
+            Old::Layout { index, layout } => self.document.layouts.get(*index) != Some(layout),
+            Old::Layouts(layouts) => self.document.layouts != *layouts,
             Old::Lines { piece, lines } => self.document.pieces[*piece].lines != *lines,
         });
         if self.log.is_empty() {
@@ -263,7 +364,7 @@ impl<'a> Change<'a> {
         for old in &self.log {
             touched.extend(match old {
                 Old::Measure { piece, .. } | Old::Measures { piece, .. } => Some(*piece),
-                Old::Lines { .. } => None,
+                _ => None,
             });
         }
         for piece in touched {
@@ -273,7 +374,7 @@ impl<'a> Change<'a> {
                 let measures = match old {
                     Old::Measure { measure, .. } => std::slice::from_ref(&**measure),
                     Old::Measures { measures, .. } => measures.as_slice(),
-                    Old::Lines { .. } => continue,
+                    _ => continue,
                 };
                 held.extend(measures.iter().flat_map(entry_ids));
             }
@@ -319,7 +420,9 @@ impl<'a> Change<'a> {
                     }
                     changed.insert(measure.id);
                 }
-                Old::Measures { .. } => return Changed::Everything,
+                Old::Measures { .. } | Old::Layout { .. } | Old::Layouts(_) | Old::Move { .. } => {
+                    return Changed::Everything;
+                }
                 Old::Lines { piece, lines } => {
                     let now = &self.document.pieces[*piece];
                     let lost = lines.iter().filter(|line| !now.lines.contains(line));

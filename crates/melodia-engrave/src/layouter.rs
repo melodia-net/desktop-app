@@ -430,8 +430,10 @@ impl Lines {
                 block.gap += mm(12);
             }
             block.fixed = settings.and_then(|own| own.distance);
+            let starts_page = settings.is_some_and(|own| own.start == SystemStart::Page);
+            block.blank_pages = settings.map_or(0, |own| own.blank_pages);
             block.starts_page =
-                first > 0 && settings.is_some_and(|own| own.start == SystemStart::Page);
+                (first > 0 || !is_first_piece) && (starts_page || block.blank_pages > 0);
         }
     }
 }

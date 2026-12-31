@@ -7,7 +7,7 @@ use melodia_model::{Barline, Fraction, Measure, MeasureId};
 use crate::change::Change;
 use crate::command::Refusal;
 use crate::enter::Written;
-use crate::find;
+use crate::{find, pages};
 
 /// Far more than any score has, and few enough to fit in memory.
 const MOST: usize = 10_000;
@@ -70,6 +70,11 @@ pub(crate) fn insert(
         let more = u16::try_from(count).unwrap_or(u16::MAX);
         ending.measures = ending.measures.saturating_add(more);
     }
+    if index == 0
+        && let Some(first) = new.first()
+    {
+        pages::hand_on(change, piece, 0, first.id);
+    }
     change.replace_measures(piece, index..index, new);
     Ok((None, None))
 }
@@ -87,6 +92,10 @@ pub(crate) fn delete(change: &mut Change<'_>, measures: &[MeasureId]) -> Result<
         }
         keep_signatures(change, piece, index);
         keep_ending(change, piece, index);
+        if let Some(next) = change.document().pieces[piece].measures.get(index + 1) {
+            let next = next.id;
+            pages::hand_on(change, piece, index, next);
+        }
         change.replace_measures(piece, index..index + 1, Vec::new());
     }
     Ok((None, None))

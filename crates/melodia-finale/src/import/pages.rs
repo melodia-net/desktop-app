@@ -55,6 +55,9 @@ impl Importer<'_> {
         self.page_format(part, size, layout);
         if part.layout_known {
             in_piece.systems = self.systems(part, &staves, size);
+            if !in_piece.systems.is_empty() {
+                layout.blank_pages_after = blank_pages(part.pages.iter().rev());
+            }
         }
         layout.pieces.insert(piece.id, in_piece);
         self.page_texts(part, layout);
@@ -93,6 +96,13 @@ impl Importer<'_> {
             let mut pages = part.pages.iter();
             pages.any(|page| page.first_system == Some(system))
         };
+        let blank_before = |system: i64| {
+            let own = part
+                .pages
+                .iter()
+                .position(|page| page.first_system == Some(system));
+            blank_pages(part.pages[..own.unwrap_or(0)].iter().rev())
+        };
         let mut above = None;
         for system in &part.systems {
             let Some(&index) = self.places.get(&system.from_measure) else {
@@ -109,6 +119,7 @@ impl Importer<'_> {
                 } else {
                     SystemStart::System
                 },
+                blank_pages: if new_page { blank_before(system.id) } else { 0 },
                 locked: true,
                 indent_left: (system.left != 0).then(|| units(system.left)),
                 indent_right: (system.right != 0).then(|| units(system.right)),
@@ -122,15 +133,21 @@ impl Importer<'_> {
                 if let Some(staff) = self.staff(staff) {
                     let distance = (distance != top).then(|| units(distance.saturating_sub(top)));
                     let visible = None;
-                    settings
-                        .staves
-                        .insert(staff, SystemStaff { distance, visible });
+                    settings.staves.insert(
+                        staff,
+                        SystemStaff {
+                            distance,
+                            visible,
+                            size: None,
+                        },
+                    );
                 }
             }
             // Finale leaves out empty staves where that was asked for.
             for &staff in staves {
                 settings.staves.entry(staff).or_insert(SystemStaff {
                     distance: None,
+                    size: None,
                     visible: Some(false),
                 });
             }
@@ -188,6 +205,12 @@ impl Importer<'_> {
             });
         }
     }
+}
+
+/// How many pages without music come first.
+fn blank_pages<'a>(pages: impl Iterator<Item = &'a Page>) -> u16 {
+    let blank = pages.take_while(|page| page.first_system.is_none());
+    small(i64::try_from(blank.count()).unwrap_or_default())
 }
 
 fn margins(page: &Page) -> Margins {

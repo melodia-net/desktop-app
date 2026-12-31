@@ -705,6 +705,7 @@
             "systems": {
               "8": {
                 "start": "page",
+                "blank_pages": 2,
                 "locked": true,
                 "indent_left": 3628,
                 "indent_right": 0,
@@ -713,6 +714,7 @@
                 "staves": {
                   "5": {
                     "distance": 6531,
+                    "size": 80,
                     "visible": false
                   }
                 }
@@ -724,6 +726,7 @@
             "excluded": true
           }
         },
+        "blank_pages_after": 1,
         "texts": [
           {
             "id": 9,

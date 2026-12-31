@@ -114,6 +114,34 @@ fn lines_end_exactly_at_the_margin() {
 }
 
 #[test]
+fn pages_can_be_left_empty() {
+    let mut document = piano(6, &[NoteValue::Quarter; 4]);
+    document.add_usual_texts();
+    let (first, last) = (0, 5);
+    let settings = |blank_pages| SystemSettings {
+        start: SystemStart::Page,
+        blank_pages,
+        ..SystemSettings::default()
+    };
+    let ids = [first, last].map(|index| document.pieces[0].measures[index].id);
+    let mut own = PieceLayout::default();
+    own.systems.insert(ids[0], settings(1));
+    own.systems.insert(ids[1], settings(2));
+    document.layouts[0]
+        .pieces
+        .insert(document.pieces[0].id, own);
+    document.layouts[0].blank_pages_after = 1;
+    let pages = layout(&document);
+    let counts: Vec<_> = pages.iter().map(|page| page.measures.len()).collect();
+    assert_eq!(counts, [0, 5, 0, 0, 1, 0]);
+    // Page numbers go on.
+    assert!(!pages[3].instructions.is_empty());
+    let margin = document.layouts[0].page.margins.top;
+    let below = pages[1].measures[0].top_left.y - margin;
+    assert!(below < Length::from_mm(20), "no title is on this page");
+}
+
+#[test]
 fn a_tie_over_a_line_break_has_two_parts() {
     let mut document = piano(2, &[NoteValue::Whole]);
     let second = document.pieces[0].measures[1].id;

@@ -2,11 +2,11 @@ use std::fmt;
 use std::sync::Arc;
 
 use melodia_model::{
-    AccidentalDisplay, Alteration, Beam, Duration, EntryId, Grace, MeasureId, NoteId, Pitch,
-    StemDirection, Tie, Tuplet,
+    AccidentalDisplay, Alteration, Beam, Duration, EntryId, Grace, LayoutId, MeasureId, NoteId,
+    Pitch, StemDirection, Tie, Tuplet,
 };
 
-use crate::{Changed, Clip, Corner, Place, Region};
+use crate::{Changed, Clip, Corner, LayoutEdit, NewPart, Place, Region};
 
 /// A change to a score.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +110,20 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Changes the pages of the score or of a part. The music stays the same.
+    EditLayout {
+        /// The score or the part.
+        layout: LayoutId,
+        /// What to change.
+        edit: LayoutEdit,
+    },
+    /// Adds linked parts after the others. See
+    /// [`missing_parts`](crate::missing_parts).
+    AddParts(Vec<NewPart>),
+    /// Takes linked parts away. The music stays in the score.
+    RemoveParts(Vec<LayoutId>),
+    /// Puts the linked parts in this order.
+    OrderParts(Vec<LayoutId>),
 }
 
 /// An entry that is about to be written.

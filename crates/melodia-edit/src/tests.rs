@@ -8,6 +8,7 @@ use melodia_model::{
 use super::*;
 
 mod clip;
+mod pages;
 mod simple;
 
 /// A score of one staff with four measures, which starts with some music.
