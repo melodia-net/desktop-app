@@ -29,6 +29,7 @@ mod prompt;
 mod save;
 mod selecting;
 mod sheet;
+mod signing;
 mod speedy;
 mod text;
 mod theme;
@@ -64,6 +65,7 @@ use print::PrintDialog;
 use prompt::{Prompt, Question};
 use selecting::Selecting;
 use sheet::Arrangement;
+use signing::Signing;
 use text::Text;
 use tool::Tool;
 use wizard::Wizard;
@@ -156,6 +158,10 @@ pub struct App {
     speedy: SpeedyEntry,
     letters: speedy::Letters,
     selecting: Selecting,
+    /// The open dialog for a clef, key or time signature.
+    signing: Option<Signing>,
+    /// The letter or digit that is held down in a tool that knows such keys.
+    held: Option<char>,
     /// Whether clicks in Simple Entry take notes out.
     erases: bool,
     /// Why the last key or click did nothing.
@@ -313,6 +319,8 @@ impl App {
             speedy: SpeedyEntry::default(),
             letters: speedy::Letters::default(),
             selecting: Selecting::default(),
+            signing: None,
+            held: None,
             erases: false,
             refusal: None,
             editor: Editor::new(document),
@@ -385,6 +393,9 @@ impl App {
             self.stay();
             self.press(press);
         }
+        if has_score && self.is_signing() {
+            self.press_signature(ui.ctx());
+        }
         if has_score && self.is_selecting() {
             for press in selecting::pressed(ui.ctx()) {
                 self.stay();
@@ -407,7 +418,7 @@ impl App {
             _ if is_writing || self.is_speedy() => Pointer::Write,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
-            Tool::Selection if self.proof.is_none() => Pointer::Choose,
+            _ if self.is_selecting() => Pointer::Choose,
             _ => Pointer::Look,
         };
         let (canvas, pages) = if self.in_scroll_view() {
@@ -445,6 +456,8 @@ impl App {
                 self.click(touch);
             } else if self.is_speedy() {
                 self.click_speedy(touch);
+            } else if self.is_signing() {
+                self.touch_signature(touch);
             } else {
                 self.touch_selection(touch);
             }
@@ -838,6 +851,7 @@ impl App {
             }
         }
         self.show_wizard(ctx);
+        self.show_signing(ctx);
         self.picture_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
