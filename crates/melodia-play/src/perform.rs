@@ -289,6 +289,9 @@ impl Player<'_> {
         let mut graces: Vec<&Entry> = Vec::new();
         let mut last: Option<Tone> = None;
         for timed in entries {
+            if timed.entry.silent {
+                continue;
+            }
             if timed.entry.grace.is_some() {
                 graces.push(timed.entry);
                 continue;
@@ -345,7 +348,7 @@ impl Player<'_> {
         let all = quick * u32::try_from(graces.len()).unwrap_or(0);
         let wait = if beat.from < all { all } else { Duration::ZERO };
         for (number, grace) in (0_u32..).zip(graces) {
-            for key in grace.notes.iter().filter_map(key) {
+            for key in grace.notes.iter().filter_map(|note| key(note, beat.sound)) {
                 tones.push(Tone {
                     key,
                     end: beat.start,
@@ -369,7 +372,7 @@ impl Player<'_> {
         // A short chord is rolled faster.
         let roll = ROLL.min(length / 2 / count);
         for (number, note) in (0_u32..).zip(&entry.notes) {
-            let Some(key) = key(note) else {
+            let Some(key) = key(note, tone.sound) else {
                 continue;
             };
             let place = match rolled {
@@ -613,9 +616,34 @@ fn is_held(sound: Sound) -> bool {
 }
 
 /// The MIDI key of a note. Quarter tones go to the key below.
-fn key(note: &melodia_model::Note) -> Option<u8> {
+fn key(note: &melodia_model::Note, sound: Sound) -> Option<u8> {
+    if sound == Sound::drums(0) {
+        return Some(note.drum.unwrap_or_else(|| usual_drum(note)).min(127));
+    }
     let key = note.pitch.midi_quarter_tones().div_euclid(2);
     u8::try_from(key).ok().filter(|key| *key < 128)
+}
+
+/// The drum that is usually written at a place on the staff. The pitch is the
+/// one that the place has with a treble clef.
+fn usual_drum(note: &melodia_model::Note) -> u8 {
+    let is_cross = note.head == melodia_model::NoteHead::Cross;
+    match (note.pitch.midi_quarter_tones().div_euclid(2), is_cross) {
+        // Pedal hi-hat and bass drum.
+        (..=63, _) => 44,
+        (64..=66, _) => 36,
+        // Toms from low to high, around the snare drum.
+        (67..=70, false) => 41,
+        (74..=75, false) => 47,
+        (76..=77, false) => 50,
+        // Side stick, ride, closed hi-hat and crash.
+        (67..=73, true) => 37,
+        (74..=77, true) => 51,
+        (78..=80, _) => 42,
+        (81.., _) => 49,
+        // The snare drum.
+        _ => 38,
+    }
 }
 
 /// How articulations change the length and loudness of a note.

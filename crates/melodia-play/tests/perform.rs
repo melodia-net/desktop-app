@@ -402,3 +402,18 @@ fn strings_pluck_until_arco() {
     });
     assert_eq!(sounds.collect::<Vec<_>>(), [40, 45, 40]);
 }
+
+#[test]
+fn drums_play_their_own_keys_and_cues_are_silent() {
+    let mut score = Score::new(1);
+    score.0.pieces[0].instruments[0].sound = Sound::Percussion;
+    score.add(0, 0, Step::C, NoteValue::Quarter, |_| {});
+    score.add(0, 0, Step::C, NoteValue::Quarter, |entry| {
+        entry.notes[0].drum = Some(56);
+    });
+    score.add(0, 0, Step::C, NoteValue::Quarter, |entry| {
+        entry.silent = true
+    });
+    let keys: Vec<u8> = score.notes().iter().map(|note| note.0).collect();
+    assert_eq!(keys, [38, 56]);
+}

@@ -47,7 +47,21 @@ impl OpenLines {
                     reader.piece.lines.push(line);
                 }
             }
-            Some("continue" | "resume" | "discontinue" | "change") => {}
+            // The pedal comes up and goes down again.
+            Some("change") => {
+                if let Some(open) = self.0.get_mut(&(name, number)) {
+                    let next = Line {
+                        id: reader.document.ids.next(),
+                        start: anchor,
+                        end: anchor,
+                        ..open.clone()
+                    };
+                    let mut line = std::mem::replace(open, next);
+                    line.end = anchor;
+                    reader.piece.lines.push(line);
+                }
+            }
+            Some("continue" | "resume" | "discontinue") => {}
             _ => {
                 let line = Line {
                     id: reader.document.ids.next(),
@@ -81,6 +95,7 @@ pub(super) fn read(
     let mut dynamic = None;
     let mut metronome = None;
     let mut rehearsal = None;
+    let mut has_coda = false;
     let types = node
         .children()
         .filter(|node| node.has_tag_name("direction-type"));
@@ -149,23 +164,25 @@ pub(super) fn read(
                 lines.handle(reader, "text", item, kind, side, position);
             }
             "segno" => navigate(reader, index, NavigationKind::Segno, None),
-            "coda" => navigate(reader, index, NavigationKind::Coda, None),
+            "coda" => has_coda = true,
             _ => reader.leave_out(item),
         }
     }
 
     let sound = child(node, "sound");
     let has_words = !words.runs.is_empty();
-    if has_words && let Some(sound) = sound {
-        let before = reader.piece.measures[index].navigation.len();
-        read_sound(reader, index, sound, Some(&words));
-        if reader.piece.measures[index].navigation.len() > before {
-            return;
-        }
+    // The coda sign also stands where the music jumps to the coda.
+    if let Some(kind) = sound.and_then(|sound| jump(sound, &words)) {
+        navigate(reader, index, kind, has_words.then_some(words));
+        return;
     }
-    let tempo = sound
-        .and_then(|sound| sound.attribute("tempo"))
-        .and_then(|tempo| tempo.parse::<f64>().ok());
+    if has_coda {
+        navigate(reader, index, NavigationKind::Coda, None);
+    }
+    let tempo = sound.and_then(read_tempo);
+    if metronome.is_none() && !has_words {
+        reader.play_at(index, at, tempo);
+    }
     let mut add = |kind, scope| {
         let id = reader.document.ids.next();
         reader.piece.measures[index].expressions.push(Expression {
@@ -188,7 +205,7 @@ pub(super) fn read(
         );
     } else if metronome.is_some() || (tempo.is_some() && words.is_some()) {
         let show_metronome = metronome.is_some();
-        let metronome = metronome.or_else(|| quarters_per_minute(tempo?));
+        let metronome = metronome.or(tempo);
         let tempo = Tempo {
             words,
             metronome,
@@ -198,10 +215,12 @@ pub(super) fn read(
     } else if let Some(words) = words {
         let plain = words.to_plain().to_lowercase();
         let changes = [
-            "rit",
+            "rit.",
+            "ritard",
+            "riten",
             "rall",
             "accel",
-            "string",
+            "stringe",
             "a tempo",
             "tempo i",
             "allarg",
@@ -211,7 +230,7 @@ pub(super) fn read(
             "meno mosso",
         ];
         let italic = words.runs.iter().any(|run| run.style.italic == Some(true));
-        if changes.iter().any(|change| plain.starts_with(change)) {
+        if plain == "rit" || changes.iter().any(|change| plain.starts_with(change)) {
             add(ExpressionKind::TempoChange(words), Scope::Staff(staff));
         } else if italic || side == Placement::Below {
             add(ExpressionKind::Expressive(words), Scope::Staff(staff));
@@ -221,15 +240,51 @@ pub(super) fn read(
     }
 }
 
-/// Reads jumps, which MusicXML describes as instructions for playback.
-pub(super) fn read_sound(
-    reader: &mut Reader,
-    index: usize,
-    node: Node<'_, '_>,
-    words: Option<&Text>,
-) {
-    let has = |name| node.attribute(name).is_some_and(|value| value != "no");
-    let plain = words.map(Text::to_plain).unwrap_or_default().to_lowercase();
+/// Reads instructions for playback that stand by themselves.
+pub(super) fn read_sound(reader: &mut Reader, index: usize, at: Fraction, node: Node<'_, '_>) {
+    reader.play_at(index, at, read_tempo(node));
+    if let Some(kind) = jump(node, &Text::default()) {
+        navigate(reader, index, kind, None);
+    }
+}
+
+fn read_tempo(sound: Node<'_, '_>) -> Option<Metronome> {
+    Some(Metronome {
+        unit: NoteValue::Quarter.into(),
+        millibeats_per_minute: millibeats(sound.attribute("tempo")?.parse().ok()?)?,
+    })
+}
+
+impl Reader {
+    /// Adds a tempo that is heard but not printed. A printed one at the same
+    /// moment counts instead.
+    fn play_at(&mut self, index: usize, at: Fraction, tempo: Option<Metronome>) {
+        let expressions = &mut self.piece.measures[index].expressions;
+        let is_tempo = |other: &Expression| matches!(other.kind, ExpressionKind::Tempo(_));
+        if let Some(metronome) = tempo
+            && !expressions
+                .iter()
+                .any(|other| other.at == at && is_tempo(other))
+        {
+            expressions.push(Expression {
+                id: self.document.ids.next(),
+                scope: Scope::Piece,
+                at,
+                kind: ExpressionKind::Tempo(Tempo {
+                    metronome: Some(metronome),
+                    ..Tempo::default()
+                }),
+                placement: Placement::Auto,
+                hidden: true,
+            });
+        }
+    }
+}
+
+/// Finds a jump, which MusicXML describes as an instruction for playback.
+fn jump(sound: Node<'_, '_>, words: &Text) -> Option<NavigationKind> {
+    let has = |name| sound.attribute(name).is_some_and(|value| value != "no");
+    let plain = words.to_plain().to_lowercase();
     let until = if plain.contains("fine") {
         Until::Fine
     } else if plain.contains("coda") {
@@ -237,18 +292,15 @@ pub(super) fn read_sound(
     } else {
         Until::End
     };
-    let kind = if has("dacapo") {
-        NavigationKind::DaCapo(until)
+    if has("dacapo") {
+        Some(NavigationKind::DaCapo(until))
     } else if has("dalsegno") {
-        NavigationKind::DalSegno(until)
+        Some(NavigationKind::DalSegno(until))
     } else if has("tocoda") {
-        NavigationKind::ToCoda
-    } else if has("fine") {
-        NavigationKind::Fine
+        Some(NavigationKind::ToCoda)
     } else {
-        return;
-    };
-    navigate(reader, index, kind, words.cloned());
+        has("fine").then_some(NavigationKind::Fine)
+    }
 }
 
 fn navigate(reader: &mut Reader, index: usize, kind: NavigationKind, text: Option<Text>) {
@@ -328,13 +380,6 @@ fn read_metronome(node: Node<'_, '_>) -> Option<Metronome> {
     Some(Metronome {
         unit: Duration::dotted(value, u8::try_from(dots).ok()?),
         millibeats_per_minute: millibeats(digits[..end].parse().ok()?)?,
-    })
-}
-
-fn quarters_per_minute(tempo: f64) -> Option<Metronome> {
-    Some(Metronome {
-        unit: NoteValue::Quarter.into(),
-        millibeats_per_minute: millibeats(tempo)?,
     })
 }
 

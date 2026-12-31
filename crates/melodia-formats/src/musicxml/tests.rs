@@ -200,3 +200,60 @@ fn refuses_what_is_not_a_score() {
         Err(MusicXmlError::Archive(_))
     ));
 }
+
+/// Everything that only playback needs.
+#[test]
+fn reads_what_is_heard_but_not_printed() {
+    let pedal = |kind: &str| {
+        format!(
+            "<direction><direction-type><pedal type='{kind}'/></direction-type>
+             <staff>1</staff></direction>"
+        )
+    };
+    let import = read(&format!(
+        "<measure number='1'>{START}<sound tempo='60'/>{}{}{}{}</measure>
+         <measure number='2'>{}
+         <direction><direction-type><coda/></direction-type><sound tocoda='coda'/></direction>
+         </measure>",
+        pedal("start"),
+        note("C5", 12, "quarter", 1, 1, ""),
+        pedal("change"),
+        note("D5", 12, "quarter", 1, 1, ""),
+        pedal("stop"),
+    ));
+    let piece = &import.document.pieces[0];
+    let [tempo] = piece.measures[0].expressions.as_slice() else {
+        panic!("one tempo");
+    };
+    assert!(tempo.hidden && matches!(tempo.kind, ExpressionKind::Tempo(_)));
+    assert_eq!(piece.lines.len(), 2);
+    assert_eq!(piece.lines[0].end, piece.lines[1].start);
+    let signs: Vec<_> = piece.measures[1].navigation.iter().collect();
+    assert_eq!(signs.len(), 1);
+    assert_eq!(signs[0].kind, melodia_model::NavigationKind::ToCoda);
+}
+
+#[test]
+fn reads_drums_and_cue_notes() {
+    let xml = "<score-partwise><part-list><score-part id='P1'><part-name>Drums</part-name>
+        <midi-instrument id='a'><midi-channel>10</midi-channel>
+          <midi-unpitched>37</midi-unpitched></midi-instrument>
+        <midi-instrument id='b'><midi-channel>10</midi-channel>
+          <midi-unpitched>39</midi-unpitched></midi-instrument>
+      </score-part></part-list><part id='P1'><measure number='1'>
+        <attributes><divisions>1</divisions></attributes>
+        <note><unpitched><display-step>C</display-step><display-octave>5</display-octave>
+          </unpitched><duration>1</duration><instrument id='b'/><type>quarter</type></note>
+        <note><cue/><unpitched><display-step>F</display-step><display-octave>4</display-octave>
+          </unpitched><duration>1</duration><instrument id='a'/><type>quarter</type></note>
+      </measure></part></score-partwise>";
+    let import = read_musicxml(xml.as_bytes(), MusicXmlOptions::default()).unwrap();
+    let piece = &import.document.pieces[0];
+    assert_eq!(piece.instruments[0].sound, Sound::Percussion);
+    let entries = &piece.measures[0].music[&piece.staves[0].id].layers[0].first;
+    let notes: Vec<_> = entries
+        .iter()
+        .map(|entry| (entry.notes[0].drum, entry.silent))
+        .collect();
+    assert_eq!(notes[..2], [(Some(38), false), (Some(36), true)]);
+}

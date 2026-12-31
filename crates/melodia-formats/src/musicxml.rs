@@ -196,7 +196,8 @@ impl Reader {
             let instrument = self.instrument(root, id, *part);
             let own = self.piece.instruments.last();
             let own = own.map(|own| own.staves.clone()).unwrap_or_default();
-            measure::read_part(&mut self, *part, instrument, &own);
+            let drums = drums(definition(root, id));
+            measure::read_part(&mut self, *part, instrument, drums, &own);
             staves.insert(id.to_owned(), own);
         }
         self.groups(root, &staves);
@@ -253,10 +254,7 @@ impl Reader {
     }
 
     fn instrument(&mut self, root: Node<'_, '_>, id: &str, part: Node<'_, '_>) -> InstrumentId {
-        let definition = child(root, "part-list").and_then(|list| {
-            list.children()
-                .find(|node| node.has_tag_name("score-part") && node.attribute("id") == Some(id))
-        });
+        let definition = definition(root, id);
         let text = |name| {
             let shown = definition.and_then(|node| child(node, name));
             let hidden = shown.is_some_and(|node| node.attribute("print-object") == Some("no"));
@@ -281,7 +279,7 @@ impl Reader {
             added.short_name = text("part-abbreviation");
             let midi = definition.and_then(|node| child(node, "midi-instrument"));
             let number = |name| midi.and_then(|midi| child_number::<u8>(midi, name));
-            if number("midi-channel") == Some(10) {
+            if number("midi-channel") == Some(10) || !drums(definition).is_empty() {
                 added.sound = Sound::Percussion;
             } else if let Some(program @ 1..=128) = number("midi-program") {
                 added.sound = Sound::Program(program - 1);
@@ -356,6 +354,23 @@ impl Reader {
             settings.start = start;
         }
     }
+}
+
+/// What the part list says about a part.
+fn definition<'a, 'input>(root: Node<'a, 'input>, id: &str) -> Option<Node<'a, 'input>> {
+    let mut parts = child(root, "part-list")?.children();
+    parts.find(|node| node.has_tag_name("score-part") && node.attribute("id") == Some(id))
+}
+
+/// The drums that a part names, as MIDI keys. The file counts them from 1.
+fn drums<'a>(definition: Option<Node<'a, '_>>) -> BTreeMap<&'a str, u8> {
+    let own = definition.into_iter().flat_map(|node| node.children());
+    own.filter(|node| node.has_tag_name("midi-instrument"))
+        .filter_map(|node| {
+            let key: u8 = child_number(node, "midi-unpitched")?;
+            Some((node.attribute("id")?, key.checked_sub(1)?.min(127)))
+        })
+        .collect()
 }
 
 fn name_text(text: &str) -> Text {

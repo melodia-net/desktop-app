@@ -73,6 +73,7 @@ pub(super) fn read(
     if child(node, "cue").is_some() || (is_small && grace.is_none()) {
         entry.size = CUE_SIZE;
     }
+    entry.silent = child(node, "cue").is_some();
     entry.grace = grace.map(|grace| Grace {
         slashed: grace.attribute("slash") == Some("yes"),
     });
@@ -118,6 +119,10 @@ pub(super) fn add_to_chord(
         let sounding = pitch.transposed(part.to_sounding);
         let mut note = Note::new(reader.document.ids.next(), sounding);
         note.cross_staff = Some(staff);
+        if child(node, "unpitched").is_some() {
+            let instrument = child(node, "instrument").and_then(|node| node.attribute("id"));
+            note.drum = part.drum(instrument);
+        }
         if let Some(accidental) = child(node, "accidental") {
             let is = |name| accidental.attribute(name) == Some("yes");
             if is("parentheses") || is("bracket") {

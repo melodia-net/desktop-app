@@ -31,6 +31,8 @@ pub struct Entry {
     pub size: u16,
     /// Takes its time but is not printed.
     pub hidden: bool,
+    /// Printed but not played, as cue notes are.
+    pub silent: bool,
 }
 
 impl Entry {
@@ -51,6 +53,7 @@ impl Entry {
             lyrics: Vec::new(),
             size: 100,
             hidden: false,
+            silent: false,
         }
     }
 
@@ -78,6 +81,10 @@ pub struct Note {
     pub id: NoteId,
     /// What it sounds.
     pub pitch: Pitch,
+    /// The General MIDI drum that it plays, on a percussion staff. The pitch
+    /// then only says where it is drawn. Chosen from the position and the
+    /// notehead when not set.
+    pub drum: Option<u8>,
     /// A tie that starts here.
     pub tie: Option<Tie>,
     /// Draws the end of a tie that has no visible start, as in a second ending.
@@ -97,6 +104,7 @@ impl Note {
         Self {
             id,
             pitch,
+            drum: None,
             tie: None,
             tie_from_nowhere: false,
             accidental: AccidentalDisplay::Auto,
