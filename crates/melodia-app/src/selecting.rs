@@ -7,6 +7,7 @@ use egui::{Context, Event, Key};
 use melodia_edit::{
     Clip, Command, Corner, Editor, Extend, NoteEdit, Refusal, Region, Selection, Stretch,
 };
+use melodia_model::StaffId;
 
 use crate::{
     App, NAME,
@@ -25,6 +26,8 @@ pub(crate) struct Selecting {
     before: Option<Selection>,
     drag: Option<Drag>,
     clip: Option<Arc<Clip>>,
+    /// The staves of the open part. Nothing when all of them are shown.
+    shown: Option<Vec<StaffId>>,
 }
 
 enum Drag {
@@ -46,7 +49,17 @@ pub(crate) enum Press {
 impl Selecting {
     /// The selected region, if it is still in the score.
     pub(crate) fn region(&self, editor: &Editor) -> Option<Region> {
-        self.selection?.region(editor.document())
+        let mut region = self.selection?.region(editor.document())?;
+        // Nobody wants to change music of other parts without seeing it.
+        if let Some(shown) = &self.shown {
+            region.staves.retain(|staff| shown.contains(staff));
+        }
+        (!region.staves.is_empty()).then_some(region)
+    }
+
+    /// Keeps to the staves of a part.
+    pub(crate) fn show_only(&mut self, staves: Option<Vec<StaffId>>) {
+        self.shown = staves;
     }
 
     /// The end of the selection that moves.
@@ -351,7 +364,7 @@ impl App {
     }
 
     /// Changes the score, and tells whether that worked.
-    fn edit(&mut self, command: &Command) -> bool {
+    pub(crate) fn edit(&mut self, command: &Command) -> bool {
         match self.editor.run(command) {
             Ok(done) => {
                 self.refusal = None;

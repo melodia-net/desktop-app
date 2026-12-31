@@ -219,6 +219,14 @@ impl SimpleEntry {
         }
     }
 
+    /// Moves the caret to another staff, at the start of the same measure.
+    pub fn go_to_staff(&mut self, editor: &Editor, staff: StaffId) {
+        if let Some(caret) = self.spot.caret {
+            let measure = caret.place.measure;
+            self.put_caret(editor.document(), staff, measure, Fraction::ZERO);
+        }
+    }
+
     /// Puts the caret at a moment, on the middle line.
     fn put_caret(&mut self, document: &Document, staff: StaffId, measure: MeasureId, at: Fraction) {
         let place = Place {

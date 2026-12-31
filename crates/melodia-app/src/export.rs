@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use egui::{Context, DragValue, Grid};
 use melodia_engrave::Page;
+use melodia_model::{Document, LayoutId};
 use melodia_render::{ImageOptions, RenderError};
 
 use crate::{
@@ -11,6 +12,8 @@ use crate::{
     choice::Choice,
     dialog::{self, Button},
     file::{Kind, Message, More, Written},
+    parts,
+    save::file_name,
     text::Text,
 };
 
@@ -109,22 +112,63 @@ impl PictureDialog {
 }
 
 impl App {
-    /// Exports the whole score as one PDF.
+    /// Exports the open score or part as one PDF.
     pub(crate) fn export_pdf(&self) {
         let document = Arc::clone(self.editor.document());
         let kinds = vec![Kind {
             name: self.text.get("export-pdf"),
             extension: "pdf",
         }];
+        let layout = self.layout;
         let write = Box::new(move |_: &str| {
-            let pages = melodia_engrave::layout(&document);
-            let piece = document.pieces.first();
-            let title = piece.map_or("", |piece| piece.info.title.as_str());
-            let contents = melodia_render::pdf(&pages, title).map_err(|error| reason(&error))?;
+            let pages = lay_out(&document, layout);
+            let contents =
+                melodia_render::pdf(&pages, title(&document)).map_err(|error| reason(&error))?;
             Ok(Written::new(contents))
         });
         self.files
-            .save_as(&self.suggested_name(), kinds, write, self.outbox());
+            .save_as(&self.suggested_part_name(), kinds, write, self.outbox());
+    }
+
+    /// Exports the score and every part, each as a PDF of its own.
+    pub(crate) fn export_all_pdfs(&self) {
+        let document = Arc::clone(self.editor.document());
+        let kinds = vec![Kind {
+            name: self.text.get("export-pdf"),
+            extension: "pdf",
+        }];
+        let mut names: Vec<String> = Vec::new();
+        for layout in &document.layouts {
+            let name = file_name(&parts::name(&self.text, &document, layout));
+            let is_taken = |name: &String| names.iter().any(|other| same_file(other, name));
+            let mut own = format!("-{name}");
+            let mut number = 1;
+            while is_taken(&own) {
+                number += 1;
+                own = format!("-{name} {number}");
+            }
+            names.push(own);
+        }
+        let base = self.suggested_name();
+        let suggestion = names.first().map_or(base.clone(), |end| base + end);
+        let write = Box::new(move |_: &str| {
+            let title = title(&document);
+            let mut files = Vec::new();
+            for (layout, name) in document.layouts.iter().zip(names) {
+                let pages = melodia_engrave::layout_of(&document, layout);
+                let contents =
+                    melodia_render::pdf(&pages, title).map_err(|error| reason(&error))?;
+                files.push((name, contents));
+            }
+            let mut files = files.into_iter();
+            let (first, contents) = files.next().ok_or(Message::new("save-nothing"))?;
+            let files: Vec<_> = files.collect();
+            Ok(Written {
+                more: (!files.is_empty()).then_some(More { first, files }),
+                ..Written::new(contents)
+            })
+        });
+        self.files.save_as(&suggestion, kinds, write, self.outbox());
     }
 
     pub(crate) fn picture_dialog(&mut self, ctx: &Context) {
@@ -155,13 +199,14 @@ impl App {
         }];
         let number = |page: usize| format!("-{}", page + 1);
         let is_one = self.pages.all().len() == 1;
-        let mut suggestion = self.suggested_name();
+        let mut suggestion = self.suggested_part_name();
         if !is_one && let Some(first) = chosen.first() {
             suggestion.push_str(&number(*first));
         }
         let document = Arc::clone(self.editor.document());
+        let layout = self.layout;
         let write = Box::new(move |_: &str| {
-            let pages = melodia_engrave::layout(&document);
+            let pages = lay_out(&document, layout);
             let mut drawn = Vec::new();
             for index in chosen {
                 if let Some(page) = pages.get(index) {
@@ -179,6 +224,22 @@ impl App {
         });
         self.files.save_as(&suggestion, kinds, write, self.outbox());
     }
+}
+
+/// The pages of the score or a part.
+pub(crate) fn lay_out(document: &Document, layout: LayoutId) -> Vec<Page> {
+    let layout = document.layout(layout).or_else(|| document.score());
+    layout.map_or_else(Vec::new, |own| melodia_engrave::layout_of(document, own))
+}
+
+fn title(document: &Document) -> &str {
+    let piece = document.pieces.first();
+    piece.map_or("", |piece| piece.info.title.as_str())
+}
+
+/// Windows takes names that only differ in capitals for the same.
+fn same_file(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
 }
 
 fn reason(error: &RenderError) -> Message {

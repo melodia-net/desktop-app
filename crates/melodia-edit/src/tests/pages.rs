@@ -59,9 +59,13 @@ fn goes_both_ways(editor: &mut Editor, before: &Document) {
 
 /// The parts there are, and one for every instrument without.
 fn generated(document: &Document) -> Vec<PartEdit> {
-    let new = missing_parts(document).into_iter();
+    let new = missing_parts(document, &there(document)).into_iter();
     let new = new.map(|part| PartEdit { layout: None, part });
     parts(document).into_iter().chain(new).collect()
+}
+
+fn there(document: &Document) -> Vec<NewPart> {
+    parts(document).into_iter().map(|one| one.part).collect()
 }
 
 #[test]
@@ -80,7 +84,10 @@ fn every_instrument_gets_a_part() {
     let staves = [piece.staves[1].id, piece.staves[2].id];
     assert_eq!(own.staves.as_deref(), Some(staves.as_slice()));
     // Nobody is left without one.
-    assert_eq!(missing_parts(editor.document()), []);
+    assert_eq!(
+        missing_parts(editor.document(), &there(editor.document())),
+        []
+    );
     let same = Command::SetParts(parts(editor.document()));
     assert_eq!(editor.run(&same), Err(Refusal::NothingToDo));
 
@@ -113,7 +120,7 @@ fn parts_with_one_name_are_told_apart() {
     for name in ["Violin", ""] {
         document.pieces[0].add_instrument(&mut document.ids, name, &[Clef::TREBLE]);
     }
-    let parts = missing_parts(&document);
+    let parts = missing_parts(&document, &[]);
     let names: Vec<_> = parts.iter().map(|part| part.name.to_plain()).collect();
     assert_eq!(names, ["Violin", "Violin 2", "1"]);
 }

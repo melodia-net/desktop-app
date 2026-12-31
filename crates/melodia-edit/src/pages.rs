@@ -122,19 +122,17 @@ pub enum SystemEdit {
     StaffVisible(StaffId, Option<bool>),
 }
 
-/// A part for every instrument that has none of its own yet.
+/// A part for every instrument that has none of its own among those that are
+/// there already.
 #[must_use]
-pub fn missing_parts(document: &Document) -> Vec<NewPart> {
+pub fn missing_parts(document: &Document, there: &[NewPart]) -> Vec<NewPart> {
     let mut parts: Vec<NewPart> = Vec::new();
     let has_part = |piece: PieceId, staves: &[StaffId]| {
-        document.layouts.iter().skip(1).any(|part| {
-            let own = part.pieces.get(&piece);
-            own.is_some_and(|own| own.staves.as_deref() == Some(staves) && !own.excluded)
-        })
+        let own = there.iter().flat_map(|part| &part.staves);
+        own.into_iter()
+            .any(|(id, own)| *id == piece && own == staves)
     };
-    let mut names: Vec<String> = (document.layouts.iter().skip(1))
-        .map(|part| part.name.to_plain())
-        .collect();
+    let mut names: Vec<String> = there.iter().map(|part| part.name.to_plain()).collect();
     for piece in &document.pieces {
         // Pieces of one document are mostly for the same players.
         let mut used = BTreeSet::new();
