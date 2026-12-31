@@ -101,8 +101,12 @@ mod tests {
 
     #[test]
     fn another_kind_of_file_is_refused() {
-        // Also without the helper, whose absence is said first.
-        let error = open(b"not a score").unwrap_err();
-        assert!(["open-not-a-score", "finale-reader-missing"].contains(&error.key));
+        // Old Finale files have no mark that is known here, so the helper decides.
+        let key = open(b"not a score").unwrap_err().key;
+        if melodia_finale::Reader::find().is_ok() {
+            assert_eq!(key, "open-damaged");
+        } else {
+            assert_eq!(key, "finale-reader-missing");
+        }
     }
 }
