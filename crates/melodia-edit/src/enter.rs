@@ -66,6 +66,7 @@ impl Command {
             Self::DeleteMeasures(which) => measures::delete(change, which),
             Self::EditLayout { layout, edit } => pages::edit(change, *layout, edit),
             Self::SetParts(parts) => pages::set_parts(change, parts),
+            Self::Mix { instrument, mix } => change.mix(*instrument, *mix).map(|()| (None, None)),
         }
     }
 }

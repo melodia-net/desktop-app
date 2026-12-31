@@ -169,7 +169,7 @@ impl Voice {
     pub(crate) fn render(
         &mut self,
         sample: &Sample,
-        part_gain: [f32; 2],
+        part_gain: [[f32; 2]; 2],
         [left, right]: [&mut [f32]; 2],
     ) -> bool {
         #[expect(clippy::cast_precision_loss, reason = "a step is short")]
@@ -205,8 +205,8 @@ impl Voice {
             .unwrap_or(if self.volume.has_attack() { 0.0 } else { level });
         self.level = Some(level);
         let gains = [0, 1].map(|side| {
-            let start = from * self.gain[side] * part_gain[0];
-            let end = level * self.gain[side] * part_gain[1];
+            let start = from * self.gain[side] * part_gain[side][0];
+            let end = level * self.gain[side] * part_gain[side][1];
             #[expect(clippy::cast_precision_loss, reason = "a step is short")]
             let step = (end - start) / left.len() as f32;
             (start, step)

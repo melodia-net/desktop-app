@@ -204,6 +204,10 @@ left-out-hidden-mark = { $count ->
     [one] { $count } indication de lecture cachée a été laissée de côté.
    *[other] { $count } indications de lecture cachées ont été laissées de côté.
 }
+left-out-mix = { $count ->
+    [one] La réverbération, le muet ou le solo de { $count } instrument a été laissé de côté.
+   *[other] La réverbération, le muet ou le solo de { $count } instruments a été laissé de côté.
+}
 left-out-symbol = { $count ->
     [one] { $count } symbole spécial sur une note a été laissé de côté.
    *[other] { $count } symboles spéciaux sur des notes ont été laissés de côté.
@@ -418,8 +422,30 @@ play-pause = Pause
 play-rewind = Revenir au début
 play-measure = Mesure
 play-beat = Temps { $beat }
-play-instruments = Instruments
 play-instrument = Instrument { $number }
+play-metronome = Métronome
+play-clicks = Battre la mesure pendant la lecture
+play-count-in = Décompter une mesure avant la lecture
+play-swing = Swing
+swing-written = Selon la partition
+swing-straight = Aucun
+swing-light = Léger
+swing-standard = Standard
+swing-hard = Fort
+mixer = Table de mixage
+mixer-mute = Muet
+mixer-solo = Solo
+mixer-volume = Volume
+mixer-pan = Gauche et droite
+mixer-reverb = Réverbération
+mixer-mute-short = M
+mixer-solo-short = S
+mixer-mute-name = Rendre muet : { $name }
+mixer-solo-name = Entendre seul : { $name }
+mixer-volume-name = Volume : { $name }
+mixer-pan-name = Gauche ou droite : { $name }
+mixer-reverb-name = Réverbération : { $name }
+mixer-reset = Réinitialiser la table de mixage
 play-failed-title = Il n’y a pas de son
 play-no-output = { $app } n’a pas pu ouvrir la carte son. Vérifiez que des haut-parleurs ou un casque sont branchés et qu’aucun autre programme ne les occupe.
 play-output-lost = Les haut-parleurs ou le casque ont été débranchés. Appuyez sur Lecture pour continuer.

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use melodia_play::Performance;
+use melodia_play::{Level, Performance};
 use web_time::Instant;
 
 use crate::bank::{BankError, Font, SoundBank};
@@ -60,6 +60,8 @@ pub struct Playback {
     unpacker: Unpacker,
     clock: Arc<Clock>,
     performance: Arc<Performance>,
+    /// How each of its parts is mixed.
+    levels: Vec<Level>,
     /// Its sounds, once they are unpacked.
     font: Option<Result<Arc<Font>, BankError>>,
     output: Option<Output>,
@@ -67,6 +69,8 @@ pub struct Playback {
     loaded: bool,
     /// Where to start once the sounds are ready.
     waiting: Option<Duration>,
+    /// What to count in with then.
+    count_in: Option<Arc<Performance>>,
     /// What the last command asked for, and from where.
     playing: bool,
     from: Duration,
@@ -82,10 +86,12 @@ impl Playback {
             unpacker: Unpacker::new(bank),
             clock: Arc::new(Clock::new()),
             performance: Arc::default(),
+            levels: Vec::new(),
             font: None,
             output: None,
             loaded: false,
             waiting: None,
+            count_in: None,
             playing: false,
             from: Duration::ZERO,
             idle_since: Instant::now(),
@@ -103,6 +109,19 @@ impl Playback {
         self.loaded = false;
     }
 
+    /// Mixes the parts of the performance, in their order. Parts without a level
+    /// are heard as they are. The music goes on.
+    pub fn set_levels(&mut self, levels: Vec<Level>) {
+        if let Some(output) = self.output.as_mut().filter(|_| self.loaded) {
+            for (part, level) in levels.iter().enumerate() {
+                if self.levels.get(part) != Some(level) {
+                    output.send(Command::Mix(part, *level));
+                }
+            }
+        }
+        self.levels = levels;
+    }
+
     /// What is played.
     #[must_use]
     pub fn performance(&self) -> &Performance {
@@ -112,6 +131,14 @@ impl Playback {
     /// Plays from a moment, also when the music already plays.
     pub fn play(&mut self, from: Duration) {
         self.waiting = Some(from);
+        self.count_in = None;
+    }
+
+    /// Plays from a moment once something else is over, such as
+    /// [`melodia_play::count_in`]. It has the parts of the performance itself.
+    pub fn play_after(&mut self, count_in: Arc<Performance>, from: Duration) {
+        self.waiting = Some(from);
+        self.count_in = Some(count_in);
     }
 
     /// Stops the music where it is.
@@ -172,9 +199,14 @@ impl Playback {
             self.output = Some(output);
         }
         if let Some(output) = &mut self.output {
-            if !self.loaded {
+            let count_in = self.count_in.take();
+            if !self.loaded || count_in.is_some() {
                 let synth = Synth::new(font.clone(), &self.performance, output.rate);
-                let player = Player::new(synth, self.performance.clone(), output.rate);
+                let mut player =
+                    Player::new(synth, self.performance.clone(), count_in, output.rate);
+                for (part, level) in self.levels.iter().enumerate() {
+                    player.mix(part, *level);
+                }
                 output.send(Command::Load(Box::new(player)));
                 self.loaded = true;
             }

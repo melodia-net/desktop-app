@@ -17,6 +17,7 @@ mod ink;
 mod keys;
 mod measure;
 mod menu;
+mod mixer;
 mod options;
 mod page;
 mod palette;
@@ -263,6 +264,7 @@ impl App {
         let document = Document::default();
         let mut player = setup.sounds.and_then(Player::new);
         if let Some(player) = &mut player {
+            player.metronome = preferences.metronome;
             player.show_new_score(&document);
         }
         let hands = player.as_ref().map(Player::hands);
@@ -351,6 +353,9 @@ impl App {
     pub fn save(&self) -> String {
         let mut preferences = self.preferences.clone();
         self.palettes.save(&mut preferences.palettes);
+        if let Some(player) = &self.player {
+            preferences.metronome = player.metronome;
+        }
         preferences.write()
     }
 
@@ -495,6 +500,12 @@ impl App {
         if let Some(reason) = player.update(ui.ctx()) {
             self.notice = Some(Notice::NoSound(reason));
         }
+        let mixed = player.show_mixer(ui.ctx(), &self.text, self.editor.document());
+        if !mixed.is_empty()
+            && let Ok(done) = self.editor.run_all(&mixed)
+        {
+            self.score_changed(done.changed);
+        }
         if let Some(action) = shown.inner {
             self.run(ui.ctx(), action);
         }
@@ -626,6 +637,11 @@ impl App {
             Action::DocumentOptions => {
                 if let Some(options) = &mut self.proof {
                     options.open();
+                }
+            }
+            Action::Mixer => {
+                if let Some(player) = &mut self.player {
+                    player.mixer.is_open = !player.mixer.is_open;
                 }
             }
             Action::FileInfo => self.info_open = true,

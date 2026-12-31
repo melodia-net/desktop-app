@@ -2,8 +2,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use melodia_model::{
-    AccidentalDisplay, Alteration, Beam, Clef, Duration, EntryId, Fraction, Grace, KeySignature,
-    LayoutId, MeasureId, NoteId, Pitch, StaffId, StemDirection, Tie, TimeSignature, Tuplet,
+    AccidentalDisplay, Alteration, Beam, Clef, Duration, EntryId, Fraction, Grace, InstrumentId,
+    KeySignature, LayoutId, MeasureId, Mix, NoteId, Pitch, StaffId, StemDirection, Tie,
+    TimeSignature, Tuplet,
 };
 
 use crate::{Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, PartEdit, Place, Region};
@@ -154,6 +155,14 @@ pub enum Command {
         /// Puts the barlines where the new time needs them. Without it, every
         /// measure keeps its notes.
         rebar: bool,
+    },
+    /// Mixes an instrument in another way with the others. Nothing looks
+    /// different after that.
+    Mix {
+        /// Which one.
+        instrument: InstrumentId,
+        /// How.
+        mix: Mix,
     },
 }
 

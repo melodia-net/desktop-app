@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use melodia_model::{
-    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, Layer, Layout, Length,
-    Line, Measure, MeasureId, Note, NoteId, Offset, Passage, PieceId, Staff,
+    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, InstrumentId, Layer,
+    Layout, Length, Line, Measure, MeasureId, Mix, Note, NoteId, Offset, Passage, Piece, PieceId,
+    Staff,
 };
 
 use crate::find::{self, Slot};
@@ -52,6 +53,11 @@ enum Old {
         element: Element,
         handle: Handle,
         offset: Option<Offset>,
+    },
+    Mix {
+        piece: usize,
+        instrument: usize,
+        mix: Mix,
     },
     Staves {
         piece: usize,
@@ -134,6 +140,19 @@ impl Old {
                     element,
                     handle,
                     offset,
+                }
+            }
+            Self::Mix {
+                piece,
+                instrument,
+                mut mix,
+            } => {
+                let now = &mut document.pieces[piece].instruments[instrument].mix;
+                std::mem::swap(now, &mut mix);
+                Self::Mix {
+                    piece,
+                    instrument,
+                    mix,
                 }
             }
             Self::Staves { piece, mut staves } => {
@@ -302,6 +321,24 @@ impl<'a> Change<'a> {
         }
     }
 
+    /// Mixes an instrument in another way.
+    pub(crate) fn mix(&mut self, id: InstrumentId, new: Mix) -> Result<(), Refusal> {
+        let place = |(piece, content): (usize, &Piece)| {
+            let instrument = content.instruments.iter().position(|one| one.id == id)?;
+            Some((piece, instrument))
+        };
+        let pieces = self.document.pieces.iter().enumerate();
+        let (piece, instrument) = pieces.filter_map(place).next().ok_or(Refusal::Gone)?;
+        let now = &mut self.document.pieces[piece].instruments[instrument].mix;
+        let mix = std::mem::replace(now, new);
+        self.log.push(Old::Mix {
+            piece,
+            instrument,
+            mix,
+        });
+        Ok(())
+    }
+
     /// The staves of a piece, to change.
     pub(crate) fn staves(&mut self, piece: usize) -> &mut Vec<Staff> {
         let is_kept = |old: &Old| matches!(old, Old::Staves { piece: p, .. } if *p == piece);
@@ -404,6 +441,11 @@ impl<'a> Change<'a> {
             Old::Layout { index, layout } => self.document.layouts.get(*index) != Some(layout),
             Old::Layouts(layouts) => self.document.layouts != *layouts,
             Old::Lines { piece, lines } => self.document.pieces[*piece].lines != *lines,
+            Old::Mix {
+                piece,
+                instrument,
+                mix,
+            } => self.document.pieces[*piece].instruments[*instrument].mix != *mix,
             Old::Staves { piece, staves } => self.document.pieces[*piece].staves != *staves,
         });
         if self.log.is_empty() {
@@ -523,6 +565,7 @@ impl<'a> Change<'a> {
                 | Old::Move { .. } => {
                     return Changed::Everything;
                 }
+                Old::Mix { .. } => {}
                 Old::Lines { piece, lines } => {
                     let now = &self.document.pieces[*piece];
                     let lost = lines.iter().filter(|line| !now.lines.contains(line));
