@@ -7,8 +7,9 @@ use crate::{
 };
 use melodia_model::{
     AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
-    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NoteId, PageFormat, Pitch,
-    Placement, StaffId, StemDirection, Tie, TimeSignature, Tremolo, Tuplet,
+    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NoteId, PageFormat,
+    PieceId, PieceInfo, Pitch, Placement, StaffId, StemDirection, Tie, TimeSignature, Tremolo,
+    Tuplet,
 };
 
 /// A change to a score.
@@ -122,6 +123,8 @@ pub enum Command {
         /// What to change.
         edit: LayoutEdit,
     },
+    /// Changes the title of a piece, the names of its authors and the like.
+    Info(PieceId, PieceInfo),
     /// Gives the score or parts other pages.
     SetPages(Vec<(LayoutId, PageFormat)>),
     /// Makes this the list of linked parts, in this order. One that is not in

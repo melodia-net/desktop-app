@@ -236,8 +236,10 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, index: usize) {
     };
     let look = &score.context.document.styles.texts.lyrics;
     let mut drawn: Vec<Drawn> = Vec::new();
-    let notes = system.staves[index].notes.iter();
-    for note in notes.filter(|note| !note.chord.is_extra) {
+    // Words stay under their own staff, also where another one shows the notes.
+    let notes = system.staves.iter().flat_map(|staff| &staff.notes);
+    let own = |entry: EntryId| score.context.entries.get(&entry).map(|own| own.0) == Some(id);
+    for note in notes.filter(|note| !note.chord.is_extra && own(note.chord.entry.id)) {
         for syllable in &note.chord.entry.lyrics {
             let looks = Looks::new(&score.context, note.measure);
             let own = syllable_at(&note.chord, syllable, looks);
@@ -278,6 +280,7 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, index: usize) {
             Some(edge + sp(50) + rise - above)
         })
         .fold(STAFF_HEIGHT + sp(130) + rise, Length::max);
+    let first = first + lowered(score, system.measures.start, id);
     let height = |line| first + step * i32::try_from(row(line)).unwrap_or(0);
 
     let mut areas = Vec::new();
@@ -326,6 +329,16 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, index: usize) {
         let area = Rect::new(area.left, area.top, area.right, area.bottom + sp(50));
         system.staves[index].block(area);
     }
+}
+
+/// How far someone lowered the lyrics of a staff in a system.
+fn lowered(score: &Score<'_>, first: usize, id: StaffId) -> Length {
+    let context = &score.context;
+    let own = context.piece.staff(id).map(|staff| staff.lower_lyrics);
+    let here = score.settings(first).and_then(|own| own.staves.get(&id));
+    context.document.styles.lyrics.lower
+        + own.unwrap_or_default()
+        + here.map_or(Length::ZERO, |own| own.lower_lyrics)
 }
 
 /// Draws the hyphens between two syllables, evenly spread.

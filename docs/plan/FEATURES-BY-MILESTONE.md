@@ -56,7 +56,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | MRK-16 | Rolled chords, pedal lines, fingerings, breath marks, caesuras, tremolos, harmonics | T1 | M | working |
 | TXT-01 | Text blocks attached to a page or a measure | T1 | M | working |
 | TXT-03 | Page ranges for a text block: one page, all, or from–to, with left/right mirroring | T1 | M | working |
-| TXT-04 | **Inserts** that update: title, composer, copyright, page number with offset, total pages, date, time, file and part name | T1 | M | started |
+| TXT-04 | **Inserts** that update: title, composer, copyright, page number with offset, total pages, date, time, file and part name | T1 | M | working |
 | TXT-10 | Smart word extensions and hyphens | T1 | M | working |
 | ENG-01 | **Music spacing** from an adjustable width table or ratio, updating as you type | T1 | XL | started |
 | ENG-02 | Spacing avoids: accidentals, articulations, chords, lyrics, expressions, clefs, unisons, seconds, ledger lines, stems | T1 | L | started |
@@ -150,11 +150,11 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | MRK-03 | Automatic stacking of articulations and avoidance of slurs | T2 | M | |
 | MRK-05 | Category designer: shared font, position and staff list per category | T2 | M | |
 | MRK-06 | Expression designer: text with music symbols, enclosure, position and playback effect | T2 | M | |
-| TXT-02 | Rich text: font, size, style, superscript, baseline, tracking, line spacing, justification, music symbols inside text | T1 | L | |
+| TXT-02 | Rich text: font, size, style, superscript, baseline, tracking, line spacing, justification, music symbols inside text | T1 | L | working |
 | TXT-07 | Lyrics typed directly into the score, with hyphens and extensions | T1 | L | working |
 | TXT-08 | Lyrics window with verses, choruses and sections; click-assign to notes | T2 | M | working |
-| TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | started |
-| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | started |
+| TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | working |
+| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | working |
 | ENG-03 | Note, beat and time-signature spacing, for the score, a part or a region | T2 | M | |
 | ENG-10 | **Special Tools:** 18 ways to adjust notes, noteheads, accidentals, stems, beams, ties and dots by hand | T2 | L | |
 | OPT-01 | Accidentals, augmentation dots, stems, flags, notes and rests | T1 | M | |

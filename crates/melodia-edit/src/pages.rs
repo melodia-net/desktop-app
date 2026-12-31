@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use melodia_model::{
-    Document, Element, Handle, Ids, Insert, Layout, LayoutId, Length, MeasureId, Offset,
+    Document, Element, Handle, Ids, Insert, Layout, LayoutId, Length, MarkId, MeasureId, Offset,
     PageFormat, PageSide, PageText, PageTextKind, PieceId, PieceLayout, StaffId, SystemSettings,
-    SystemStaff, SystemStart, Text,
+    SystemStaff, SystemStart, Text, TextRun,
 };
 
 use crate::Refusal;
@@ -98,6 +98,14 @@ pub enum LayoutEdit {
     /// Moves something to a distance from its automatic place. Nothing puts it
     /// back. In a part that is the place in the score.
     Move(Element, Handle, Option<Offset>),
+    /// Writes a text on the pages anew, in the place of the one with its
+    /// identity.
+    Text(PageText),
+    /// Puts a new text on the pages, in front of the others. It gets its own
+    /// identity.
+    AddText(PageText),
+    /// Takes texts off the pages.
+    DeleteTexts(Vec<MarkId>),
     /// Puts things back that were moved here: in a part to their place in the
     /// score, which it then follows again.
     PutBack(Vec<Element>),
@@ -120,6 +128,8 @@ pub enum SystemEdit {
     StaffSize(StaffId, Option<u16>),
     /// Shows or hides a staff.
     StaffVisible(StaffId, Option<bool>),
+    /// How much lower the lyrics of a staff are than in other systems.
+    LowerLyrics(StaffId, Length),
 }
 
 /// A part for every instrument that has none of its own among those that are
@@ -285,6 +295,8 @@ fn texts(score: &Layout, ids: &mut Ids) -> Vec<PageText> {
             last_page: Some(1),
             only_on: None,
             side: PageSide::Left,
+            lines: None,
+            line_spacing: None,
             bottom: false,
             from_edge: false,
             offset: Offset::default(),
@@ -397,6 +409,22 @@ pub(crate) fn edit(
             }
         }
         LayoutEdit::Move(element, handle, to) => change.move_by_hand(index, *element, *handle, *to),
+        LayoutEdit::Text(text) => {
+            check_text(text)?;
+            let mut texts = change.layout(index).texts.iter_mut();
+            let own = texts.find(|own| own.id == text.id);
+            *own.ok_or(Refusal::Gone)? = text.clone();
+        }
+        LayoutEdit::AddText(text) => {
+            check_text(text)?;
+            let id = change.ids().next();
+            let texts = &mut change.layout(index).texts;
+            texts.push(PageText { id, ..text.clone() });
+        }
+        LayoutEdit::DeleteTexts(gone) => {
+            let texts = &mut change.layout(index).texts;
+            texts.retain(|text| !gone.contains(&text.id));
+        }
         LayoutEdit::PutBack(elements) => {
             let moves = change.document().layouts[index].adjustments.iter();
             let own: Vec<_> = moves
@@ -409,6 +437,17 @@ pub(crate) fn edit(
         }
     }
     Ok((None, None))
+}
+
+fn check_text(text: &PageText) -> Result<(), Refusal> {
+    let is_forwards = text.last_page.is_none_or(|last| last >= text.first_page);
+    let has_size = |run: &TextRun| run.style.size.is_none_or(|size| size > Length::ZERO);
+    let fits = text.first_page > 0 && is_forwards && text.line_spacing != Some(0);
+    if fits && text.text.runs.iter().all(has_size) {
+        Ok(())
+    } else {
+        Err(Refusal::NotPossible)
+    }
 }
 
 pub(crate) fn set_pages(
@@ -584,7 +623,8 @@ fn edit_systems(
         let piece = &change.document().pieces[piece];
         if let SystemEdit::StaffDistance(staff, _)
         | SystemEdit::StaffSize(staff, _)
-        | SystemEdit::StaffVisible(staff, _) = edit
+        | SystemEdit::StaffVisible(staff, _)
+        | SystemEdit::LowerLyrics(staff, _) = edit
             && piece.staff(staff).is_none()
         {
             return Err(Refusal::Gone);
@@ -620,6 +660,10 @@ fn edit_systems(
                 SystemEdit::StaffVisible(id, visible) => {
                     staves.entry(id).or_default().visible = visible;
                     visible.is_some()
+                }
+                SystemEdit::LowerLyrics(id, lower) => {
+                    staves.entry(id).or_default().lower_lyrics = lower;
+                    lower != Length::ZERO
                 }
             };
             // It only counts while a system starts here, so make sure of that.

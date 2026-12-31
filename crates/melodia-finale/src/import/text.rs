@@ -53,14 +53,15 @@ impl Importer<'_> {
     pub(super) fn text_at(&mut self, runs: &[Run], usual: (i32, i32), fixed: (i32, i32)) -> Text {
         let mut text = Text::default();
         for run in runs.iter().filter(|run| !run.hidden) {
+            let (ratio, of) = if run.absolute { fixed } else { usual };
             let style = TextStyle {
                 family: Some(run.font.clone()).filter(|font| !font.is_empty()),
-                size: (run.size > 0).then(|| {
-                    let (size, of) = if run.absolute { fixed } else { usual };
-                    points(run.size).scale(size, of)
-                }),
+                size: (run.size > 0).then(|| points(run.size).scale(ratio, of)),
                 bold: Some(run.bold),
                 italic: Some(run.italic),
+                underline: run.underline,
+                raise: evpu(run.raise).scale(ratio, of),
+                tracking: i16::try_from(run.tracking.clamp(-1000, 10_000)).unwrap_or(0),
             };
             // Symbols are drawn in the document's own music font.
             let symbol_style = TextStyle {
@@ -162,6 +163,10 @@ fn insert(name: &str) -> Option<Insert> {
         "page" => Insert::PageNumber,
         "totpages" => Insert::PageCount,
         "partname" => Insert::LayoutName,
+        "filename" => Insert::FileName,
+        // The day of the last change is close to today's while someone works.
+        "date" | "fdate" => Insert::Date,
+        "time" => Insert::Time,
         _ => return None,
     })
 }

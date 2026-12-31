@@ -1,5 +1,6 @@
 use melodia_model::{
-    Element, Handle, Layout, LayoutId, Length, MeasureId, Offset, SystemSettings, SystemStart, Text,
+    Element, Handle, Layout, LayoutId, Length, MarkId, MeasureId, Offset, SystemSettings,
+    SystemStart, Text,
 };
 
 use super::*;
@@ -304,6 +305,46 @@ fn a_set_width_goes_when_the_notes_change() {
     assert_eq!(editor.document().layouts, before.layouts);
     editor.redo();
     assert_eq!(**editor.document(), after);
+}
+
+#[test]
+fn texts_come_change_and_go() {
+    let mut document = (**duo().document()).clone();
+    document.add_usual_texts();
+    let mut editor = Editor::new(document.clone());
+    let ids = |editor: &Editor| -> Vec<MarkId> {
+        let texts = editor.document().layouts[0].texts.iter();
+        texts.map(|text| text.id).collect()
+    };
+    let usual = ids(&editor);
+
+    let mut new = editor.document().layouts[0].texts[0].clone();
+    new.text = Text::plain("For Clara");
+    run(&mut editor, LayoutEdit::AddText(new.clone())).expect("a new text");
+    let own = *ids(&editor).last().expect("the new text");
+    assert!(!usual.contains(&own));
+
+    new.id = own;
+    new.last_page = None;
+    run(&mut editor, LayoutEdit::Text(new.clone())).expect("on all pages");
+    assert_eq!(editor.document().layouts[0].texts.last(), Some(&new));
+    // Backwards is no range of pages.
+    (new.first_page, new.last_page) = (3, Some(2));
+    let refused = run(&mut editor, LayoutEdit::Text(new.clone()));
+    assert_eq!(refused, Err(Refusal::NotPossible));
+
+    run(&mut editor, LayoutEdit::DeleteTexts(vec![own, usual[0]])).expect("two less");
+    assert_eq!(ids(&editor), usual[1..]);
+    new.last_page = None;
+    assert_eq!(run(&mut editor, LayoutEdit::Text(new)), Err(Refusal::Gone));
+
+    let piece = &editor.document().pieces[0];
+    let mut info = piece.info.clone();
+    info.title = "Romance".to_owned();
+    let named = Command::Info(piece.id, info);
+    editor.run(&named).expect("a title");
+    assert_eq!(editor.document().pieces[0].info.title, "Romance");
+    goes_both_ways(&mut editor, &document);
 }
 
 #[test]

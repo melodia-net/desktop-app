@@ -28,6 +28,7 @@ mod mixer;
 mod on_note;
 mod options;
 mod page;
+mod pagetext;
 mod palette;
 mod part;
 mod parts;
@@ -38,6 +39,7 @@ mod preferences;
 mod print;
 mod prompt;
 mod recipe;
+mod rich;
 mod save;
 mod selecting;
 mod shape;
@@ -69,17 +71,19 @@ use export::{PictureDialog, Round, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use format::PageDialog;
+use info::FileInfo;
 use lyrics::LyricsWindow;
 use marking::Marking;
 use measure::Unit;
 use melodia_edit::{
-    Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke, look_up,
+    Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke, WordEdit, look_up,
 };
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_midi::{Chords, KeyEvent, Keyboards};
 use melodia_model::{Document, LayoutId, LyricLine};
 use options::OptionsDialog;
+use pagetext::TextTool;
 use palette::Palettes;
 use parts::PartsDialog;
 use placing::Placing;
@@ -135,6 +139,20 @@ pub struct Setup {
     pub interface_proof: bool,
     /// The number of a test build, to show in the window.
     pub test_build: Option<&'static str>,
+    /// Tells the day and the time, for texts on the pages.
+    pub clock: fn() -> Moment,
+}
+
+/// A day and a time, as the clock on the wall shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "the names say it all")]
+pub struct Moment {
+    pub year: i32,
+    /// From 1 to 12.
+    pub month: u32,
+    pub day: u32,
+    pub hour: u32,
+    pub minute: u32,
 }
 
 /// The whole Melodia window.
@@ -194,6 +212,7 @@ pub struct App {
     selecting: Selecting,
     /// The words that are being typed into the score.
     typing: Option<Typing>,
+    page_text: TextTool,
     /// The verse, chorus or section that is typed.
     lyric_line: LyricLine,
     lyrics: LyricsWindow,
@@ -215,8 +234,9 @@ pub struct App {
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
-    info_open: bool,
+    info: Option<FileInfo>,
     test_build: Option<&'static str>,
+    clock: fn() -> Moment,
     wizard: Wizard,
     pictures: PictureDialog,
     markdown: PictureDialog,
@@ -380,6 +400,7 @@ impl App {
             letters: speedy::Letters::default(),
             selecting: Selecting::default(),
             typing: None,
+            page_text: TextTool::default(),
             lyric_line: LyricLine::Verse(1),
             lyrics: LyricsWindow::default(),
             signing: None,
@@ -395,8 +416,9 @@ impl App {
             prompt: None,
             notice: None,
             about_open: false,
-            info_open: false,
+            info: None,
             test_build: setup.test_build,
+            clock: setup.clock,
             wizard,
             pictures: PictureDialog::default(),
             markdown: PictureDialog::for_text(),
@@ -453,6 +475,7 @@ impl App {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.logic(ui.ctx());
         self.receive(ui.ctx());
+        self.look_around();
         self.take_dropped_files(ui.ctx());
         self.watch_closing(ui.ctx());
         // A dialog keeps the keyboard to itself.
@@ -488,6 +511,7 @@ impl App {
         }
         if has_keys {
             self.press_lyric_keys(ui.ctx());
+            self.press_text_keys(ui.ctx(), has_score);
             for action in action::pressed(ui.ctx(), score_has_focus) {
                 self.run(ui.ctx(), action);
             }
@@ -503,6 +527,7 @@ impl App {
         let pointer = match self.tool {
             _ if is_writing || self.is_speedy() => Pointer::Write,
             _ if self.is_typing_tool() => Pointer::Type,
+            Tool::Text if self.proof.is_none() => Pointer::Choose,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
             // Without handles, Tab goes on to the buttons as everywhere.
@@ -542,6 +567,9 @@ impl App {
             let target = selecting.target(editor, corner);
             ink::of_selection(document, pages, region.as_ref(), target.as_ref())
         };
+        let texts = (&self.page_text, document.layout(self.layout));
+        let draw_texts =
+            |pages: &[Page], _: Option<canvas::Spot>| pagetext::frames(texts.0, texts.1, pages);
         let (placing, layout) = (&self.placing, self.layout);
         let place = |pages: &[Page], _: Option<canvas::Spot>| {
             placing::draw(document, layout, placing, pages)
@@ -552,6 +580,7 @@ impl App {
         let draw: Option<&canvas::Draw<'_>> = match pointer {
             Pointer::Write if is_writing => Some(&draw),
             Pointer::Write => Some(&draw_frame),
+            Pointer::Choose if self.tool == Tool::Text => Some(&draw_texts),
             Pointer::Choose if is_placing => Some(&place),
             Pointer::Choose | Pointer::Handles if is_marking => Some(&draw_marks),
             Pointer::Choose => Some(&choose),
@@ -577,6 +606,8 @@ impl App {
                 self.assign_words(touch);
             } else if self.is_typing_tool() {
                 self.click_to_type(touch);
+            } else if self.is_text_tool() {
+                self.touch_text(touch);
             } else if self.is_speedy() {
                 self.click_speedy(touch);
             } else if is_placing {
@@ -592,6 +623,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         self.show_typing(ui);
+        self.show_page_text(ui);
         self.show_lyrics_window(ui.ctx());
         self.dialogs(ui.ctx());
         self.guard(ui.ctx());
@@ -666,6 +698,9 @@ impl App {
         // Words count as written before anything happens to the score.
         if !action.only_looks() {
             self.store_typed();
+            if !matches!(action, Action::Text(_)) {
+                self.finish_page_text();
+            }
         }
         match action {
             Action::New => self.leave_for(ctx, Next::New),
@@ -779,7 +814,7 @@ impl App {
                     player.mixer.is_open = !player.mixer.is_open;
                 }
             }
-            Action::FileInfo => self.info_open = true,
+            Action::FileInfo => self.open_file_info(),
             Action::LyricsWindow
             | Action::ClickAssignment
             | Action::LyricsLater
@@ -793,6 +828,8 @@ impl App {
             | Action::LyricText(_)
             | Action::LyricNote(_)
             | Action::LyricUsualPlace => self.run_lyrics(action),
+            Action::PlayChords => self.change_words(WordEdit::PlayChords(!self.plays_chords())),
+            Action::Text(action) => self.run_text(action),
             Action::Print => self.open_print_dialog(),
             Action::About => self.about_open = true,
         }
@@ -891,6 +928,7 @@ impl App {
         self.selecting.forget();
         self.marking.forget();
         self.typing = None;
+        self.page_text.forget();
         self.refusal = None;
         self.exported.clear();
         self.again = None;
@@ -1089,9 +1127,7 @@ impl App {
         {
             self.notice = None;
         }
-        if self.info_open {
-            self.info_open = !self.show_file_info(ctx);
-        }
+        self.show_file_info(ctx);
         if self.about_open {
             self.about_open = !dialog::inform(ctx, &self.text, "about", 280.0, |ui| {
                 let mut values = FluentArgs::new();

@@ -1,7 +1,9 @@
 //! Everything a menu item or a keyboard shortcut can do.
 
 use egui::{Key, KeyboardShortcut, Modifiers};
-use melodia_model::LyricSide;
+use melodia_model::{LineSide, LyricSide};
+
+use crate::pagetext::TextAction;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -89,6 +91,8 @@ pub(crate) enum Action {
     /// The point of the note that the syllable is under.
     LyricNote(LyricSide),
     LyricUsualPlace,
+    PlayChords,
+    Text(TextAction),
     Mixer,
     About,
 }
@@ -178,6 +182,32 @@ pub(crate) const LYRIC_KEYS: &[(KeyboardShortcut, Action)] = &[
     (
         keys(CTRL, Key::CloseBracket),
         Action::LyricText(LyricSide::Right),
+    ),
+];
+
+/// The keys that the Text tool takes from the others.
+pub(crate) const TEXT_KEYS: &[(KeyboardShortcut, Action)] = &[
+    (keys(CTRL_SHIFT, Key::B), Action::Text(TextAction::Bold)),
+    (keys(CTRL_SHIFT, Key::I), Action::Text(TextAction::Italic)),
+    (
+        keys(CTRL_SHIFT, Key::U),
+        Action::Text(TextAction::Underline),
+    ),
+    (
+        keys(CTRL_SHIFT, Key::P),
+        Action::Text(TextAction::Insert(crate::pagetext::PAGE_NUMBER)),
+    ),
+    (
+        keys(CTRL, Key::OpenBracket),
+        Action::Text(TextAction::Justify(LineSide::Left)),
+    ),
+    (
+        keys(CTRL, Key::Quote),
+        Action::Text(TextAction::Justify(LineSide::Centre)),
+    ),
+    (
+        keys(CTRL, Key::CloseBracket),
+        Action::Text(TextAction::Justify(LineSide::Right)),
     ),
 ];
 
@@ -293,6 +323,8 @@ impl Action {
             Self::LyricNote(LyricSide::Centre) => "lyrics-note-centre",
             Self::LyricNote(LyricSide::Right) => "lyrics-note-right",
             Self::LyricUsualPlace => "lyrics-usual-place",
+            Self::PlayChords => "chords-play",
+            Self::Text(action) => action.name(),
             Self::About => "help-about",
         }
     }
@@ -303,6 +335,7 @@ impl Action {
             .iter()
             .chain(SHOWN)
             .chain(LYRIC_KEYS)
+            .chain(TEXT_KEYS)
             .find_map(|(keys, action)| (*action == self).then_some(*keys))
     }
 }

@@ -66,6 +66,13 @@ pub fn setup(language: &str, interface_proof: bool) -> Setup {
         keyboards: None,
         interface_proof,
         test_build: None,
+        clock: || melodia_app::Moment {
+            year: 2027,
+            month: 1,
+            day: 9,
+            hour: 8,
+            minute: 5,
+        },
     }
 }
 

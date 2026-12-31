@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use melodia_model::{
     Anchor, ChordNote, ChordSymbol, Duration, Dynamic, EntryId, Expression, ExpressionKind,
-    Fraction, Line, LineKind, LineStyle, Metronome, Navigation, NavigationKind, NoteValue,
+    Fraction, Length, Line, LineKind, LineStyle, Metronome, Navigation, NavigationKind, NoteValue,
     PedalStyle, Pitch, Placement, Position, Scope, Step, Tempo, Text, TextContent, TextRun,
     TextStyle, Until,
 };
@@ -356,6 +356,11 @@ fn read_words(node: Node<'_, '_>) -> Option<TextRun> {
         return None;
     }
     let is = |name, value| node.attribute(name).map(|found| found == value);
+    let spacing = node.attribute("letter-spacing").and_then(|ems| {
+        let ems: f32 = ems.trim().parse().ok()?;
+        #[expect(clippy::cast_possible_truncation, reason = "it is clamped")]
+        Some((ems.clamp(-1.0, 10.0) * 1000.0).round() as i16)
+    });
     let content = if node.has_tag_name("symbol") {
         TextContent::Music(symbol(text)?.to_string())
     } else {
@@ -366,6 +371,12 @@ fn read_words(node: Node<'_, '_>) -> Option<TextRun> {
         style: TextStyle {
             bold: is("font-weight", "bold"),
             italic: is("font-style", "italic"),
+            underline: node
+                .attribute("underline")
+                .is_some_and(|lines| lines != "0"),
+            raise: Length::ZERO,
+            // MusicXML counts it in ems.
+            tracking: spacing.unwrap_or(0),
             ..TextStyle::default()
         },
     })

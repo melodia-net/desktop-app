@@ -38,6 +38,9 @@ pub struct Piece {
     /// Words that were typed in the Lyrics window and have no note yet.
     #[serde(default, skip_serializing_if = "is_default")]
     pub waiting_lyrics: Vec<WaitingLyrics>,
+    /// Whether playback leaves out the chord symbols.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub silent_chords: bool,
 }
 
 /// Words that will go under the notes of a voice, after the ones that are there.
@@ -145,6 +148,7 @@ impl Piece {
             lines: Vec::new(),
             numbering: Vec::new(),
             waiting_lyrics: Vec::new(),
+            silent_chords: false,
         }
     }
 

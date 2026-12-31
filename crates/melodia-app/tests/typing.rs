@@ -3,7 +3,7 @@
 mod common;
 
 use common::{Disk, setup};
-use egui::{Event, Key, Modifiers, Pos2};
+use egui::{Event, Key, Modifiers, Pos2, accesskit::Role};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use melodia_app::{App, Setup};
 use melodia_formats::read_melodia;
@@ -307,4 +307,53 @@ fn a_syllable_gets_a_number_and_a_place() {
     window.run();
     let document = saved(&mut window, &disk);
     assert!(document.styles.lyrics.number_verses);
+}
+
+#[test]
+fn lyrics_are_lowered_in_their_window() {
+    let (mut window, disk) = open("en");
+    let score = saved(&mut window, &disk);
+    choose(&mut window, "Lyrics");
+    let place = at(&window, &score, 1, 7);
+    click_at(&mut window, place);
+    type_in(&mut window, "la ");
+    choose_in_menu(&mut window, "Lyrics Window");
+    for (name, spaces) in [
+        ("Everywhere", "1"),
+        ("On this staff", "2"),
+        ("In this system", "-0.5"),
+    ] {
+        window.get_by_role_and_label(Role::SpinButton, name).click();
+        window.run();
+        type_in(&mut window, spaces);
+        press(&mut window, Modifiers::NONE, Key::Enter);
+    }
+    let score = saved(&mut window, &disk);
+    let staff = &score.pieces[0].staves[0];
+    let mut systems = score.layouts[0].pieces.values();
+    let systems = systems.next().map(|own| own.systems.values());
+    let mut systems = systems.expect("a system");
+    let here = systems.find_map(|own| own.staves.get(&staff.id));
+    let space = melodia_model::Length::from_evpu(24);
+    let found = (score.styles.lyrics.lower, staff.lower_lyrics);
+    assert_eq!(found, (space, space * 2));
+    assert_eq!(here.expect("a staff").lower_lyrics, -space / 2);
+}
+
+#[test]
+fn playback_can_leave_out_the_chord_symbols() {
+    let (mut window, disk) = open("en");
+    choose(&mut window, "Chord");
+    let toggle = |window: &mut Window| {
+        let menu = window.get_all_by_label("Chord").next();
+        menu.expect("a menu").click();
+        window.run();
+        choose(window, "Play Chord Symbols");
+    };
+    toggle(&mut window);
+    assert!(saved(&mut window, &disk).pieces[0].silent_chords);
+    toggle(&mut window);
+    assert!(!saved(&mut window, &disk).pieces[0].silent_chords);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert!(saved(&mut window, &disk).pieces[0].silent_chords);
 }

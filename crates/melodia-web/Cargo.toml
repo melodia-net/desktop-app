@@ -17,6 +17,7 @@ crate-type = ["cdylib", "rlib"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook.workspace = true
 eframe = { workspace = true, features = ["persistence", "wgpu"] }
+js-sys.workspace = true
 melodia-app.workspace = true
 rfd.workspace = true
 wasm-bindgen.workspace = true

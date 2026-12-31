@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use melodia_model::{Document, MeasureId};
+use melodia_model::{Document, MeasureId, Surroundings};
 
 use crate::change::{Change, Log};
 use crate::command::{Command, Done, Refusal};
@@ -123,6 +123,16 @@ impl Editor {
             changed: done.changed.clone(),
         });
         Ok(done)
+    }
+
+    /// Tells the score the name of its file, the day and the time. That is no
+    /// change to it. Returns whether they are new.
+    pub fn surround(&mut self, new: Surroundings) -> bool {
+        let is_new = self.document.surroundings != new;
+        if is_new {
+            Arc::make_mut(&mut self.document).surroundings = new;
+        }
+        is_new
     }
 
     /// Runs a command as a part of the last step if the score is still as it was

@@ -5,7 +5,7 @@ use melodia_model::{
 };
 use melodia_text::smufl;
 
-use crate::ink::{Rect, Run, font_for, sp, text_box};
+use crate::ink::{Rect, Run, RunStyle, font_for, sp, text_box};
 use crate::system::{Score, System};
 use crate::{Point, words};
 
@@ -102,5 +102,6 @@ fn accidental(symbol: char, look: &TextLook) -> Run {
         font: font_for(symbol),
         size: look.size,
         text: symbol.to_string(),
+        style: RunStyle::default(),
     }
 }

@@ -3,7 +3,7 @@
 use melodia_model::{Insert, Length, Text, TextContent, TextLook};
 use melodia_text::FontId;
 
-use crate::ink::{Run, font_for, sp};
+use crate::ink::{Run, RunStyle, font_for, sp};
 
 /// The lines of a text, each in its fonts.
 pub(crate) fn lines(
@@ -33,6 +33,11 @@ pub(crate) fn lines(
                 (FontId::serif(bold, italic), content)
             }
         };
+        let style = RunStyle {
+            raise: run.style.raise,
+            tracking: size.scale(i32::from(run.style.tracking), 1000),
+            underline: run.style.underline,
+        };
         for (number, part) in content.split('\n').enumerate() {
             if number > 0 {
                 lines.push(Vec::new());
@@ -44,6 +49,7 @@ pub(crate) fn lines(
                     font,
                     size,
                     text: part.to_owned(),
+                    style,
                 });
             }
         }
@@ -80,6 +86,7 @@ pub(crate) fn plain(text: &str, look: &TextLook) -> Run {
         font: FontId::serif(look.bold, look.italic),
         size: look.size,
         text: text.to_owned(),
+        style: RunStyle::default(),
     }
 }
 

@@ -11,7 +11,7 @@ use melodia_text::smufl;
 use crate::bar::PlacedLine;
 use crate::curve::ByHand;
 use crate::ink::{
-    Ink, Rect, Run, STAFF_HEIGHT, font_for, sp, symbol_advance, symbol_box, text_box,
+    Ink, Rect, Run, RunStyle, STAFF_HEIGHT, font_for, sp, symbol_advance, symbol_box, text_box,
 };
 use crate::marks::rest_on;
 use crate::strokes::wave;
@@ -1191,6 +1191,7 @@ fn metronome_note(metronome: Metronome, size: Length) -> Run {
         font: font_for(note),
         size: words::speed_size(&text, size),
         text,
+        style: RunStyle::default(),
     }
 }
 

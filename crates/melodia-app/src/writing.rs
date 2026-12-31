@@ -7,11 +7,11 @@ use melodia_edit::{
     Changed, Corner, Editor, Place, Reaction, Refusal, SimpleEntry, Stroke, look_up, spell_at,
 };
 use melodia_midi::{Chords, KeyEvent, Played};
-use melodia_model::{Alteration, Document, Grace, Placement};
+use melodia_model::{Alteration, Document, Grace, Placement, Surroundings};
 use web_time::Instant;
 
 use crate::{
-    App, NAME,
+    App, Moment, NAME,
     canvas::{Gesture, Touch},
     dialog::{self, Button},
     file::LaidOut,
@@ -20,6 +20,7 @@ use crate::{
     metatool::{self, Meaning},
     on_note,
     player::Player,
+    text::Text,
     tool::{Choice, Modifier, Tool},
 };
 
@@ -40,6 +41,20 @@ pub(crate) struct Leaving {
     next: Next,
     /// Whether it is being saved now. Nobody is asked any more then.
     is_saving: bool,
+}
+
+fn surroundings(text: &Text, now: Moment, file: Option<&str>) -> Surroundings {
+    let mut values = FluentArgs::new();
+    // As a text, so that it gets no comma after the thousands.
+    values.set("year", now.year.to_string());
+    values.set("month", now.month);
+    values.set("day", now.day);
+    let name = file.and_then(|file| std::path::Path::new(file).file_stem());
+    Surroundings {
+        file_name: name.unwrap_or_default().to_string_lossy().into_owned(),
+        date: text.get_with("text-today", &values),
+        time: format!("{:02}:{:02}", now.hour, now.minute),
+    }
 }
 
 impl App {
@@ -107,6 +122,7 @@ impl App {
             return;
         }
         self.finish_typing();
+        self.finish_page_text();
         self.tool = tool;
         self.held = None;
         self.waits = None;
@@ -276,13 +292,19 @@ impl App {
                 self.speedy.held = held.collect();
             }
         }
-        if !is_free || !self.is_writing() {
+        let names_chords = self.names_chords();
+        if !is_free || !(self.is_writing() || names_chords) {
             self.chords = Chords::default();
             return;
         }
         let now = Instant::now();
         for keys in self.chords.add(&played, now) {
-            self.write_keys(&keys);
+            if names_chords {
+                self.stay();
+                self.name_played(&keys);
+            } else {
+                self.write_keys(&keys);
+            }
         }
         if let Some(wait) = self.chords.wait(now) {
             ctx.request_repaint_after(wait);
@@ -297,6 +319,9 @@ impl App {
     }
 
     fn write_keys(&mut self, keys: &[u8]) {
+        if self.names_chords() {
+            return self.name_played(keys);
+        }
         self.stay();
         self.write(|simple, editor| {
             let reaction = simple.play(editor, keys)?;
@@ -375,6 +400,21 @@ impl App {
         }
     }
 
+    /// Tells the score the name of its file, the day and the time, if a text
+    /// shows them.
+    pub(crate) fn look_around(&mut self) {
+        if !self.editor.document().shows_surroundings() {
+            return;
+        }
+        let new = surroundings(&self.text, (self.clock)(), self.file_name.as_deref());
+        let is_new = self.editor.surround(new);
+        if is_new {
+            // The music stays as it is, so playback goes on.
+            self.edited = Some(Changed::Everything);
+            self.strips_are_old = true;
+        }
+    }
+
     /// Lays out what is about to be shown, if it was edited. The other view waits
     /// until someone looks at it.
     /// Lays out what changed since the last time.
@@ -417,6 +457,8 @@ impl App {
                 frame.and_then(|frame| ink::line_at(document, pages, frame.place()))
             } else if self.typing.is_some() {
                 self.typed_place()
+            } else if self.is_text_tool() {
+                self.written_place()
             } else if self.is_selecting() {
                 let focus = self.selecting.focus();
                 focus.and_then(|focus| {
@@ -559,5 +601,30 @@ fn alteration(modifier: Modifier) -> Option<Alteration> {
         Modifier::Flat => Some(Alteration::FLAT),
         Modifier::Natural => Some(Alteration::NATURAL),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_reads_as_in_its_language() {
+        let now = Moment {
+            year: 2027,
+            month: 2,
+            day: 1,
+            hour: 8,
+            minute: 5,
+        };
+        for (language, date) in [("en", "February 1, 2027"), ("fr", "1er février 2027")] {
+            let text = Text::new(&[language.to_owned()]);
+            let own = surroundings(&text, now, Some("Elegy.v2.melodia"));
+            assert_eq!(own.date, date);
+            assert_eq!(
+                (own.time.as_str(), own.file_name.as_str()),
+                ("08:05", "Elegy.v2")
+            );
+        }
     }
 }

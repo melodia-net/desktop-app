@@ -658,7 +658,13 @@ impl<'a> Score<'a> {
         let chords = own.chords.iter().filter(|chord| chord.at == at);
         let mut boxes: Vec<Rect> = chords.flat_map(|chord| chord.boxes(engraving)).collect();
         let looks = lyrics::Looks::new(&self.context, measure);
-        let sung = own.chords.iter().filter(|chord| chord.at == at);
+        // Another staff may show the notes of these words.
+        let id = self.context.staves[staff];
+        let home = |entry| self.context.entries.get(&entry).map(|own| own.0);
+        let sung = self.bar(measure).staves.iter().flat_map(|own| &own.chords);
+        let sung = sung.filter(|chord| {
+            chord.at == at && !chord.entry.lyrics.is_empty() && home(chord.entry.id) == Some(id)
+        });
         let sung: Vec<Rect> = sung.flat_map(|chord| lyrics::boxes(chord, looks)).collect();
         for change in &own.clefs {
             if change.at == at && at > Fraction::ZERO && !change.hidden {
@@ -667,7 +673,6 @@ impl<'a> Score<'a> {
             }
         }
         boxes.extend(sung);
-        let id = self.context.staves[staff];
         let look = &self.context.document.styles.texts.chord_symbol;
         let symbols = self.context.piece.measures[measure].chords.iter();
         boxes.extend(

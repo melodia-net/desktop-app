@@ -86,6 +86,8 @@ impl NewScore {
                     last_page: Some(1),
                     only_on: None,
                     side: PageSide::Right,
+                    lines: None,
+                    line_spacing: None,
                     bottom: false,
                     from_edge: false,
                     offset: Offset {

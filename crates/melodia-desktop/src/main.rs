@@ -42,6 +42,19 @@ impl eframe::App for Desktop {
     }
 }
 
+/// The day and the time where this computer is.
+fn clock() -> melodia_app::Moment {
+    use chrono::{Datelike as _, Timelike as _};
+    let now = chrono::Local::now();
+    melodia_app::Moment {
+        year: now.year(),
+        month: now.month(),
+        day: now.day(),
+        hour: now.hour(),
+        minute: now.minute(),
+    }
+}
+
 fn main() -> eframe::Result {
     // Opens a made-up score to try unfinished parts of the interface with.
     let proof = std::env::args_os().any(|argument| argument == "--interface-proof");
@@ -89,6 +102,7 @@ fn main() -> eframe::Result {
                     interface_proof: proof,
                     // Set by packaging/windows/build.ps1.
                     test_build: option_env!("MELODIA_TEST_BUILD"),
+                    clock,
                 },
             );
             if let Some(score) = &score {

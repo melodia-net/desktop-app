@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+chrono.workspace = true
 eframe = { workspace = true, features = ["persistence", "wayland", "wgpu", "x11"] }
 melodia-app.workspace = true
 melodia-finale.workspace = true

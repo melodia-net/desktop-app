@@ -584,11 +584,17 @@ fn words(writer: &mut Writer<'_>, text: &Text, look: &TextLook) -> Option<Xml> {
             .map(|size| decimal(i64::from(size.units()) * 100 / 256, 2));
         let bold = run.style.bold.unwrap_or(look.bold);
         let italic = run.style.italic.unwrap_or(look.italic);
+        let spacing = decimal(i64::from(run.style.tracking), 3);
         let attributes = [
             ("font-family", run.style.family.as_deref()),
             ("font-style", Some(if italic { "italic" } else { "normal" })),
             ("font-size", size.as_deref().filter(|&size| size != "0")),
             ("font-weight", Some(if bold { "bold" } else { "normal" })),
+            ("underline", run.style.underline.then_some("1")),
+            (
+                "letter-spacing",
+                (run.style.tracking != 0).then_some(spacing.as_str()),
+            ),
         ];
         xml.text("words", &attributes, said);
     }

@@ -2,7 +2,7 @@
 //! both from what someone types.
 
 use melodia_model::{
-    Alteration, ChordNote, ChordSymbol, EntryId, Fraction, Interval, LyricLine, LyricStyle,
+    Alteration, ChordNote, ChordSymbol, EntryId, Fraction, Interval, Length, LyricLine, LyricStyle,
     MeasureId, Pitch, StaffId, Step, Syllable,
 };
 
@@ -66,8 +66,12 @@ pub enum WordEdit {
         /// The line of lyrics.
         line: LyricLine,
     },
+    /// Whether playback plays the chord symbols.
+    PlayChords(bool),
     /// Changes how all lyrics are numbered and placed.
     Style(LyricStyle),
+    /// How much lower the lyrics of a staff are than those of others.
+    LowerStaff(StaffId, Length),
 }
 
 /// What is sung on a note in one line of lyrics.
@@ -129,8 +133,22 @@ impl WordEdit {
                 later,
                 to_gap,
             } => verse::shift(change, *entry, *line, *later, *to_gap),
+            Self::PlayChords(plays) => {
+                change.silence_chords(!plays);
+                Ok((None, None))
+            }
             Self::Style(style) => {
                 *change.lyric_style() = *style;
+                Ok((None, None))
+            }
+            Self::LowerStaff(id, lower) => {
+                let mut pieces = change.document().pieces.iter();
+                let piece = pieces.position(|piece| piece.staff(*id).is_some());
+                let staves = change.staves(piece.ok_or(Refusal::Gone)?);
+                let mut own = staves.iter_mut().filter(|staff| staff.id == *id);
+                if let Some(staff) = own.next() {
+                    staff.lower_lyrics = *lower;
+                }
                 Ok((None, None))
             }
             Self::Clone { from, to, line } => verse::clone(change, *from, *to, *line),

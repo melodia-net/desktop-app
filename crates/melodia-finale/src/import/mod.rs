@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use melodia_model::{
     Adjustments, Clef, Document, EntryId, Fraction, Ids, Layout, Length, MarkId, MeasureId, Offset,
-    Piece, StaffId, Styles,
+    Piece, StaffId, Styles, Surroundings,
 };
 
 use crate::exchange::{self, Score};
@@ -118,6 +118,7 @@ pub(crate) fn import(score: &Score) -> Import {
             pieces: vec![piece],
             styles,
             layouts,
+            surroundings: Surroundings::default(),
         },
         report: importer.report,
     }

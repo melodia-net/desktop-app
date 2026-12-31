@@ -24,6 +24,9 @@ fn sample() -> Document {
                 size: Some(Length::from_evpu(48)),
                 bold: Some(false),
                 italic: Some(true),
+                underline: true,
+                raise: Length::from_evpu(-3),
+                tracking: 25,
             },
         }],
     };
@@ -114,6 +117,7 @@ fn sample() -> Document {
         line: LyricLine::Chorus(2),
         text: "wait-ing".to_owned(),
     });
+    piece.silent_chords = true;
 
     let triplet = Tuplet {
         count: 3,
@@ -334,6 +338,8 @@ fn sample() -> Document {
     score.join_rests = Some(3);
     score.blank_pages_after = 1;
     score.texts[0].only_on = Some(PageHand::Left);
+    score.texts[0].lines = Some(LineSide::Right);
+    score.texts[0].line_spacing = Some(120);
     let system = SystemSettings {
         start: SystemStart::Page,
         blank_pages: 2,
@@ -348,6 +354,7 @@ fn sample() -> Document {
                 distance: Some(Length::from_mm(9)),
                 size: Some(80),
                 visible: Some(false),
+                lower_lyrics: Length::from_mm(1),
             },
         )]),
     };

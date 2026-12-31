@@ -74,6 +74,10 @@ fn moved() -> Vec<u8> {
 }
 
 fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
+    // One picture is quicker than all of them.
+    if std::env::var("PICTURE").is_ok_and(|name| name != picture.name) {
+        return;
+    }
     let builder = Harness::builder()
         .with_size(picture.size)
         .with_pixels_per_point(picture.pixels_per_point)
@@ -247,6 +251,46 @@ fn pictures() {
         window.get_by_label_contains("Auto-Number").click();
         window.run();
         window.get_by_label("Verses").click();
+    });
+    let texts = Picture {
+        name: "texts",
+        ..quartet
+    };
+    take(&texts, |window| {
+        type_at(window, "Text", egui::pos2(430.0, 250.0), "");
+        window
+            .get_all_by_label("Text")
+            .next()
+            .expect("a menu")
+            .click();
+        window.run();
+        window.get_by_label("New Text").click();
+        window.run();
+        let write = |window: &mut Window, words: &str| {
+            for letter in words.chars() {
+                window.event(egui::Event::Text(letter.to_string()));
+                window.run();
+            }
+        };
+        let choose = |window: &mut Window, menu: &str, item: &str| {
+            let text = window.get_all_by_label("Text").next();
+            text.expect("a menu").click();
+            window.run();
+            window.get_by_label_contains(menu).click();
+            window.run();
+            window.get_by_label_contains(item).click();
+            window.run();
+        };
+        write(window, "For ");
+        choose(window, "Style", "Bold");
+        write(window, "Clara");
+        choose(window, "Style", "Plain");
+        window.key_press(Key::Enter);
+        window.run();
+        choose(window, "Symbols", "Quarter Note");
+        write(window, " = 60, page ");
+        choose(window, "Inserts", "Page Number");
+        choose(window, "Justification", "Center");
     });
     let window = Picture {
         name: "lyrics-window",
