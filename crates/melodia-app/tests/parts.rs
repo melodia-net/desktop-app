@@ -6,10 +6,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use common::{Disk, setup};
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{
-    Harness,
-    kittest::Queryable as _,
-};
+use egui_kittest::{Harness, kittest::Queryable as _};
 use melodia_app::{App, Inbox, PrintJob, Printers, Setup};
 use melodia_formats::read_melodia;
 use melodia_model::{Document, Length};
@@ -101,6 +98,19 @@ fn names(document: &Document) -> Vec<String> {
     layouts.map(|layout| layout.name.to_plain()).collect()
 }
 
+/// The staves with other music than before.
+fn changed(before: &Document, after: &Document) -> Vec<usize> {
+    let (before, after) = (&before.pieces[0], &after.pieces[0]);
+    let staves = after.staves.iter().map(|staff| staff.id).enumerate();
+    staves
+        .filter(|(_, id)| {
+            let mut all = before.measures.iter().zip(&after.measures);
+            all.any(|(one, other)| one.music.get(id) != other.music.get(id))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 /// The part that the status bar shows.
 fn is_open(window: &Window, name: &str) -> bool {
     window
@@ -153,7 +163,8 @@ fn keys_walk_through_the_parts() {
     assert!(is_open(&window, "Score"));
 
     // The button in the status bar and the menu do the same.
-    click(&mut window, "Score");
+    window.get_by_role_and_label(Role::Button, "Score").click();
+    window.run();
     click(&mut window, "Viola");
     assert!(is_open(&window, "Viola"));
 
@@ -172,10 +183,11 @@ fn notes_written_in_a_part_are_in_the_score() {
     click(&mut window, "Simple Entry");
     press(&mut window, Modifiers::NONE, Key::C);
     let after = saved(&mut window, &disk);
-    let changed: Vec<usize> = (0..4)
-        .filter(|&index| before.pieces[0].staves[index] != after.pieces[0].staves[index])
-        .collect();
-    assert_eq!(changed, [3], "only the staff that the part shows");
+    assert_eq!(
+        changed(&before, &after),
+        [3],
+        "only the staff that the part shows"
+    );
 }
 
 #[test]
@@ -187,10 +199,7 @@ fn clearing_a_part_leaves_the_others_alone() {
     press(&mut window, Modifiers::COMMAND, Key::A);
     press(&mut window, Modifiers::NONE, Key::Backspace);
     let after = saved(&mut window, &disk);
-    let changed: Vec<usize> = (0..4)
-        .filter(|&index| before.pieces[0].staves[index] != after.pieces[0].staves[index])
-        .collect();
-    assert_eq!(changed, [0]);
+    assert_eq!(changed(&before, &after), [0]);
 }
 
 #[test]
@@ -224,12 +233,15 @@ fn score_and_parts_are_printed_and_exported() {
     assert_eq!(one, ("song-Violin 1".to_owned(), 1, printed[1].2));
     assert!(paper.0.borrow().is_empty());
 
-    disk.0.borrow_mut().clear();
-    for item in ["PDF…", "PDF of score and parts…"] {
-        click(&mut window, "File");
-        click(&mut window, "Export");
-        click(&mut window, item);
-    }
+    let export = |window: &mut Window, item: &str| {
+        disk.0.borrow_mut().clear();
+        click(window, "File");
+        click(window, "Export");
+        click(window, item);
+    };
+    export(&mut window, "PDF…");
+    assert_eq!(disk.0.borrow()[0].0, "song-Violin 1.pdf");
+    export(&mut window, "PDF of score and parts…");
     let mut files: Vec<String> = disk.0.borrow().iter().map(|file| file.0.clone()).collect();
     files.sort();
     let expected = [

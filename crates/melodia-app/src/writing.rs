@@ -115,6 +115,7 @@ impl App {
         } else if self.is_speedy() {
             self.speedy.start(&self.editor);
         }
+        self.keep_to_layout();
         self.reveals = true;
     }
 
