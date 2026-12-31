@@ -1,0 +1,115 @@
+//! Saves the score as a `.melodia` file, and exports it as `MusicXML`.
+
+use std::sync::Arc;
+
+use melodia_formats::{LeftOut, compress_musicxml, write_melodia, write_musicxml};
+use melodia_model::Document;
+
+use crate::{
+    App, NAME,
+    file::{Kind, Message, Write, Written, ending},
+};
+
+/// The ending of Melodia's own files.
+pub(crate) const OWN: &str = "melodia";
+
+impl App {
+    /// Saves where the score came from. A score from another kind of file, or
+    /// from none, asks for a place first, because its file may hold more than
+    /// Melodia read.
+    pub(crate) fn save_score(&self) {
+        match &self.path {
+            Some(path) if ending(path) == OWN => {
+                self.files.save(path, self.own_file(), self.inbox.clone());
+            }
+            _ => self.save_score_as(),
+        }
+    }
+
+    pub(crate) fn save_score_as(&self) {
+        let kinds = vec![Kind {
+            name: self.text.get("save-own"),
+            extension: OWN,
+        }];
+        let inbox = self.inbox.clone();
+        self.files
+            .save_as(&self.suggested_name(), kinds, self.own_file(), inbox);
+    }
+
+    pub(crate) fn export_musicxml(&self) {
+        let kinds = [("save-mxl", "mxl"), ("save-musicxml", "musicxml")];
+        let kinds = kinds.map(|(key, extension)| Kind {
+            name: self.text.get(key),
+            extension,
+        });
+        let document = Arc::clone(&self.document);
+        let write = Box::new(move |ending: &str| musicxml(&document, ending));
+        let inbox = self.inbox.clone();
+        self.files
+            .save_as(&self.suggested_name(), kinds.into(), write, inbox);
+    }
+
+    fn own_file(&self) -> Write {
+        let document = Arc::clone(&self.document);
+        Box::new(move |_| {
+            let contents = write_melodia(&document, &software())
+                .map_err(|_| Message::new("open-too-large"))?;
+            Ok(Written {
+                contents,
+                warnings: Vec::new(),
+            })
+        })
+    }
+
+    /// The name of the open file, or the title of the score.
+    fn suggested_name(&self) -> String {
+        let file = self.file_name.as_deref().map(|name| {
+            name.rsplit_once('.')
+                .map_or(name, |(name, _)| name)
+                .to_owned()
+        });
+        let title = || {
+            let piece = self.document.pieces.first()?;
+            // These mean something in a path.
+            let forbidden = |letter: char| r#"\/:*?"<>|"#.contains(letter) || letter.is_control();
+            let title = piece.info.title.replace(forbidden, " ");
+            let title = title.trim().trim_end_matches('.');
+            (!title.is_empty()).then(|| title.to_owned())
+        };
+        file.or_else(title)
+            .unwrap_or_else(|| self.text.get("untitled"))
+    }
+}
+
+/// What files say that they were made with.
+fn software() -> String {
+    format!("{NAME} {}", env!("CARGO_PKG_VERSION"))
+}
+
+fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
+    let piece = document
+        .pieces
+        .first()
+        .ok_or(Message::new("save-nothing"))?;
+    let export = write_musicxml(document, piece, &software());
+    let contents = if ending == "mxl" {
+        compress_musicxml(&export.xml).map_err(|_| Message::new("open-too-large"))?
+    } else {
+        export.xml.into_bytes()
+    };
+    let warnings = export.left_out.into_iter().map(|(what, count)| Message {
+        key: match what {
+            LeftOut::Line => "left-out-line",
+            LeftOut::Note => "left-out-note",
+            LeftOut::HiddenMark => "left-out-hidden-mark",
+            LeftOut::Symbol => "left-out-symbol",
+            LeftOut::TextSymbol => "left-out-text-symbol",
+            LeftOut::StaffStyle => "left-out-staff-style",
+        },
+        count: Some(count),
+    });
+    Ok(Written {
+        contents,
+        warnings: warnings.collect(),
+    })
+}

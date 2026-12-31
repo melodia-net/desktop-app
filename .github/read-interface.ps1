@@ -1,6 +1,6 @@
 # Opens the interface proof and uses it through UI Automation, which is what
 # Narrator and other Windows screen readers read. Then types accented letters
-# on a French keyboard, switches keyboards and opens a score.
+# on a French keyboard, switches keyboards, and opens and saves a score.
 param(
     [Parameter(Mandatory)] [string] $Program,
     [Parameter(Mandatory)] [string] $Title
@@ -49,6 +49,41 @@ function Find-Control([string] $Name, [string] $Type = 'Button') {
     }
     Show-All $window
     throw "No $Type called '$Name'"
+}
+
+# Waits until no control has a name any more.
+function Wait-Gone([string] $Name) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $Name)
+    foreach ($try in 1..40) {
+        if (-not $window.FindFirst($scope, $condition)) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    Show-All $window
+    throw "'$Name' is still there"
+}
+
+# Waits for one of Windows' own dialogs in front of Melodia. The first one can
+# take long on a busy machine.
+function Find-Dialog([string] $Keys) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, '#32770')
+    foreach ($try in 1..120) {
+        $found = $window.FindFirst($scope, $condition)
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 250
+    }
+    Show-All $window
+    throw "$Keys opens no dialog"
+}
+
+# Waits until the window has the name of a file.
+function Wait-Title([string] $File) {
+    foreach ($try in 1..40) {
+        $melodia.Refresh()
+        if ($melodia.MainWindowTitle -eq "$File - $Title") { return }
+        Start-Sleep -Milliseconds 250
+    }
+    Show-All $window
+    throw "The window should be named after $File, not '$($melodia.MainWindowTitle)'"
 }
 
 # Finds a part of one of Windows' own dialogs by its number and class.
@@ -152,32 +187,38 @@ try {
 <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
 '@
     Send-Key 0x1B
-    Start-Sleep -Seconds 1
+    Wait-Gone 'Lyrics: font'
     Send-Key 0x11, 0x4F
-    $dialog = [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, '#32770')
-    foreach ($try in 1..40) {
-        $open = $window.FindFirst($scope, $dialog)
-        if ($open) { break }
-        Start-Sleep -Milliseconds 250
-    }
-    if (-not $open) { throw 'Ctrl+O opens no dialog' }
+    $open = Find-Dialog 'Ctrl+O'
     Start-Sleep -Seconds 1
     # UI Automation shows the old parts of this dialog without their patterns,
     # so they get plain window messages. Their numbers are the same in every
-    # language: 1148 is the field for the name, 1 is Open.
+    # language: 1148 is the field for the name, or 1001 when saving, and 1 is the
+    # button.
     $field = Find-Part $open '1148' 'Edit'
     [void] [Melodia.Keyboard]::SendMessage($field, 0x0C, [IntPtr]::Zero, $score)
     [void] [Melodia.Keyboard]::PostMessage((Find-Part $open '1' 'Button'), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+    Wait-Title 'Été.musicxml'
+    Write-Host 'A score opens from the dialog'
+
+    # Ctrl+S asks where, because the score came from another kind of file.
+    $saved = Join-Path $env:RUNNER_TEMP 'Été.melodia'
+    Send-Key 0x11, 0x53
+    $save = Find-Dialog 'Ctrl+S'
+    Start-Sleep -Seconds 1
+    [void] [Melodia.Keyboard]::SendMessage((Find-Part $save '1001' 'Edit'), 0x0C, [IntPtr]::Zero, $saved)
+    [void] [Melodia.Keyboard]::PostMessage((Find-Part $save '1' 'Button'), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+    Wait-Title 'Été.melodia'
+    $first = (Get-Item $saved).LastWriteTimeUtc
+    # From then on it replaces the file without asking.
+    Start-Sleep -Seconds 1
+    Send-Key 0x11, 0x53
     foreach ($try in 1..40) {
-        $melodia.Refresh()
-        if ($melodia.MainWindowTitle -eq "Été.musicxml - $Title") { break }
+        if ((Get-Item $saved).LastWriteTimeUtc -gt $first) { break }
         Start-Sleep -Milliseconds 250
     }
-    if ($melodia.MainWindowTitle -ne "Été.musicxml - $Title") {
-        Show-All $window
-        throw "The score did not open: '$($melodia.MainWindowTitle)'"
-    }
-    Write-Host 'A score opens from the dialog'
+    if ((Get-Item $saved).LastWriteTimeUtc -le $first) { throw 'Ctrl+S did not save again' }
+    Write-Host 'A score is saved, and saved again'
 } finally {
     $melodia.Refresh()
     if ($melodia.HasExited) { Write-Host "Melodia stopped with code $($melodia.ExitCode)" }
