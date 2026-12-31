@@ -10,3 +10,8 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+melodia-audio.workspace = true
+melodia-formats.workspace = true
+melodia-play.workspace = true

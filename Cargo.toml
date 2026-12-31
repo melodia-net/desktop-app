@@ -13,7 +13,9 @@ publish = false
 
 [workspace.dependencies]
 melodia-app = { path = "crates/melodia-app" }
+melodia-audio = { path = "crates/melodia-audio" }
 melodia-engrave = { path = "crates/melodia-engrave" }
+melodia-formats = { path = "crates/melodia-formats" }
 melodia-model = { path = "crates/melodia-model" }
 melodia-play = { path = "crates/melodia-play" }
 
