@@ -305,6 +305,8 @@ dialog-discard = Don’t save
 dialog-cancel = Cancel
 dialog-apply = Apply
 dialog-close = Close
+dialog-open = Open the copy
+dialog-delete = Delete the copy
 
 document-options = Document Options…
 document-options-title = Document Options
@@ -395,3 +397,8 @@ play-failed-title = There is no sound
 play-no-output = { $app } could not open the sound card. Check that loudspeakers or headphones are connected, and that no other program keeps them to itself.
 play-output-lost = The loudspeakers or headphones were disconnected. Press Play to go on.
 play-damaged-sounds = The instrument sounds are damaged. Installing { $app } again repairs them.
+
+recover-title = Unsaved work from last time
+recover-question = { $app } ended before this score was saved. It kept a copy, with all but perhaps the last few seconds of your changes.
+backup-failed-title = No safety copy of your work
+backup-advice = Save often, because a crash would lose what you did since you last saved.

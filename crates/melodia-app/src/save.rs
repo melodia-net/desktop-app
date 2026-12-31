@@ -70,7 +70,7 @@ impl App {
         inbox
     }
 
-    fn own_file(&self) -> Write {
+    pub(crate) fn own_file(&self) -> Write {
         let document = Arc::clone(self.editor.document());
         Box::new(move |_| {
             let contents = write_melodia(&document, &software())

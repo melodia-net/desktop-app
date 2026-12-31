@@ -605,6 +605,36 @@ fn measure_numbers_keep_their_look() {
     assert!(look.italic && !look.bold && !look.fixed_size);
 }
 
+#[test]
+fn the_look_of_the_document_is_kept() {
+    let import = read(
+        1,
+        &json!({"options": {
+            "lines": {
+                "staff_line": 192, "beam": 768, "beam_step": 1152, "slur_edges": 384, "slur_end": 64,
+                "reference_edu": 1024, "reference_width": 5376, "spacing_percent": 162,
+                "stem": -5, "grace_percent": 100_000,
+            },
+            "texts": {"lyric": {"font": "Garamond", "size": 11, "bold": true}},
+        }}),
+    );
+    let styles = &import.document.styles;
+    let usual = melodia_model::Styles::default();
+    assert_eq!(styles.engraving.staff_line, Length::from_evpu(3));
+    assert_eq!(styles.engraving.beam_gap, Length::from_evpu(6));
+    // 1 at the ends, and three quarters of the other 5 in the middle.
+    assert_eq!(styles.engraving.slur_middle, Length::from_units(64 + 240));
+    assert_eq!(styles.spacing.quarter, Length::from_evpu(84));
+    assert_eq!(styles.spacing.ratio, 162);
+    assert_eq!(styles.texts.lyrics.family.as_deref(), Some("Garamond"));
+    assert!(styles.texts.lyrics.bold);
+    // What is missing or absurd stays as it usually is.
+    assert_eq!(styles.engraving.hairpin, usual.engraving.hairpin);
+    assert_eq!(styles.engraving.stem, usual.engraving.stem);
+    assert_eq!(styles.engraving.grace_size, usual.engraving.grace_size);
+    assert_eq!(styles.texts.tempo, usual.texts.tempo);
+}
+
 /// The numbers come from a score and the pages that Finale made from it.
 #[test]
 fn the_helper_gives_distances_and_signs_as_printed() {
@@ -636,7 +666,9 @@ fn the_helper_gives_distances_and_signs_as_printed() {
     };
     let xml = [
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><finale version=\"27.4\" \
-         xmlns=\"http://www.makemusic.com/2012/finale\"><others>\
+         xmlns=\"http://www.makemusic.com/2012/finale\"><options><lineCurveOptions>\
+         <staffLineWidth>192</staffLineWidth><legerFrontLength>6</legerFrontLength>\
+         <legerBackLength>8</legerBackLength></lineCurveOptions></options><others>\
          <pageSpec cmper=\"1\"><height>3168</height><width>2448</width><percent>65</percent>\
          <firstSystem>1</firstSystem><scaleContentOnly/></pageSpec>\
          <fontName cmper=\"1\"><name>Times New Roman</name></fontName>\
@@ -659,6 +691,9 @@ fn the_helper_gives_distances_and_signs_as_printed() {
         .read(crate::container::Kind::EnigmaXml, xml.into_bytes())
         .unwrap();
     let import = from_reader(&answer).unwrap();
+    let engraving = &import.document.styles.engraving;
+    assert_eq!(engraving.staff_line, Length::from_evpu(3));
+    assert_eq!(engraving.ledger_extension, Length::from_evpu(7));
     let layout = import.document.score().unwrap();
     assert_eq!(layout.texts[0].text.to_plain(), "\u{a9} 2013");
     let systems = layout.pieces.values().next().unwrap().systems.values();
@@ -679,9 +714,10 @@ fn linked_parts_have_their_own_staves() {
             "staves": [{"id": 1, "clef": 0, "lines": 5}, {"id": 2, "clef": 1, "lines": 5}],
             "instruments": [[1], [2]],
             "parts": [
-                {"id": 3, "name": "Cello", "staves": [2]},
-                {"id": 0, "name": "Score", "staves": [1, 2]},
+                {"id": 3, "name": "Cello", "staves": [2], "layout_known": true, "widths": [[2, 480]]},
+                {"id": 0, "name": "Score", "staves": [1, 2], "layout_known": true},
             ],
+            "measures": [{"id": 1, "width": 300}, {"id": 2, "width": 360}],
         }),
     );
     let [score, cello] = import.document.layouts.as_slice() else {
@@ -694,6 +730,15 @@ fn linked_parts_have_their_own_staves() {
     assert_eq!(staves(score), None);
     assert_eq!(staves(cello), Some(vec![piece(&import).staves[1].id]));
     assert_eq!(cello.name.to_plain(), "Cello");
+    let widths = |layout: &melodia_model::Layout| {
+        let widths = layout
+            .pieces
+            .values()
+            .flat_map(|in_piece| &in_piece.measure_widths);
+        widths.map(|(_, &width)| width).collect::<Vec<_>>()
+    };
+    assert_eq!(widths(score), [300, 360].map(Length::from_evpu));
+    assert_eq!(widths(cello), [300, 480].map(Length::from_evpu));
 }
 
 #[test]

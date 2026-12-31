@@ -256,7 +256,17 @@ impl App {
             match press {
                 Press::Escape => self.pick_tool(Tool::Selection),
                 Press::Stroke(stroke) => {
-                    let result = self.speedy.press(&mut self.editor, stroke);
+                    if matches!(stroke, SpeedyStroke::Move(_) | SpeedyStroke::Pitch(..)) {
+                        // The crossbar chooses the notes now.
+                        self.speedy.uses_midi = false;
+                    }
+                    let mut result = self.speedy.press(&mut self.editor, stroke);
+                    if let (SpeedyStroke::Length(_), Ok(reaction)) = (stroke, &mut result)
+                        && !self.speedy.held.is_empty()
+                    {
+                        // The keyboard was heard already.
+                        reaction.heard = None;
+                    }
                     self.react(result);
                 }
             }

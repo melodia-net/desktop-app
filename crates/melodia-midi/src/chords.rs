@@ -51,7 +51,8 @@ impl Chords {
             .and_then(|_| self.end())
     }
 
-    fn end(&mut self) -> Option<Vec<u8>> {
+    /// Completes the chord at once, because something else happens now.
+    pub fn end(&mut self) -> Option<Vec<u8>> {
         self.since = None;
         let mut keys = std::mem::take(&mut self.keys);
         keys.sort_unstable();
@@ -83,5 +84,9 @@ mod tests {
         let release = Played::by_hand(KeyEvent::Released { key: 60 }, at(110));
         let run = [press(100, 60), release, press(170, 62), press(180, 62)];
         assert_eq!(chords.add(&run, at(300)), [[60], [62], [62]]);
+
+        chords.add(&[press(400, 60)], at(400));
+        assert_eq!(chords.end(), Some(vec![60]));
+        assert_eq!(chords.end(), None);
     }
 }
