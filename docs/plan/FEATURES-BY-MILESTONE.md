@@ -11,8 +11,8 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
-| Milestone 1: Open and look | 33 | 26 | 1 |
-| Milestone 2: Write a piece | 4 | 14 | 25 |
+| Milestone 1: Open and look | 33 | 27 | 0 |
+| Milestone 2: Write a piece | 5 | 15 | 23 |
 | Milestone 3: Everyday work | 7 | 4 | 27 |
 | Milestone 4: Book | 1 | 1 | 26 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
@@ -73,7 +73,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-03 | System margins, distances, indents, for the first and later systems | T1 | M | working |
 | PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | working |
 | PAG-10 | Automatic layout, or update only when asked | T1 | M | started |
-| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | |
+| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | started |
 | PLY-01 | Play, pause, stop, from any measure, for chosen staves, with a moving cursor | T1 | L | working |
 | PLY-02 | A free built-in sound set, so it plays straight after install | T1 | M | working |
 | PLY-03 | Tempo marks, dynamics, hairpins, articulations and repeats heard as written | T1 | L | working |
@@ -88,9 +88,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 
 | ID | Feature | Tier | Size | State |
 | --- | --- | --- | --- | --- |
-| APP-02 | Setup Wizard: ensemble or template and document style, instruments and order, title and composer details, key, time, tempo, pickup | T1 | M | |
+| APP-02 | Setup Wizard: ensemble or template and document style, instruments and order, title and composer details, key, time, tempo, pickup | T1 | M | working |
 | APP-03 | New default document, and new blank document without libraries | T1 | S | started |
-| APP-08 | Autosave, backup copies and recovery after a crash | T1 | M | |
+| APP-08 | Autosave, backup copies and recovery after a crash | T1 | M | started |
 | APP-09 | Deep undo and redo with a visible history list | T1 | M | started |
 | APP-12 | Measurement units (inches, centimetres, points, picas, spaces, EVPUs) typed into any field | T1 | S | started |
 | UI-01 | **Main Tool palette**, same tools, names and order of ideas as Finale: Selection, Staff, Key Signature, Time Signature, Clef, Measure, Simple Entry, Speedy Entry, HyperScribe, Tuplet, Smart Shape, Articulation, Expression, Repeat, Lyrics, Chord, Text, Resize, Page Layout | T1 | M | started |
