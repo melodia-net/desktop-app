@@ -8,6 +8,8 @@ mod arrange;
 mod backup;
 mod canvas;
 mod choice;
+mod commands;
+mod context;
 mod cursor;
 mod dialog;
 mod export;
@@ -39,9 +41,12 @@ mod print;
 mod prompt;
 mod recipe;
 mod save;
+mod score_manager;
 mod selecting;
 mod shape;
 mod sheet;
+mod shortcut_editor;
+mod shortcuts;
 mod signing;
 mod speedy;
 mod text;
@@ -63,7 +68,8 @@ use std::{
 
 use action::Action;
 use backup::Safety;
-use canvas::{Canvas, Move, Pointer};
+use canvas::{Canvas, Gesture, Move, Pointer};
+use context::ContextMenu;
 use egui::Ui;
 use export::{PictureDialog, Round, WordDialog};
 use file::{Delivery, LaidOut, Pages};
@@ -88,11 +94,13 @@ use preferences::{Preferences, PreferencesDialog};
 use print::PrintDialog;
 use prompt::{Prompt, Question};
 use recipe::{Exported, Format};
+use score_manager::ScoreManager;
 use selecting::Selecting;
 use sheet::Arrangement;
+use shortcut_editor::ShortcutEditor;
 use signing::Signing;
 use text::Text;
-use tool::{Shape, Tool};
+use tool::{Choice, Look, Shape, Tool};
 use typing::Typing;
 use wizard::Wizard;
 use writing::{Leaving, Next};
@@ -212,12 +220,15 @@ pub struct App {
     /// Why the last key or click did nothing.
     refusal: Option<Refusal>,
     preferences_dialog: PreferencesDialog,
+    shortcut_editor: ShortcutEditor,
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
     info_open: bool,
     test_build: Option<&'static str>,
+    context_menu: Option<ContextMenu>,
     wizard: Wizard,
+    score_manager: ScoreManager,
     pictures: PictureDialog,
     markdown: PictureDialog,
     word: WordDialog,
@@ -392,12 +403,15 @@ impl App {
             refusal: None,
             editor: Editor::new(document),
             preferences_dialog: PreferencesDialog::default(),
+            shortcut_editor: ShortcutEditor::default(),
             prompt: None,
             notice: None,
             about_open: false,
             info_open: false,
             test_build: setup.test_build,
+            context_menu: None,
             wizard,
+            score_manager: ScoreManager::default(),
             pictures: PictureDialog::default(),
             markdown: PictureDialog::for_text(),
             word: WordDialog::default(),
@@ -455,6 +469,7 @@ impl App {
         self.receive(ui.ctx());
         self.take_dropped_files(ui.ctx());
         self.watch_closing(ui.ctx());
+        self.shortcut_editor.catch(ui.ctx(), &self.text);
         // A dialog keeps the keyboard to itself.
         let has_keys = ui.memory(|memory| memory.top_modal_layer().is_none());
         let score_has_focus = self.canvas().has_focus();
@@ -467,7 +482,7 @@ impl App {
         if writes && self.waits.is_some() {
             self.press_waiting(ui.ctx());
         }
-        for press in keys::pressed(ui.ctx(), writes) {
+        for press in keys::pressed(ui.ctx(), writes, &self.preferences.shortcuts) {
             self.stay();
             self.press(press);
         }
@@ -481,14 +496,17 @@ impl App {
             self.press_marks(ui.ctx());
         }
         if has_score && self.is_selecting() {
-            for press in selecting::pressed(ui.ctx()) {
+            for press in selecting::pressed(ui.ctx(), &self.preferences.shortcuts) {
                 self.stay();
                 self.press_selected(ui.ctx(), press);
             }
         }
+        if has_score && context::pressed(ui.ctx()) {
+            self.open_menu_with_keys(ui.ctx());
+        }
         if has_keys {
             self.press_lyric_keys(ui.ctx());
-            for action in action::pressed(ui.ctx(), score_has_focus) {
+            for action in action::pressed(ui.ctx(), score_has_focus, &self.preferences.shortcuts) {
                 self.run(ui.ctx(), action);
             }
         }
@@ -571,7 +589,9 @@ impl App {
         };
         if let Some(touch) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
             self.stay();
-            if is_writing {
+            if touch.gesture == Gesture::Menu {
+                self.open_menu(ui.ctx(), touch);
+            } else if is_writing {
                 self.click(touch);
             } else if self.is_assigning() {
                 self.assign_words(touch);
@@ -592,6 +612,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         self.show_typing(ui);
+        self.show_context_menu(ui);
         self.show_lyrics_window(ui.ctx());
         self.dialogs(ui.ctx());
         self.guard(ui.ctx());
@@ -600,9 +621,15 @@ impl App {
     fn show_palettes(&mut self, ui: &mut Ui) {
         // The palettes ask the app what is on while they are being changed.
         let mut palettes = std::mem::take(&mut self.palettes);
-        let picked = palettes.show(ui, &self.text, &|choice| self.has(choice));
+        let picked = palettes.show(ui, &self.text, &|choice| match choice {
+            Choice::Action(action) if !self.is_possible(action) => Look::Disabled,
+            _ if self.has(choice) => Look::On,
+            _ => Look::Off,
+        });
         self.palettes = palettes;
-        if let Some(choice) = picked {
+        if let Some(Choice::Action(action)) = picked {
+            self.run(ui.ctx(), action);
+        } else if let Some(choice) = picked {
             self.pick(choice);
         }
     }
@@ -654,6 +681,7 @@ impl App {
         // News that something is done has been seen by now.
         self.news.take_if(|news| !news.is_busy);
         self.stay();
+        self.take_names();
         // Whoever writes does not want to look for the caret after zooming.
         self.reveals |= matches!(
             action,
@@ -717,6 +745,12 @@ impl App {
                 }
             }
             Action::Preferences => self.preferences_dialog.open(&self.preferences),
+            Action::Shortcuts => {
+                let now = &self.preferences.shortcuts;
+                self.shortcut_editor.open(now, self.tool, &self.text);
+            }
+            Action::Tool(tool) => self.pick_tool(tool),
+            Action::AssignTool(key) => self.assign_tool(key),
             Action::SwitchView => {
                 if !self.strips.all().is_empty() {
                     self.preferences.scroll_view = !self.preferences.scroll_view;
@@ -774,6 +808,18 @@ impl App {
                     options.open();
                 }
             }
+            Action::ScoreManager => self.score_manager.is_open = !self.score_manager.is_open,
+            Action::AddMeasure
+            | Action::InsertMeasure
+            | Action::ChangeClef
+            | Action::ChangeKey
+            | Action::ChangeTime
+            | Action::OctaveUp
+            | Action::OctaveDown
+            | Action::StepUp
+            | Action::StepDown
+            | Action::PlayHere
+            | Action::EditInstrument => self.act_on_selection(action),
             Action::Mixer => {
                 if let Some(player) = &mut self.player {
                     player.mixer.is_open = !player.mixer.is_open;
@@ -817,6 +863,7 @@ impl App {
                         Err(reason) => self.notice = Some(Notice::Failed { name, reason }),
                     }
                 }
+                Delivery::Shortcuts { name, contents } => self.receive_shortcuts(name, contents),
                 Delivery::Exporting { name } => {
                     self.news = Some(News::busy("status-exporting", &name));
                 }
@@ -834,7 +881,7 @@ impl App {
                     score,
                     recipe,
                     result,
-                } => self.exported(name, path, (score, &recipe), result),
+                } => self.exported(name, path, (score, recipe), result),
                 Delivery::Saved {
                     state,
                     score,
@@ -891,6 +938,7 @@ impl App {
         self.selecting.forget();
         self.marking.forget();
         self.typing = None;
+        self.score_manager.forget();
         self.refusal = None;
         self.exported.clear();
         self.again = None;
@@ -1045,6 +1093,7 @@ impl App {
         if let Some(options) = &mut self.proof {
             options.show(ctx, &self.text);
         }
+        self.show_shortcuts(ctx);
         if let Some(new) = self.preferences_dialog.show(ctx, &self.text) {
             // A score may have finished opening behind the dialog.
             let recent = std::mem::take(&mut self.preferences.recent);
@@ -1074,6 +1123,7 @@ impl App {
                 None => {}
             }
         }
+        self.show_score_manager(ctx);
         self.show_wizard(ctx);
         self.show_signing(ctx);
         self.show_marking(ctx);

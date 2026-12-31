@@ -12,6 +12,7 @@ use crate::{
     player::Metronome,
     recipe::Exported,
     sheet::Arrangement,
+    shortcuts::Shortcuts,
     text::{LANGUAGES, Text},
 };
 
@@ -36,6 +37,8 @@ pub(crate) struct Preferences {
     pub(crate) metronome: Metronome,
     /// What the letters and digits write in the tools.
     pub(crate) metatools: Metatools,
+    /// Which keys do what.
+    pub(crate) shortcuts: Shortcuts,
     /// Paths, the last one opened first.
     pub(crate) recent: Vec<String>,
     /// The files that were made from scores, with the path of each score. The
@@ -93,6 +96,7 @@ impl Default for Preferences {
             palettes: BTreeMap::new(),
             metronome: Metronome::default(),
             metatools: Metatools::default(),
+            shortcuts: Shortcuts::default(),
             recent: Vec::new(),
             exports: Vec::new(),
         }

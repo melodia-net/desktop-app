@@ -236,6 +236,11 @@ pub(crate) enum Delivery {
         path: Option<String>,
         result: Result<Box<LaidOut>, Message>,
     },
+    /// The contents of a file with keyboard shortcuts.
+    Shortcuts {
+        name: String,
+        contents: Result<Vec<u8>, Message>,
+    },
     /// A copy of the score in another kind of file is being made.
     Exporting {
         name: String,
@@ -248,9 +253,10 @@ pub(crate) enum Delivery {
     Exported {
         name: String,
         path: Option<String>,
-        /// The [`Inbox::score`] that it was made from, and how.
+        /// The [`Inbox::score`] that it was made from, and how. Shortcuts are
+        /// made from no score.
         score: u64,
-        recipe: Arc<Recipe>,
+        recipe: Option<Arc<Recipe>>,
         /// What did not go into the file.
         result: Result<Vec<Message>, Message>,
     },
@@ -279,6 +285,8 @@ pub struct Inbox {
     pub(crate) state: State,
     /// How a copy is made, when it is not the score's own file.
     pub(crate) exports: Option<Arc<Recipe>>,
+    /// Whether the files hold keyboard shortcuts, and no scores.
+    pub(crate) of_shortcuts: bool,
 }
 
 impl Inbox {
@@ -291,6 +299,7 @@ impl Inbox {
             score: 0,
             state: State::default(),
             exports: None,
+            of_shortcuts: false,
         };
         (inbox, receiver)
     }
@@ -308,16 +317,21 @@ impl Inbox {
     /// [`Files::load`] can open again later. Contents that could not be read
     /// from the disk are an error.
     pub fn deliver(&self, name: &str, path: Option<String>, contents: std::io::Result<Vec<u8>>) {
+        let contents = contents.map_err(|error| {
+            Message::new(if error.kind() == std::io::ErrorKind::NotFound {
+                "open-missing"
+            } else {
+                "open-unreadable"
+            })
+        });
+        if self.of_shortcuts {
+            let name = name.to_owned();
+            return self.send(Delivery::Shortcuts { name, contents });
+        }
         self.send(Delivery::Started {
             name: name.to_owned(),
         });
-        let result = match contents {
-            Ok(contents) => self.read(name, &contents),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Err(Message::new("open-missing"))
-            }
-            Err(_) => Err(Message::new("open-unreadable")),
-        };
+        let result = contents.and_then(|contents| self.read(name, &contents));
         self.send(Delivery::Done {
             name: name.to_owned(),
             path,
@@ -327,7 +341,7 @@ impl Inbox {
 
     /// Tells the app that someone chose a place, and writing starts.
     pub fn saving(&self, name: &str) {
-        if self.exports.is_some() {
+        if self.exports.is_some() || self.of_shortcuts {
             self.send(Delivery::Exporting {
                 name: name.to_owned(),
             });
@@ -337,12 +351,12 @@ impl Inbox {
     /// Tells the app that a file was saved, with the warnings from [`Written`],
     /// or why it was not.
     pub fn saved(&self, name: &str, path: Option<String>, result: Result<Vec<Message>, Message>) {
-        if let Some(recipe) = &self.exports {
+        if self.exports.is_some() || self.of_shortcuts {
             return self.send(Delivery::Exported {
                 name: name.to_owned(),
                 path,
                 score: self.score,
-                recipe: recipe.clone(),
+                recipe: self.exports.clone(),
                 result,
             });
         }

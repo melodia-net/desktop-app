@@ -2,7 +2,10 @@
 
 use melodia_model::NoteValue;
 
-use crate::icon::{self, Icon};
+use crate::{
+    action::Action,
+    icon::{self, Icon},
+};
 
 /// What someone can pick in a palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +14,19 @@ pub(crate) enum Choice {
     Duration(Duration),
     Modifier(Modifier),
     Shape(Shape),
+    /// A rest of this length.
+    Rest(Duration),
+    /// The same as in a menu.
+    Action(Action),
+}
+
+/// How a button looks now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Look {
+    Off,
+    On,
+    /// It has nothing to work on.
+    Disabled,
 }
 
 /// A button in a palette.
@@ -44,6 +60,8 @@ impl Item {
                     | Tool::Zoom
             ) | Choice::Duration(_)
                 | Choice::Modifier(_)
+                | Choice::Rest(_)
+                | Choice::Action(_)
                 | Choice::Shape(_)
         )
     }
@@ -114,6 +132,57 @@ choices! {
     Tuplet "note-tuplet" TUPLET,
     GraceNote "note-grace" GRACE_NOTE,
     Eraser "note-eraser" ERASER,
+}
+
+macro_rules! items {
+    ($(#[$doc:meta])* $items:ident, $kind:ident: $($choice:expr, $name:literal $icon:ident,)+) => {
+        $(#[$doc])*
+        pub(crate) const $items: &[Item] = &[$(Item {
+            choice: Choice::$kind($choice),
+            name: $name,
+            icon: icon::$icon,
+        },)+];
+    };
+}
+
+items! {
+    /// Rests, longest first.
+    RESTS, Rest:
+    Duration::DoubleWhole, "rest-double-whole" DOUBLE_WHOLE_REST,
+    Duration::Whole, "rest-whole" WHOLE_REST,
+    Duration::Half, "rest-half" HALF_REST,
+    Duration::Quarter, "rest-quarter" REST,
+    Duration::Eighth, "rest-eighth" EIGHTH_REST,
+    Duration::Sixteenth, "rest-sixteenth" SIXTEENTH_REST,
+    Duration::ThirtySecond, "rest-thirty-second" THIRTY_SECOND_REST,
+    Duration::SixtyFourth, "rest-sixty-fourth" SIXTY_FOURTH_REST,
+}
+
+items! {
+    FILE, Action:
+    Action::New, "file-new" NEW,
+    Action::Open, "file-open" OPEN,
+    Action::Save, "file-save" SAVE,
+    Action::Print, "file-print" PRINT,
+}
+
+items! {
+    EDIT, Action:
+    Action::Undo, "edit-undo" UNDO,
+    Action::Redo, "edit-redo" REDO,
+    Action::Cut, "edit-cut" CUT,
+    Action::Copy, "edit-copy" COPY,
+    Action::Paste, "edit-paste" PASTE,
+    Action::Insert, "edit-insert" INSERT,
+}
+
+items! {
+    VIEW, Action:
+    Action::SwitchView, "view-scroll" SCROLL_VIEW,
+    Action::ZoomOut, "view-zoom-out" ZOOM_OUT,
+    Action::ZoomIn, "view-zoom-in" ZOOM,
+    Action::FitPage, "view-fit-page" FIT_PAGE,
+    Action::FitWidth, "view-fit-width" FIT_WIDTH,
 }
 
 choices! {

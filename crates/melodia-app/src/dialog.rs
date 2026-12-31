@@ -1,6 +1,6 @@
 //! What all dialogs have in common.
 
-use egui::{Context, Frame, Id, Key, Layout, Modal, Role, Ui, Vec2};
+use egui::{ComboBox, Context, Frame, Id, Key, Layout, Modal, Role, Ui, Vec2};
 
 use crate::text::Text;
 
@@ -126,4 +126,27 @@ pub(crate) fn buttons(ui: &mut Ui, text: &Text, all: &[Button]) -> Option<Button
 fn button(ui: &mut Ui, text: &Text, name: &str) -> bool {
     let widget = egui::Button::new(text.get(name)).min_size(Vec2::new(80.0, 0.0));
     ui.add(widget).clicked()
+}
+
+/// A list that opens, with a name for each of some values.
+pub(crate) fn choose<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    id: &str,
+    label: egui::Id,
+    value: &mut T,
+    all: impl IntoIterator<Item = T>,
+    name: impl Fn(T) -> String,
+) {
+    ComboBox::from_id_salt(id)
+        // Every key is in sight.
+        .height(420.0)
+        .width(220.0)
+        .selected_text(name(*value))
+        .show_ui(ui, |ui| {
+            for other in all {
+                ui.selectable_value(value, other, name(other));
+            }
+        })
+        .response
+        .labelled_by(label);
 }
