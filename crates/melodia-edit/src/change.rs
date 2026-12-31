@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use melodia_model::{
-    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, InstrumentId, Layer,
-    Layout, Length, Line, LyricStyle, Measure, MeasureId, Mix, Note, NoteId, Offset, Passage,
-    Piece, PieceId, Staff, WaitingLyrics,
+    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, Instrument,
+    InstrumentId, Layer, Layout, Length, Line, LyricStyle, Measure, MeasureId, Mix, Note, NoteId,
+    Offset, Passage, Piece, PieceId, Staff, StaffGroup, WaitingLyrics,
 };
 
 use crate::find::{self, Slot};
@@ -64,10 +64,34 @@ enum Old {
         instrument: usize,
         mix: Mix,
     },
-    Staves {
+    /// The instruments of a piece, without their music.
+    Scoring {
         piece: usize,
-        staves: Vec<Staff>,
+        scoring: Scoring,
     },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Scoring {
+    instruments: Vec<Instrument>,
+    staves: Vec<Staff>,
+    groups: Vec<StaffGroup>,
+}
+
+impl Scoring {
+    fn of(piece: &Piece) -> Self {
+        Self {
+            instruments: piece.instruments.clone(),
+            staves: piece.staves.clone(),
+            groups: piece.groups.clone(),
+        }
+    }
+
+    fn swap(&mut self, piece: &mut Piece) {
+        std::mem::swap(&mut self.instruments, &mut piece.instruments);
+        std::mem::swap(&mut self.staves, &mut piece.staves);
+        std::mem::swap(&mut self.groups, &mut piece.groups);
+    }
 }
 
 impl Old {
@@ -167,9 +191,9 @@ impl Old {
                     mix,
                 }
             }
-            Self::Staves { piece, mut staves } => {
-                std::mem::swap(&mut document.pieces[piece].staves, &mut staves);
-                Self::Staves { piece, staves }
+            Self::Scoring { piece, mut scoring } => {
+                scoring.swap(&mut document.pieces[piece]);
+                Self::Scoring { piece, scoring }
             }
         }
     }
@@ -291,6 +315,17 @@ impl<'a> Change<'a> {
         lines
     }
 
+    /// A piece, to change its instruments, staves and groups and nothing else.
+    pub(crate) fn scoring(&mut self, piece: usize) -> (&mut Piece, &mut Ids) {
+        let is_kept = |old: &Old| matches!(old, Old::Scoring { piece: p, .. } if *p == piece);
+        let content = &mut self.document.pieces[piece];
+        if !self.log.iter().any(is_kept) {
+            let scoring = Scoring::of(content);
+            self.log.push(Old::Scoring { piece, scoring });
+        }
+        (content, &mut self.document.ids)
+    }
+
     /// How lyrics are numbered and placed, to change.
     pub(crate) fn lyric_style(&mut self) -> &mut LyricStyle {
         let style = &mut self.document.styles.lyrics;
@@ -370,15 +405,7 @@ impl<'a> Change<'a> {
 
     /// The staves of a piece, to change.
     pub(crate) fn staves(&mut self, piece: usize) -> &mut Vec<Staff> {
-        let is_kept = |old: &Old| matches!(old, Old::Staves { piece: p, .. } if *p == piece);
-        let staves = &mut self.document.pieces[piece].staves;
-        if !self.log.iter().any(is_kept) {
-            self.log.push(Old::Staves {
-                piece,
-                staves: staves.clone(),
-            });
-        }
-        staves
+        &mut self.scoring(piece).0.staves
     }
 
     /// Changes a row of entries as a tree. A row that ends up empty in a second
@@ -479,7 +506,9 @@ impl<'a> Change<'a> {
                 instrument,
                 mix,
             } => self.document.pieces[*piece].instruments[*instrument].mix != *mix,
-            Old::Staves { piece, staves } => self.document.pieces[*piece].staves != *staves,
+            Old::Scoring { piece, scoring } => {
+                *scoring != Scoring::of(&self.document.pieces[*piece])
+            }
         });
         if self.log.is_empty() {
             return None;
@@ -596,7 +625,7 @@ impl<'a> Change<'a> {
                 Old::Measures { .. }
                 | Old::Layout { .. }
                 | Old::Layouts(_)
-                | Old::Staves { .. }
+                | Old::Scoring { .. }
                 | Old::LyricStyle(_)
                 | Old::Move { .. } => {
                     return Changed::Everything;

@@ -9,6 +9,7 @@ use melodia_model::{
 use super::*;
 
 mod clip;
+mod instruments;
 mod lines;
 mod marks;
 mod pages;

@@ -98,38 +98,21 @@ impl NewScore {
         }
         let mut piece = Piece::new(ids.next());
         piece.info = self.info.clone();
-        for new in &self.instruments {
-            let id = piece.add_instrument(ids, Text::plain(&new.name), &new.clefs);
-            let mut instruments = piece.instruments.iter_mut();
-            let Some(instrument) = instruments.find(|instrument| instrument.id == id) else {
-                continue;
-            };
-            instrument.short_name = Text::plain(&new.short_name);
-            instrument.transposition = new.transposition;
-            instrument.sound = new.sound;
-            for staff in &mut piece.staves {
-                if instrument.staves.contains(&staff.id) {
-                    staff.attributes.lines = new.lines;
-                }
-            }
+        for (index, new) in self.instruments.iter().enumerate() {
+            piece.insert_instrument(ids, index, new);
         }
-        // Outer groups come first.
-        for (first, last, symbol, joined_barlines) in self.brackets().chain(self.braces()) {
+        let mut brackets = Vec::new();
+        for (first, last, joined_barlines) in self.brackets() {
             let first = piece.instruments[first].staves.first().copied();
             let last = piece.instruments[last].staves.last().copied();
             if let (Some(first), Some(last)) = (first, last) {
-                piece.groups.push(StaffGroup {
-                    id: ids.next(),
-                    first,
-                    last,
-                    symbol,
-                    joined_barlines,
-                    name: Text::default(),
-                    short_name: Text::default(),
-                    measures: None,
-                });
+                let mut bracket = StaffGroup::new(ids.next(), first, last, GroupSymbol::Bracket);
+                bracket.joined_barlines = joined_barlines;
+                brackets.push(bracket);
             }
         }
+        // Outer groups come first.
+        piece.groups.splice(0..0, brackets);
 
         piece.add_measures(ids, self.measures + usize::from(self.pickup.is_some()));
         if let Some(last) = piece.measures.last_mut() {
@@ -158,9 +141,9 @@ impl NewScore {
         document
     }
 
-    /// Neighbours of one family: the first, the last, and how they are joined.
-    /// Barlines do not run through the words between voices.
-    fn brackets(&self) -> impl Iterator<Item = (usize, usize, GroupSymbol, bool)> {
+    /// Neighbours of one family: the first, the last, and whether barlines run
+    /// through them all.
+    fn brackets(&self) -> impl Iterator<Item = (usize, usize, bool)> {
         let mut start = 0;
         let families = self
             .instruments
@@ -169,17 +152,24 @@ impl NewScore {
             let first = start;
             start += neighbours.len();
             let family = neighbours.first()?.family;
-            let is_group = neighbours.len() > 1 && family != Family::Keyboard;
-            let joined = family != Family::Voice;
-            is_group.then_some((first, start - 1, GroupSymbol::Bracket, joined))
+            let is_group = neighbours.len() > 1 && family.has_bracket();
+            is_group.then_some((first, start - 1, family.joins_barlines()))
         })
     }
+}
 
-    /// Instruments with several staves.
-    fn braces(&self) -> impl Iterator<Item = (usize, usize, GroupSymbol, bool)> {
-        let all = self.instruments.iter().enumerate();
-        let several = all.filter(|(_, instrument)| instrument.clefs.len() > 1);
-        several.map(|(index, _)| (index, index, GroupSymbol::Brace, true))
+impl Family {
+    /// Whether neighbours of this family share a bracket.
+    #[must_use]
+    pub fn has_bracket(self) -> bool {
+        self != Self::Keyboard
+    }
+
+    /// Whether barlines run from one instrument to the next. They would cross
+    /// the words between voices.
+    #[must_use]
+    pub fn joins_barlines(self) -> bool {
+        self != Self::Voice
     }
 }
 

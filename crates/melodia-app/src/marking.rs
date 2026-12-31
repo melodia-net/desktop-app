@@ -504,6 +504,7 @@ impl App {
                     None => None,
                 };
             }
+            Gesture::Menu => {}
             Gesture::End => self.finish_drag(held),
         }
     }

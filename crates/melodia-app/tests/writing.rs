@@ -915,6 +915,131 @@ fn expressions_come_from_keys_and_the_dialog() {
     assert_eq!(shown(&now), ["0 1/4 F", "0 1/2 Allegro 120000"]);
 }
 
+fn right_click(window: &mut Window, at: egui::Pos2) {
+    window.hover_at(at);
+    window.run();
+    for pressed in [true, false] {
+        window.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    window.run();
+}
+
+#[test]
+fn the_right_button_offers_what_suits_the_place() {
+    let (mut window, disk) = with_a_tune();
+    let score = document(&mut window, &disk);
+    let choose = |window: &mut Window, name: &str| {
+        window.get_by_label_contains(name).click();
+        window.run();
+    };
+    let tune = music(&score);
+    // The measure under the mouse is selected.
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    let at = on_staff(&window, &score, 0, 0.7, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Up an octave");
+    let higher = music(&document(&mut window, &disk));
+    assert_ne!(higher, tune);
+    let at = on_staff(&window, &score, 0, 0.7, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Down an octave");
+    let at = on_staff(&window, &score, 1, 0.5, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Insert a measure before");
+    let count = |document: &Document| document.pieces[0].measures.len();
+    assert_eq!(count(&document(&mut window, &disk)), count(&score) + 1);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+
+    // The keyboard opens the same menu, and goes on in it.
+    press(&mut window, Modifiers::SHIFT, Key::F10);
+    window.get_by_label("Change clef…");
+    let focused = window.query_all_by_label_contains("Cut").next();
+    assert!(focused.expect("the first item").is_focused());
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(window.query_by_label("Change clef…").is_none());
+
+    // A note has a menu of its own.
+    click(&mut window, "Simple Entry");
+    let note = over_note(&window, &score, 0, 5);
+    right_click(&mut window, note);
+    choose(&mut window, "Delete note");
+    assert_ne!(music(&document(&mut window, &disk)), tune);
+
+    // Beside the paper, there is the view.
+    let corner = window.get_by_label("Page 1 of 1").rect().left_top();
+    right_click(&mut window, corner - egui::vec2(30.0, -60.0));
+    choose(&mut window, "Fit width");
+}
+
+#[test]
+fn keys_can_be_changed_and_shared() {
+    let (mut window, disk) = with_a_tune();
+    click(&mut window, "Simple Entry");
+    let open_editor = |window: &mut Window| {
+        click(window, "Edit");
+        click(window, "Keyboard Shortcuts…");
+    };
+    open_editor(&mut window);
+    let search = window.get_by_label("Search names or keys");
+    search.focus();
+    search.type_text("sharp");
+    window.run();
+    assert!(window.query_by_label("Tuplet").is_none());
+    // C now makes a note sharp, and = does nothing.
+    click(&mut window, "Add keys: Sharp");
+    press(&mut window, Modifiers::NONE, Key::C);
+    window.get_by_label("C did this until now: Enter C");
+    click(&mut window, "Take = away: Sharp");
+    // Escape only stops the wait.
+    click(&mut window, "Add keys: Sharp");
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(window.query_all_by_value("My shortcuts").next().is_some());
+    click(&mut window, "Export…");
+    click(&mut window, "OK");
+    assert!(window.query_by_label("Keyboard Shortcuts").is_none());
+    let shared = disk.0.borrow().last().expect("a file").clone();
+    assert_eq!(shared.0, "My shortcuts.melodia-keys");
+
+    click(&mut window, "Simple Entry");
+    let score = document(&mut window, &disk);
+    let note = over_note(&window, &score, 0, 5);
+    click_at(&mut window, note, Modifiers::COMMAND);
+    keys(&mut window, &[Key::Equals]);
+    assert_eq!(saved(&mut window, &disk), TUNE);
+    keys(&mut window, &[Key::C]);
+    let sharp = saved(&mut window, &disk);
+    assert!(sharp.starts_with("C#5:q"), "{sharp}");
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+
+    // Another window opens the file, after a wrong one.
+    open_editor(&mut window);
+    click(&mut window, "Import…");
+    window.get_by_label_contains("holds no keyboard shortcuts");
+    disk.0.borrow_mut().push(shared);
+    click(&mut window, "Import…");
+    window.get_by_label("Take C away: Sharp");
+    click(&mut window, "Remove");
+    window.get_by_label("Take C away: Enter C");
+    click(&mut window, "Cancel");
+}
+
+#[test]
+fn a_tool_goes_on_a_function_key() {
+    let (mut window, _) = with_a_tune();
+    click(&mut window, "Speedy Entry");
+    press(&mut window, Modifiers::SHIFT, Key::F5);
+    window.get_by_label("Assigned: Speedy Entry (F5)");
+    click(&mut window, "Selection");
+    press(&mut window, Modifiers::NONE, Key::F5);
+    window.get_by_label_contains("Speedy Entry: ");
+}
+
 /// The lines of the piece: what, from where to where, and the side.
 fn lines(document: &Document) -> Vec<String> {
     let piece = &document.pieces[0];

@@ -86,6 +86,8 @@ pub(crate) enum Gesture {
     Start,
     Move,
     End,
+    /// The right button asks for a menu.
+    Menu,
 }
 
 /// A gesture for the tool, and where on the score it is.
@@ -343,17 +345,22 @@ impl Canvas {
                         }
                         page::paint_in(&painter, paper, &ink.instructions, self.scale, ink.color);
                     }
-                    // A finger that drags moves the pages.
-                    let touch = ui.input(egui::InputState::any_touches);
-                    let gesture = gesture(&score).filter(|gesture| {
-                        !touch || matches!(gesture, Gesture::Click | Gesture::DoubleClick)
-                    });
-                    let at = if gesture == Some(Gesture::Start) {
+                }
+                // A finger that drags moves the pages.
+                let touch = ui.input(egui::InputState::any_touches);
+                let gesture = gesture(&score).filter(|gesture| match gesture {
+                    Gesture::Menu => true,
+                    Gesture::Click | Gesture::DoubleClick => draw.is_some(),
+                    _ => draw.is_some() && !touch,
+                });
+                if let Some(gesture) = gesture {
+                    let spot = |at: Pos2| self.spot(&sheet, at - content.min.to_vec2());
+                    let at = if gesture == Gesture::Start {
                         ui.input(|input| input.pointer.press_origin())
                     } else {
                         score.interact_pointer_pos()
                     };
-                    click = gesture.map(|gesture| Touch {
+                    click = Some(Touch {
                         gesture,
                         spot: at.and_then(spot),
                         modifiers: ui.input(|input| input.modifiers),
@@ -729,10 +736,14 @@ impl Canvas {
     }
 }
 
-/// What the main button of the mouse does.
+/// What the buttons of the mouse do.
 fn gesture(score: &egui::Response) -> Option<Gesture> {
     let button = PointerButton::Primary;
-    Some(if score.double_clicked() {
+    Some(if score.double_clicked_by(PointerButton::Secondary) {
+        return None;
+    } else if score.secondary_clicked() {
+        Gesture::Menu
+    } else if score.double_clicked() {
         Gesture::DoubleClick
     } else if score.clicked() {
         Gesture::Click

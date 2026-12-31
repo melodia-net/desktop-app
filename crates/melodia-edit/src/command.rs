@@ -1,14 +1,16 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::{
-    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, NewLine,
-    PartEdit, Place, Region, WordEdit,
-};
 use melodia_model::{
     AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
-    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NoteId, PageFormat, Pitch,
-    Placement, StaffId, StemDirection, Tie, TimeSignature, Tremolo, Tuplet,
+    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NewInstrument, NoteId,
+    PageFormat, PieceId, Pitch, Placement, StaffId, StemDirection, Tie, TimeSignature, Tremolo,
+    Tuplet,
+};
+
+use crate::{
+    Changed, Clip, Corner, Extent, InstrumentEdit, KeyNotes, LayoutEdit, MarkEdit, NewExpression,
+    NewLine, PartEdit, Place, Region, StaffEdit, WordEdit,
 };
 
 /// A change to a score.
@@ -113,6 +115,41 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Adds an instrument without music.
+    AddInstrument {
+        /// The piece that it plays in.
+        piece: PieceId,
+        /// Its place among the instruments, counted from 0.
+        at: usize,
+        /// The instrument.
+        instrument: NewInstrument,
+        /// A neighbour of the same family. They share a bracket.
+        beside: Option<InstrumentId>,
+    },
+    /// Takes instruments out of the score, with their music. A piece keeps at
+    /// least one.
+    RemoveInstruments(Vec<InstrumentId>),
+    /// Moves an instrument to another place in the score, with its staves.
+    MoveInstrument {
+        /// The instrument.
+        instrument: InstrumentId,
+        /// Its new place among the instruments, counted from 0.
+        to: usize,
+    },
+    /// Changes an instrument.
+    EditInstrument {
+        /// The instrument.
+        instrument: InstrumentId,
+        /// What to change.
+        edit: InstrumentEdit,
+    },
+    /// Changes one staff.
+    EditStaff {
+        /// The staff.
+        staff: StaffId,
+        /// What to change.
+        edit: StaffEdit,
+    },
     /// Changes lyrics and chord symbols.
     Words(WordEdit),
     /// Changes the pages of the score or of a part. The music stays the same.

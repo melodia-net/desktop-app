@@ -9,7 +9,7 @@ use melodia_model::{
 
 use crate::{
     App,
-    dialog::{self, Button},
+    dialog::{self, Button, choose},
     file::LaidOut,
     instruments::{self, ENSEMBLES, Ensemble, FAMILIES, INSTRUMENTS, Known},
     text::Text,
@@ -521,29 +521,6 @@ impl Wizard {
             ui.end_row();
         });
     }
-}
-
-/// A list that opens, with a name for each of some values.
-fn choose<T: Copy + PartialEq>(
-    ui: &mut Ui,
-    id: &str,
-    label: egui::Id,
-    value: &mut T,
-    all: impl IntoIterator<Item = T>,
-    name: impl Fn(T) -> String,
-) {
-    ComboBox::from_id_salt(id)
-        // Every key is in sight.
-        .height(420.0)
-        .width(220.0)
-        .selected_text(name(*value))
-        .show_ui(ui, |ui| {
-            for other in all {
-                ui.selectable_value(value, other, name(other));
-            }
-        })
-        .response
-        .labelled_by(label);
 }
 
 fn key_name(text: &Text, fifths: i8, mode: Mode) -> String {

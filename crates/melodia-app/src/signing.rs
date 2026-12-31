@@ -814,7 +814,7 @@ impl App {
     }
 
     /// Opens the dialog for what is selected.
-    fn open_signature(&mut self) {
+    pub(crate) fn open_signature(&mut self) {
         let Some(region) = self.selecting.region(&self.editor) else {
             return;
         };
