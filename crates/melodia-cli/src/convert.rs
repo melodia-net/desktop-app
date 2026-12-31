@@ -49,6 +49,12 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
     }
     let kind = file.extension().and_then(OsStr::to_str).unwrap_or_default();
     let kind = kind.to_ascii_lowercase();
+    if ["mid", "midi"].contains(&kind.as_str()) {
+        let piece = document.pieces.first().ok_or("The score is empty")?;
+        let rendition = melodia_play::perform(piece, |_| true);
+        std::fs::write(file, melodia_midi::write_midi(piece, &rendition))?;
+        return Ok(());
+    }
     if ["musicxml", "mxl"].contains(&kind.as_str()) {
         return musicxml(&document, file, kind == "mxl");
     }
@@ -92,7 +98,7 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
 
 type Draw = fn(&Page, &ImageOptions) -> Result<Vec<u8>, RenderError>;
 
-const KINDS: &str = "The file must end in .pdf, .docx, .md, .svg, .png, .webp, .tif, .jpg, .musicxml, .mxl or .melodia";
+const KINDS: &str = "The file must end in .pdf, .docx, .md, .svg, .png, .webp, .tif, .jpg, .musicxml, .mxl, .mid or .melodia";
 
 /// How to draw a page for a kind of file.
 fn drawing(kind: &str) -> Option<Draw> {

@@ -33,6 +33,8 @@ impl App {
                         Action::ExportPictures,
                         Action::ExportMarkdown,
                         Action::ExportMusicXml,
+                        Action::ExportMidi,
+                        Action::ExportSound,
                     ];
                     self.items(ui, &[&kinds, &[Action::ExportAgain]], &mut chosen);
                 });
@@ -222,6 +224,7 @@ impl App {
             Action::Redo => self.editor.redo_steps().len() > 0,
             Action::ExportAgain => !self.exported.is_empty() && self.round.is_none(),
             Action::ExportAllPdfs | Action::NextPart | Action::PreviousPart => self.has_parts(),
+            Action::ExportSound => self.player.is_some(),
             Action::FitMeasures
             | Action::LockSystems
             | Action::UnlockSystems

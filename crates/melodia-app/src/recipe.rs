@@ -2,7 +2,7 @@
 
 use melodia_engrave::Page;
 use melodia_formats::{LeftOut, MarkdownWords, compress_musicxml, write_markdown, write_musicxml};
-use melodia_model::{Document, LayoutId};
+use melodia_model::{Document, LayoutId, Piece};
 use melodia_render::{Heading, ImageOptions, RenderError};
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +10,7 @@ use crate::{
     file::{Message, More, Written, ending, stem},
     part::Part,
     parts,
+    recording::Heard,
     save::{file_name, software},
     text::Text,
 };
@@ -35,6 +36,19 @@ pub(crate) enum Format {
     Markdown(Picture),
     /// Compressed or not, as the ending of the file says.
     MusicXml,
+    Midi,
+    /// Compressed or not, as the ending of the file says.
+    Sound,
+}
+
+impl Format {
+    /// Whether there is only one such file for the score and its parts.
+    pub(crate) fn is_of_score(self) -> bool {
+        matches!(
+            self,
+            Self::AllPdfs | Self::MusicXml | Self::Midi | Self::Sound
+        )
+    }
 }
 
 /// A way to draw a page.
@@ -163,6 +177,7 @@ impl Recipe {
         &self,
         document: &Document,
         words: &Words,
+        heard: &Heard,
         name: &str,
     ) -> Result<Written, Message> {
         let part = &self.part;
@@ -173,7 +188,7 @@ impl Recipe {
         }
         let layout = self.layout;
         let is_there = document.layout(layout).is_some();
-        if !is_there && !matches!(self.format, Format::AllPdfs | Format::MusicXml) {
+        if !is_there && !self.format.is_of_score() {
             return Err(Message::new("again-part-gone"));
         }
         match self.format {
@@ -188,6 +203,8 @@ impl Recipe {
             Format::AllPdfs => all_pdfs(document, words),
             Format::Word => word(document, layout, part, words),
             Format::MusicXml => musicxml(document, &ending(name)),
+            Format::Midi => Ok(heard.midi(first_piece(document)?)),
+            Format::Sound => heard.sound(first_piece(document)?, &ending(name)),
             Format::Picture(picture) => pictures(&part.pages(document, layout), picture),
             Format::Markdown(picture) => markdown(document, layout, part, picture, words, name),
         }
@@ -335,11 +352,13 @@ fn reason(error: &RenderError) -> Message {
     })
 }
 
+fn first_piece(document: &Document) -> Result<&Piece, Message> {
+    let piece = document.pieces.first();
+    piece.ok_or(Message::new("save-nothing"))
+}
+
 fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
-    let piece = document
-        .pieces
-        .first()
-        .ok_or(Message::new("save-nothing"))?;
+    let piece = first_piece(document)?;
     let export = write_musicxml(document, piece, &software());
     let contents = if ending == "mxl" {
         compress_musicxml(&export.xml).map_err(|_| Message::new("open-too-large"))?

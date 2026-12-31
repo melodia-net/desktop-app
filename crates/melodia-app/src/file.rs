@@ -10,8 +10,11 @@ use melodia_edit::{Changed, State};
 use melodia_engrave::{Layouter, Page};
 use melodia_model::{Document, LayoutId};
 
-use crate::backup::Found;
-use crate::recipe::Recipe;
+use crate::{
+    backup::Found,
+    midi::{self, MidiFile},
+    recipe::Recipe,
+};
 
 /// Something to tell people, in words from the translation files.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,6 +220,8 @@ pub(crate) enum Delivery {
     Started {
         name: String,
     },
+    /// Someone has to say how to write it first.
+    Midi(MidiFile),
     Done {
         name: String,
         path: Option<String>,
@@ -294,6 +299,17 @@ impl Inbox {
     /// [`Files::load`] can open again later. Contents that could not be read
     /// from the disk are an error.
     pub fn deliver(&self, name: &str, path: Option<String>, contents: std::io::Result<Vec<u8>>) {
+        let contents = match contents {
+            Ok(contents) if midi::ENDINGS.contains(&ending(name).as_str()) => {
+                let name = name.to_owned();
+                return self.send(Delivery::Midi(MidiFile {
+                    name,
+                    path,
+                    contents,
+                }));
+            }
+            contents => contents,
+        };
         self.send(Delivery::Started {
             name: name.to_owned(),
         });

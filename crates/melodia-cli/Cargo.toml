@@ -16,6 +16,7 @@ melodia-audio.workspace = true
 melodia-engrave.workspace = true
 melodia-finale.workspace = true
 melodia-formats.workspace = true
+melodia-midi.workspace = true
 melodia-model.workspace = true
 melodia-play.workspace = true
 melodia-render.workspace = true

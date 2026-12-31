@@ -12,6 +12,7 @@ use crate::{
     file::{Inbox, Kind, Message, Write},
     part::{Measures, Part, PartChoice, measures_of},
     recipe::{Exported, Format, Picture, Recipe, Sharpness, Words, number},
+    recording::Heard,
     text::Text,
 };
 
@@ -36,6 +37,8 @@ impl Format {
             Self::Picture(picture) => vec![picture.kind()],
             Self::Markdown(_) => vec![("export-markdown", "md")],
             Self::MusicXml => vec![("save-mxl", "mxl"), ("save-musicxml", "musicxml")],
+            Self::Midi => vec![("export-midi", "mid")],
+            Self::Sound => vec![("export-wav", "wav"), ("export-flac", "flac")],
         }
     }
 }
@@ -247,7 +250,7 @@ impl App {
             let ends = Words::new(&self.text).part_ends(self.editor.document());
             return self.suggested_name() + ends.first().map_or("", String::as_str);
         }
-        let mut name = if recipe.format == Format::MusicXml {
+        let mut name = if recipe.format.is_of_score() {
             self.suggested_name()
         } else {
             self.suggested_part_name()
@@ -275,8 +278,9 @@ impl App {
     fn writer(&self, document: &Arc<Document>, recipe: &Recipe) -> Write {
         let document = Arc::clone(document);
         let words = Words::new(&self.text);
+        let heard = Heard::new(self.player.as_ref(), &document);
         let recipe = recipe.clone();
-        Box::new(move |name| recipe.make(&document, &words, name))
+        Box::new(move |name| recipe.make(&document, &words, &heard, name))
     }
 
     /// The inbox for a copy in another kind of file. The score still belongs to

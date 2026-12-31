@@ -48,6 +48,7 @@ mod measure;
 mod new_score;
 mod piece;
 mod pitch;
+pub mod rests;
 mod staff;
 mod style;
 mod text;

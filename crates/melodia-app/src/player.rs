@@ -1,5 +1,6 @@
 //! The play controls, and what they control.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use egui::{DragValue, Role, Sense, StrokeKind, Ui, Vec2, WidgetInfo};
 use fluent_bundle::FluentArgs;
 use melodia_audio::{Hands, Instrument, Playback, PlaybackError, SoundBank, State};
 use melodia_edit::Command;
-use melodia_model::{Document, Fraction, MeasureId, Note, Piece, StaffId};
+use melodia_model::{Document, Fraction, InstrumentId, MeasureId, Mix, Note, Piece, StaffId};
 use melodia_play::{
     Level, Place, Swing, Timeline, count_in, levels, perform_with, sound_of, try_notes,
 };
@@ -51,6 +52,7 @@ pub(crate) struct Metronome {
 /// Plays the first piece of a score. The score comes along with each call, so
 /// that nothing here has to keep a copy while someone edits it.
 pub(crate) struct Player {
+    pub(crate) sounds: &'static [u8],
     playback: Playback,
     /// Plays notes while someone writes them.
     trial: Playback,
@@ -66,7 +68,7 @@ pub(crate) struct Player {
     pub(crate) mixer: Mixer,
     pub(crate) metronome: Metronome,
     /// How the piece swings, unless the score decides.
-    swing: Option<Swing>,
+    pub(crate) swing: Option<Swing>,
     /// Where the last count-in leads.
     counts_to: Option<Duration>,
     /// The measure in the field while someone changes it.
@@ -83,6 +85,7 @@ impl Player {
     /// Nothing if the sounds are damaged.
     pub(crate) fn new(sounds: &'static [u8]) -> Option<Self> {
         Some(Self {
+            sounds,
             playback: Playback::new(SoundBank::new(sounds).ok()?),
             trial: Playback::new(SoundBank::new(sounds).ok()?),
             live: Instrument::new(SoundBank::new(sounds).ok()?),
@@ -214,6 +217,14 @@ impl Player {
             let levels = levels(piece, &self.staves, mix);
             self.playback.set_levels(levels);
         }
+    }
+
+    /// How each instrument is mixed at this moment, also while someone drags.
+    pub(crate) fn mixes(&self, document: &Document) -> BTreeMap<InstrumentId, Mix> {
+        let instruments = document.pieces.iter().take(1);
+        let instruments = instruments.flat_map(|piece| &piece.instruments);
+        let mixes = instruments.map(|one| (one.id, self.mixer.mix(one.id, one.mix)));
+        mixes.collect()
     }
 
     /// Shows the mixer if it is open, and returns what to change in the score.

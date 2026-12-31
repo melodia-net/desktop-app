@@ -1,11 +1,12 @@
 //! Divides time into written durations.
 
-use melodia_model::{Duration, Fraction, NoteValue};
+use crate::{Duration, Fraction, NoteValue};
 
 /// The durations that fill the time between two moments of a measure, divided
 /// so that the beats can be seen. Nothing if no written duration fits, as in
 /// the middle of a tuplet.
-pub(crate) fn fill(from: Fraction, to: Fraction, beats: &[Fraction]) -> Option<Vec<Duration>> {
+#[must_use]
+pub fn fill(from: Fraction, to: Fraction, beats: &[Fraction]) -> Option<Vec<Duration>> {
     let mut result = Vec::new();
     let mut at = from;
     // The beat that `at` is in.
@@ -36,7 +37,8 @@ pub(crate) fn fill(from: Fraction, to: Fraction, beats: &[Fraction]) -> Option<V
 
 /// The same for a note, which is written as one where that is usual: a half note
 /// on the second beat of 3/4, but not one over the middle of 4/4.
-pub(crate) fn fill_note(from: Fraction, to: Fraction, beats: &[Fraction]) -> Option<Vec<Duration>> {
+#[must_use]
+pub fn fill_note(from: Fraction, to: Fraction, beats: &[Fraction]) -> Option<Vec<Duration>> {
     let mut starts = vec![Fraction::ZERO];
     for beat in beats {
         starts.push(starts[starts.len() - 1] + *beat);
@@ -54,7 +56,8 @@ pub(crate) fn fill_note(from: Fraction, to: Fraction, beats: &[Fraction]) -> Opt
 }
 
 /// The beats inside a tuplet, or anywhere without a time signature.
-pub(crate) fn no_beats() -> &'static [Fraction] {
+#[must_use]
+pub fn no_beats() -> &'static [Fraction] {
     &[]
 }
 
@@ -78,7 +81,7 @@ fn longest(at: Fraction, to: Fraction) -> Option<Duration> {
 mod tests {
     use NoteValue::{Eighth, Half, N16th, Quarter, Whole};
 
-    use melodia_model::TimeSignature;
+    use crate::TimeSignature;
 
     use super::*;
 

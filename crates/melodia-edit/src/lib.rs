@@ -40,7 +40,6 @@ mod nodes;
 mod pages;
 mod place;
 mod region;
-mod rests;
 mod signatures;
 mod simple;
 mod speedy;
@@ -48,6 +47,8 @@ mod speedy;
 mod tests;
 mod typing;
 mod words;
+
+use melodia_model::rests;
 
 pub use clip::Clip;
 pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};

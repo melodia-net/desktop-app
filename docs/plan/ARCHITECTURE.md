@@ -121,7 +121,7 @@ Played keys go from the MIDI thread straight to the sound thread, with the instr
 | `.musx`, `.mus` | Read only. See below |
 | MusicXML 4 | Read and write, from milestone 1. The bridge to Dorico, MuseScore and Sibelius |
 | MNX | Read and write once it settles. The W3C group is still changing it, so it is not our own format |
-| MIDI files | Read and write |
+| MIDI files | Read and write, with a reader and writer of our own in `melodia-midi`. A MIDI file holds only what was played, so reading one guesses the note values, voices, hands and spelling |
 | PDF, SVG, PNG, WebP, JPEG, TIFF, EPS | Write. Needed for the book work |
 | Word (`.docx`) | Write. Each page of music goes in as an SVG drawing with a PNG copy for older versions of Word, at its true size and without the white around it. The paper and margins of the Word page follow the score, so both look alike. The drawing uses only plain shapes, because Word knows less of SVG than browsers do. It is not editable as notes there. Checked against the published schema and in LibreOffice; how Word itself shows and prints it is still **(to prove)** |
 | Markdown | Write. Titles and lyrics as text, with links to pictures of the music beside it |

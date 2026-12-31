@@ -23,6 +23,7 @@ mod marking;
 mod measure;
 mod menu;
 mod metatool;
+mod midi;
 mod mixer;
 mod on_note;
 mod options;
@@ -37,6 +38,7 @@ mod preferences;
 mod print;
 mod prompt;
 mod recipe;
+mod recording;
 mod save;
 mod selecting;
 mod sheet;
@@ -74,8 +76,9 @@ use melodia_edit::{
 };
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
-use melodia_midi::{Chords, KeyEvent, Keyboards};
+use melodia_midi::{Chords, KeyEvent, Keyboards, MidiOptions};
 use melodia_model::{Document, LayoutId, LyricLine};
+use midi::MidiDialog;
 use options::OptionsDialog;
 use palette::Palettes;
 use parts::PartsDialog;
@@ -206,6 +209,7 @@ pub struct App {
     /// Why the last key or click did nothing.
     refusal: Option<Refusal>,
     preferences_dialog: PreferencesDialog,
+    midi: MidiDialog,
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
@@ -299,6 +303,10 @@ impl App {
                 extensions: &["musicxml", "mxl", "xml"],
                 read: Box::new(open_musicxml),
             },
+            Reader {
+                extensions: midi::ENDINGS,
+                read: Box::new(|contents| midi::open(contents, MidiOptions::default())),
+            },
         ];
         readers.extend(setup.readers);
         let (inbox, deliveries) = Inbox::new(ctx, readers);
@@ -384,6 +392,7 @@ impl App {
             refusal: None,
             editor: Editor::new(document),
             preferences_dialog: PreferencesDialog::default(),
+            midi: MidiDialog::default(),
             prompt: None,
             notice: None,
             about_open: false,
@@ -689,6 +698,8 @@ impl App {
             Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
             Action::ExportMusicXml => self.export_whole(Format::MusicXml),
+            Action::ExportMidi => self.export_whole(Format::Midi),
+            Action::ExportSound => self.export_whole(Format::Sound),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Play => {
                 if let Some(player) = &mut self.player {
@@ -782,6 +793,7 @@ impl App {
             match delivery {
                 Delivery::Recovered(found) => self.safety.found(found),
                 Delivery::NotKept(reason) => self.copy_failed(reason),
+                Delivery::Midi(file) => self.midi.file = Some(file),
                 Delivery::Started { name } => self.opening = Some(name),
                 Delivery::Done { name, path, result } => {
                     self.opening = None;
@@ -1051,6 +1063,7 @@ impl App {
         self.show_signing(ctx);
         self.show_marking(ctx);
         self.export_dialogs(ctx);
+        self.show_midi_dialog(ctx);
         self.show_parts_dialog(ctx);
         self.show_page_dialog(ctx);
         self.show_system_dialog(ctx);
