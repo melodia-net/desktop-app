@@ -66,6 +66,10 @@ pub(crate) fn entries(
             EntryEdit::Stem(stem) => entry(change, id, |entry| entry.stem = stem),
             EntryEdit::Beam(beam) => entry(change, id, |entry| entry.beam = beam),
             EntryEdit::Hidden(hidden) => entry(change, id, |entry| entry.hidden = hidden),
+            // A rest has no stem.
+            EntryEdit::Tremolo(tremolo) => entry(change, id, |entry| {
+                entry.tremolo = tremolo.filter(|_| !entry.is_rest());
+            }),
         }?;
     }
     match ids {
