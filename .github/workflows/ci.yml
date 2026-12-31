@@ -75,11 +75,48 @@ jobs:
         with:
           command: check --hide-inclusion-graph
 
+  # Builds the C++ program that reads Finale files, and tries it on about 1,100
+  # sample files that come with the libraries it uses.
+  finale:
+    name: Finale files on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest }
+          - { name: Linux, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BUILD: finale-reader
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: reader
+        with:
+          path: |
+            ${{ env.BUILD }}/bin
+            ${{ env.BUILD }}/_deps/finale_mus_reader-src/tests/evidence
+          key: finale-reader-${{ matrix.os }}-${{ hashFiles('crates/melodia-finale/reader/**') }}
+      - name: Build the reader
+        if: steps.reader.outputs.cache-hit != 'true'
+        run: |
+          cmake -S crates/melodia-finale/reader -B "$BUILD" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$BUILD" --config Release --parallel
+      - run: cargo test --package melodia-finale --locked -- --nocapture
+        env:
+          MELODIA_FINALE_READER: ${{ github.workspace }}/${{ env.BUILD }}/bin/melodia-finale-reader${{ runner.os == 'Windows' && '.exe' || '' }}
+          MELODIA_FINALE_SAMPLES: ${{ github.workspace }}/${{ env.BUILD }}/_deps/finale_mus_reader-src/tests/evidence
+
   # The one check to require before merging.
   ready:
     name: Ready to merge
     if: always()
-    needs: [lint, test, web, dependencies]
+    needs: [lint, test, web, dependencies, finale]
     runs-on: ubuntu-latest
     steps:
       - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}

@@ -1,0 +1,539 @@
+use melodia_model::{
+    Anchor, ChordNote, ChordSymbol, Element, Expression, ExpressionKind, Handle, Line, LineKind,
+    LineStyle, MeasureText, Metronome, PedalStyle, Piece, Placement, Position, Scope, Segment,
+    Tempo, Text, TextContent,
+};
+
+use super::music::{placement, step};
+use super::symbols::{dynamic, dynamic_letters, metronome_note};
+use super::{Importer, small};
+use crate::Loss;
+use crate::exchange::{self, ChordPart, Run, Shape, ShapeEnd};
+
+/// The height of a five-line staff in EVPU.
+const STAFF_HEIGHT: i64 = 96;
+
+impl Importer<'_> {
+    pub(super) fn marks(&mut self, piece: &mut Piece) {
+        // A mark for a list of staves is there once for each staff.
+        let mut listed = std::collections::HashSet::new();
+        for source in &self.score.expressions {
+            if source.staff_list.is_some() {
+                let said: Vec<&str> = source.text.iter().map(|run| run.text.as_str()).collect();
+                let at = source.at.0;
+                let key = (source.measure, at, source.kind.as_str(), said);
+                if is_for_all(source) && !listed.insert(key) {
+                    continue;
+                }
+            }
+            self.expression(source, piece);
+        }
+        for source in &self.score.measure_texts {
+            let place = self.moment(source.measure, source.at);
+            let (Some((index, at)), Some(staff)) = (place, self.staff(source.staff)) else {
+                continue;
+            };
+            let text = self.text(&source.text);
+            if source.hidden || text.runs.is_empty() {
+                continue;
+            }
+            let id = self.ids.next();
+            // The height is from the staff, so it says only which side.
+            self.adjust(Element::Mark(id), Handle::Whole, [source.offset[0], 0]);
+            piece.measures[index].texts.push(MeasureText {
+                id,
+                scope: Scope::Staff(staff),
+                at,
+                text,
+                placement: side_of(source.offset[1]),
+            });
+        }
+        for source in &self.score.chords {
+            self.chord(source, piece);
+        }
+    }
+
+    fn expression(&mut self, source: &exchange::Expression, piece: &mut Piece) {
+        if source.kind == "shape" {
+            self.lose(Loss::ShapeExpression);
+            return;
+        }
+        let Some((index, at)) = self.moment(source.measure, source.at) else {
+            return;
+        };
+        let scope = match self.staff(source.staff) {
+            Some(staff) if !is_for_all(source) => Scope::Staff(staff),
+            _ => Scope::Piece,
+        };
+        let content = self.expression_kind(source);
+        // Some of Finale's own hidden marks have no text at all.
+        let Some(content) = content else { return };
+        if source.only_in.is_some() {
+            self.lose(Loss::OnlySomeLayouts);
+        }
+        let id = self.ids.next();
+        let [x, y] = source.offset.unwrap_or_default();
+        let [usual_x, usual_y] = source.default_offset;
+        let placement = match source.vertical.as_str() {
+            "above_staff" | "above_entry" | "above_staff_or_entry" | "top_note" => Placement::Above,
+            "below_staff" | "below_entry" | "below_staff_or_entry" | "bottom_note" => {
+                Placement::Below
+            }
+            _ => side_of(usual_y + y),
+        };
+        // What Finale places by itself, Melodia does too, so only the part that
+        // was moved by hand counts. A height that is all by hand is measured
+        // from the staff and only says which side.
+        let by_hand = |how: &str| how == "manual" || how == "reference_line";
+        let moved = [
+            if by_hand(&source.horizontal) {
+                usual_x + x
+            } else {
+                x
+            },
+            if by_hand(&source.vertical) { 0 } else { y },
+        ];
+        if moved != [0, 0] {
+            self.adjust(Element::Mark(id), Handle::Whole, moved);
+        }
+        let measure = &mut piece.measures[index];
+        match content {
+            Content::Expression(kind) => measure.expressions.push(Expression {
+                id,
+                scope,
+                at,
+                kind,
+                placement,
+                hidden: source.hidden,
+            }),
+            Content::Text(text) if !source.hidden => measure.texts.push(MeasureText {
+                id,
+                scope,
+                at,
+                text,
+                placement,
+            }),
+            Content::Text(_) => {}
+        }
+    }
+
+    /// Finale's categories say what a text is for. Older files have none, so
+    /// the symbols decide first.
+    fn expression_kind(&mut self, source: &exchange::Expression) -> Option<Content> {
+        let whole = self.text(&source.text);
+        if whole.runs.is_empty() {
+            return None;
+        }
+        let framed = source.enclosure.is_some();
+        let is_mark = source.kind == "rehearsal"
+            || (framed && source.kind == "other" && whole.to_plain().trim().chars().count() <= 3);
+        if framed && !is_mark {
+            self.lose(Loss::Enclosure);
+        }
+        if is_mark {
+            return Some(ExpressionKind::RehearsalMark(Some(whole)).into());
+        }
+        if let Some((letters, words)) = split_dynamic(&source.text)
+            && let Some(dynamic) = dynamic(&letters)
+        {
+            let words = Some(self.text(&words)).filter(|words| !words.to_plain().trim().is_empty());
+            return Some(ExpressionKind::Dynamic { dynamic, words }.into());
+        }
+        if let Some((before, metronome)) = split_metronome(&source.text) {
+            let words = trim_bracket(self.text(&before));
+            let tempo = Tempo {
+                words: Some(words).filter(|words| !words.runs.is_empty()),
+                metronome: Some(metronome),
+                show_metronome: true,
+            };
+            return Some(ExpressionKind::Tempo(tempo).into());
+        }
+        Some(match source.kind.as_str() {
+            "tempo" => {
+                let words = Some(whole);
+                ExpressionKind::Tempo(Tempo {
+                    words,
+                    ..Tempo::default()
+                })
+                .into()
+            }
+            "tempo_change" => ExpressionKind::TempoChange(whole).into(),
+            "expressive" | "dynamics" => ExpressionKind::Expressive(whole).into(),
+            "technique" => ExpressionKind::Technique(whole).into(),
+            _ => Content::Text(whole),
+        })
+    }
+
+    fn chord(&mut self, source: &exchange::Chord, piece: &mut Piece) {
+        let place = self.moment(source.measure, source.at);
+        let (Some((index, at)), Some(staff)) = (place, self.staff(source.staff)) else {
+            return;
+        };
+        if source.fretboard {
+            self.lose(Loss::Fretboard);
+        }
+        if source.root.is_none() && source.bass.is_none() && source.suffix.is_empty() {
+            return;
+        }
+        let mut suffix = String::new();
+        for part in &source.suffix {
+            match chord_text(part) {
+                Some(text) => suffix.push_str(&text),
+                None => self.lose(Loss::ChordSymbol),
+            }
+        }
+        let note = |[from_c, alteration]: [i64; 2]| ChordNote {
+            step: step(from_c),
+            alteration: melodia_model::Alteration::semitones(small(alteration.clamp(-2, 2))),
+        };
+        let id = self.ids.next();
+        if let Some(moved) = source.offset {
+            self.adjust(Element::Mark(id), Handle::Whole, moved);
+        }
+        piece.measures[index].chords.push(ChordSymbol {
+            id,
+            staff,
+            at,
+            root: source.root.map(note),
+            suffix,
+            bass: source.bass.map(note),
+        });
+    }
+
+    pub(super) fn lines(&mut self, piece: &mut Piece) {
+        for source in &self.score.shapes {
+            // Hyphens and extensions come with the lyrics.
+            if source.hidden || source.kind.starts_with("lyric_") {
+                continue;
+            }
+            let Some(kind) = self.line_kind(source) else {
+                self.lose(Loss::Line);
+                continue;
+            };
+            let ends = (self.anchor(&source.start), self.anchor(&source.end));
+            let (Some(start), Some(end)) = ends else {
+                self.lose(Loss::Line);
+                continue;
+            };
+            let curves = [
+                source.curve,
+                source.curve_before_break,
+                source.curve_after_break,
+            ];
+            if curves.iter().any(Option::is_some) {
+                self.lose(Loss::SlurShape);
+            }
+            let id = self.ids.next();
+            for (end, handle) in [(&source.start, Handle::Start), (&source.end, Handle::End)] {
+                let [x, y] = end.offset.unwrap_or_default();
+                // As for expressions: away from notes, heights are from the staff.
+                let moved = [x, if source.on_notes { y } else { 0 }];
+                if moved != [0, 0] {
+                    let element = Element::Line(id, Segment::default());
+                    self.adjust(element, handle, moved);
+                }
+            }
+            piece.lines.push(Line {
+                id,
+                kind,
+                start,
+                end,
+                placement: match (&source.side, source.on_notes) {
+                    (Some(side), _) => placement(Some(side.as_str())),
+                    (None, true) => Placement::Auto,
+                    (None, false) => source
+                        .start
+                        .offset
+                        .map_or(Placement::Auto, |[_, y]| side_of(y)),
+                },
+            });
+        }
+    }
+
+    fn anchor(&self, end: &ShapeEnd) -> Option<Anchor> {
+        if let Some(&entry) = end.entry.and_then(|entry| self.entries.get(&entry)) {
+            return Some(Anchor::Entry(entry));
+        }
+        let (index, at) = self.moment(end.measure, end.at)?;
+        Some(Anchor::Position(Position {
+            staff: self.staff(end.staff)?,
+            measure: self.measures[index].id,
+            at,
+        }))
+    }
+
+    fn line_kind(&mut self, source: &Shape) -> Option<LineKind> {
+        let plain = |style| LineKind::Text {
+            text: None,
+            style,
+            hook: source.end_hook,
+        };
+        Some(match source.kind.as_str() {
+            "slur" => LineKind::Slur(LineStyle::Solid),
+            "dashed_slur" => LineKind::Slur(LineStyle::Dashed),
+            "crescendo" => LineKind::Crescendo,
+            "decrescendo" => LineKind::Diminuendo,
+            "octave_up" => LineKind::Octave(1),
+            "octave_down" => LineKind::Octave(-1),
+            "two_octaves_up" => LineKind::Octave(2),
+            "two_octaves_down" => LineKind::Octave(-2),
+            "trill" | "trill_line" => LineKind::Trill,
+            "line" => plain(LineStyle::Solid),
+            "dashed_line" => plain(LineStyle::Dashed),
+            "glissando" | "custom_line" => return self.custom_line(source),
+            _ => return None,
+        })
+    }
+
+    fn custom_line(&mut self, source: &Shape) -> Option<LineKind> {
+        let line = source.line.as_ref()?;
+        let is_symbol = |run: &Run, name: &str| {
+            let mut glyphs = run.glyphs.iter().flatten();
+            glyphs.any(|(glyph, _)| glyph.starts_with(name))
+        };
+        let style = match line.style.as_str() {
+            "dashed" => LineStyle::Dashed,
+            "symbol" => {
+                let glyph = line.symbol.as_ref().map_or("", |symbol| &symbol.glyph);
+                if !glyph.starts_with("wiggle") {
+                    self.lose(Loss::Line);
+                }
+                LineStyle::Wavy
+            }
+            _ => LineStyle::Solid,
+        };
+        if source.kind == "glissando" {
+            return Some(LineKind::Glissando(style));
+        }
+        let hook = line.end_hook_64ths.is_some();
+        let starts_with_pedal = line
+            .start_text
+            .iter()
+            .any(|run| is_symbol(run, "keyboardPedalP"));
+        if starts_with_pedal {
+            return Some(LineKind::Pedal(if hook {
+                PedalStyle::SymbolAndBracket
+            } else {
+                PedalStyle::Symbols
+            }));
+        }
+        if !line.end_text.is_empty() || !line.center_text.is_empty() {
+            self.lose(Loss::Line);
+        }
+        let text = self.text(&line.start_text);
+        Some(LineKind::Text {
+            text: Some(text).filter(|text| !text.runs.is_empty()),
+            style,
+            hook,
+        })
+    }
+}
+
+enum Content {
+    Expression(ExpressionKind),
+    Text(Text),
+}
+
+impl From<ExpressionKind> for Content {
+    fn from(kind: ExpressionKind) -> Self {
+        Self::Expression(kind)
+    }
+}
+
+/// Whether a mark is for the whole score. Finale puts those above the top
+/// staff, and on more staves by a list.
+fn is_for_all(source: &exchange::Expression) -> bool {
+    let kind = source.kind.as_str();
+    let by_nature = matches!(kind, "tempo" | "tempo_change" | "rehearsal");
+    source.staff <= 0 || (source.staff_list.is_some() && by_nature)
+}
+
+/// The side of the staff that a height from its top line is on.
+fn side_of(height: i64) -> Placement {
+    if height >= 0 {
+        Placement::Above
+    } else if height <= -STAFF_HEIGHT {
+        Placement::Below
+    } else {
+        Placement::Auto
+    }
+}
+
+/// The letters of a dynamic at the start of a text, and the words after it.
+fn split_dynamic(runs: &[Run]) -> Option<(String, Vec<Run>)> {
+    let mut letters = String::new();
+    for (order, run) in runs.iter().enumerate() {
+        let blank = run.text.trim().is_empty();
+        let read: Option<String> = run
+            .glyphs
+            .iter()
+            .flatten()
+            .map(|(glyph, _)| dynamic_letters(glyph))
+            .collect();
+        match read {
+            Some(read) if !read.is_empty() => letters.push_str(&read),
+            _ if blank && letters.is_empty() => {}
+            // Symbols in the middle of a text do not make it a dynamic.
+            _ if letters.is_empty() => return None,
+            _ => return Some((letters, runs[order..].to_vec())),
+        }
+    }
+    (!letters.is_empty()).then_some((letters, Vec::new()))
+}
+
+/// Finds "♩ = 120", and what stands before it.
+fn split_metronome(runs: &[Run]) -> Option<(Vec<Run>, Metronome)> {
+    let find = |run: &Run| {
+        let glyphs = run.glyphs.as_deref()?.iter();
+        let mut notes = glyphs.enumerate();
+        notes.find_map(|(at, (glyph, _))| Some((at, metronome_note(glyph)?)))
+    };
+    let (order, (at, value)) = runs
+        .iter()
+        .enumerate()
+        .find_map(|(order, run)| Some((order, find(run)?)))?;
+    let run = &runs[order];
+    let dots = run.glyphs.iter().flatten().skip(at + 1);
+    let dots = dots
+        .take_while(|(glyph, _)| matches!(glyph.as_str(), "metAugmentationDot" | "augmentationDot"))
+        .count();
+    let after: String = run
+        .text
+        .chars()
+        .skip(at + 1 + dots)
+        .chain(runs[order + 1..].iter().flat_map(|run| run.text.chars()))
+        .collect();
+    let speed = after.trim().strip_prefix('=')?;
+    let speed = speed.trim_end_matches(|c: char| c == ')' || c.is_whitespace());
+    let speed = speed.trim_start_matches(|c: char| c.is_alphabetic() || " .".contains(c));
+    let millibeats = thousandths(speed)?;
+
+    let mut before = runs[..order].to_vec();
+    before.push(Run {
+        text: run.text.chars().take(at).collect(),
+        glyphs: run
+            .glyphs
+            .as_ref()
+            .map(|glyphs| glyphs.iter().take(at).cloned().collect()),
+        ..run.clone()
+    });
+    Some((
+        before,
+        Metronome {
+            unit: melodia_model::Duration::dotted(value, u8::try_from(dots).ok()?),
+            millibeats_per_minute: millibeats,
+        },
+    ))
+}
+
+/// Reads "132" or "66.5" as thousandths, without floating point.
+fn thousandths(number: &str) -> Option<u32> {
+    let (whole, decimals) = number.split_once(['.', ',']).unwrap_or((number, ""));
+    let digits = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(decimals) || decimals.len() > 3 {
+        return None;
+    }
+    let result = format!("{whole}{decimals:0<3}").parse().ok();
+    result.filter(|&speed| speed > 0)
+}
+
+/// Takes the open bracket off "Allegro (".
+fn trim_bracket(mut text: Text) -> Text {
+    while let Some(last) = text.runs.last_mut() {
+        if let TextContent::Plain(said) = &mut last.content {
+            let kept = said.trim_end_matches(|c: char| c == '(' || c.is_whitespace());
+            said.truncate(kept.len());
+            if said.is_empty() {
+                text.runs.pop();
+                continue;
+            }
+        }
+        break;
+    }
+    text
+}
+
+fn chord_text(part: &ChordPart) -> Option<String> {
+    let sign = part.sign.as_str();
+    if let Some(number) = part.number {
+        return Some(format!("{sign}{number}"));
+    }
+    let symbol = part.symbol.as_ref()?;
+    let said = match symbol.glyph.as_str() {
+        "accidentalSharp" | "csymAccidentalSharp" => "#".to_owned(),
+        "accidentalFlat" | "csymAccidentalFlat" => "b".to_owned(),
+        "accidentalNatural" | "csymAccidentalNatural" => "\u{266E}".to_owned(),
+        "csymDiminished" => "\u{B0}".to_owned(),
+        "csymHalfDiminished" => "\u{F8}".to_owned(),
+        "csymAugmented" => "+".to_owned(),
+        "csymMinor" => "-".to_owned(),
+        "csymMajorSeventh" => "\u{394}".to_owned(),
+        "csymParensLeftTall" | "csymParensLeftVeryTall" => "(".to_owned(),
+        "csymParensRightTall" | "csymParensRightVeryTall" => ")".to_owned(),
+        "csymBracketLeftTall" => "[".to_owned(),
+        "csymBracketRightTall" => "]".to_owned(),
+        "csymAlteredBassSlash" | "csymDiagonalArrangementSlash" => "/".to_owned(),
+        "" => {
+            let character = char::from_u32(symbol.char)?;
+            let own_code = matches!(character, '\u{E000}'..='\u{F8FF}');
+            (!character.is_control() && !own_code).then(|| character.to_string())?
+        }
+        _ => return None,
+    };
+    Some(format!("{sign}{said}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use melodia_model::{Dynamic, NoteValue};
+
+    use super::*;
+
+    fn run(text: &str, glyphs: &[&str]) -> Run {
+        let named = glyphs.iter().map(|&glyph| (glyph.to_owned(), 0)).collect();
+        Run {
+            text: text.to_owned(),
+            glyphs: (!glyphs.is_empty()).then_some(named),
+            ..Run::default()
+        }
+    }
+
+    #[test]
+    fn a_metronome_mark_is_found_in_its_text() {
+        let text = [
+            run("Allegro (", &[]),
+            run("qd", &["metNoteQuarterUp", "metAugmentationDot"]),
+            run(" = ca. 66.5)", &[]),
+        ];
+        let (before, metronome) = split_metronome(&text).unwrap();
+        assert_eq!(before[0].text, "Allegro (");
+        assert_eq!(
+            metronome.unit,
+            melodia_model::Duration::dotted(NoteValue::Quarter, 1)
+        );
+        assert_eq!(metronome.millibeats_per_minute, 66_500);
+        // A change of the beat is not a speed.
+        let change = [run("q", &["metNoteQuarterUp"]), run(" = e", &[])];
+        assert!(split_metronome(&change).is_none());
+    }
+
+    #[test]
+    fn a_dynamic_is_split_from_its_words() {
+        let (letters, words) =
+            split_dynamic(&[run("p", &["dynamicPiano"]), run(" dolce", &[])]).unwrap();
+        assert_eq!(dynamic(&letters), Some(Dynamic::P));
+        assert_eq!(words[0].text, " dolce");
+        assert!(split_dynamic(&[run("sempre ", &[]), run("p", &["dynamicPiano"])]).is_none());
+    }
+
+    #[test]
+    fn chord_suffixes_are_spelled_out() {
+        let part = |sign: &str, number| ChordPart {
+            sign: sign.to_owned(),
+            number,
+            symbol: None,
+        };
+        assert_eq!(chord_text(&part("#", Some(11))).as_deref(), Some("#11"));
+        assert_eq!(chord_text(&part("", None)), None);
+    }
+}
