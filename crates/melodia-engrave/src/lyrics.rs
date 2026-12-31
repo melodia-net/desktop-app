@@ -93,7 +93,7 @@ pub(crate) fn barline_box(width: Length) -> Rect {
 
 /// The room that the lyrics of a chord need beside each other, from its beat.
 pub(crate) fn boxes(chord: &Chord<'_>, look: &TextLook) -> Vec<Rect> {
-    let lyrics = chord.entry.lyrics.iter();
+    let lyrics = chord.entry.lyrics.iter().filter(|_| !chord.is_extra);
     lyrics
         .filter(|syllable| !syllable.text.runs.is_empty())
         .map(|syllable| {
@@ -151,7 +151,8 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, index: usize) {
     };
     let look = &score.context.document.styles.texts.lyrics;
     let mut drawn: Vec<Drawn> = Vec::new();
-    for note in &system.staves[index].notes {
+    let notes = system.staves[index].notes.iter();
+    for note in notes.filter(|note| !note.chord.is_extra) {
         for syllable in &note.chord.entry.lyrics {
             let (runs, left, right) = syllable_at(&note.chord, syllable, look);
             drawn.push(Drawn {

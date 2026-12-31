@@ -1,7 +1,8 @@
 //! The shapes of slurs and ties.
 
-use melodia_model::Length;
+use melodia_model::{Element, Handle, Length, Offset};
 
+use crate::bar::Context;
 use crate::ink::{Profile, sp};
 use crate::{PathStep, Point};
 
@@ -12,6 +13,43 @@ pub(crate) struct Curve {
     pub(crate) control_start: Point,
     pub(crate) control_end: Point,
     pub(crate) end: Point,
+}
+
+impl Point {
+    pub(crate) fn moved(self, by: Offset) -> Self {
+        Self {
+            x: self.x + by.x,
+            y: self.y + by.y,
+        }
+    }
+}
+
+/// How someone moved the parts of a curve.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ByHand {
+    pub(crate) start: Option<Offset>,
+    pub(crate) end: Option<Offset>,
+    control_start: Option<Offset>,
+    control_end: Option<Offset>,
+}
+
+impl ByHand {
+    /// What was done to a slur or tie in a layout. The controls only count for
+    /// a curve that `is_whole`, because they were made for that.
+    pub(crate) fn new(context: &Context<'_>, element: Element, is_whole: bool) -> Self {
+        let get = |handle| context.document.adjustment(context.layout, element, handle);
+        Self {
+            start: get(Handle::Start),
+            end: get(Handle::End),
+            control_start: get(Handle::ControlStart).filter(|_| is_whole),
+            control_end: get(Handle::ControlEnd).filter(|_| is_whole),
+        }
+    }
+
+    /// Whether the bow has a shape of its own.
+    pub(crate) fn is_shaped(&self) -> bool {
+        self.control_start.is_some() || self.control_end.is_some()
+    }
 }
 
 /// Curves are measured at this many places.
@@ -40,6 +78,31 @@ impl Curve {
             control_end: control(100 - inset),
             end,
         }
+    }
+
+    /// Gives the curve the shape that was made by hand. The controls are
+    /// measured from the ends.
+    pub(crate) fn shape(&mut self, by_hand: &ByHand) {
+        if let Some(offset) = by_hand.control_start {
+            self.control_start = self.start.moved(offset);
+        }
+        if let Some(offset) = by_hand.control_end {
+            self.control_end = self.end.moved(offset);
+        }
+    }
+
+    /// Moves the ends as it was done by hand, each with its half of the bow, and
+    /// then shapes the bow.
+    pub(crate) fn follow(&mut self, by_hand: &ByHand) {
+        if let Some(offset) = by_hand.start {
+            self.start = self.start.moved(offset);
+            self.control_start = self.control_start.moved(offset);
+        }
+        if let Some(offset) = by_hand.end {
+            self.end = self.end.moved(offset);
+            self.control_end = self.control_end.moved(offset);
+        }
+        self.shape(by_hand);
     }
 
     /// A point on the curve, `part` of [`PARTS`] along.

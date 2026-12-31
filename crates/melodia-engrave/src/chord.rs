@@ -69,6 +69,10 @@ pub(crate) struct Chord<'a> {
     /// How far ledger lines stick out, when there is less room than usual.
     pub(crate) ledger_room: Option<Length>,
     pub(crate) is_hidden: bool,
+    /// The rest of a chord whose main part is on another staff.
+    pub(crate) is_extra: bool,
+    /// The stem is drawn once the staves have their places.
+    pub(crate) stem_waits: bool,
 }
 
 impl<'a> Chord<'a> {
@@ -90,6 +94,8 @@ impl<'a> Chord<'a> {
             size: entry.size,
             ledger_room: None,
             is_hidden: entry.hidden,
+            is_extra: false,
+            stem_waits: false,
         }
     }
 
@@ -325,9 +331,9 @@ impl<'a> Chord<'a> {
             ledger_extension: sp(5),
             ..engraving.clone()
         };
-        self.draw_parts(&short, &mut ink);
+        self.draw_parts(&short, &mut ink, true);
         for grace in &self.graces {
-            grace.draw_parts(&short, &mut ink);
+            grace.draw_parts(&short, &mut ink, true);
         }
         let roll = strokes::roll_box(self, &ink.0);
         ink.0.extend(roll);
@@ -341,11 +347,30 @@ impl<'a> Chord<'a> {
             x,
             boxes: Vec::new(),
         };
-        self.draw_parts(engraving, &mut pen);
+        self.draw_parts(engraving, &mut pen, !self.stem_waits);
+        if let Some(stem) = self.stem.filter(|_| self.stem_waits) {
+            // It keeps its place free.
+            let at = |y| Point {
+                x: x + self.x + stem.x,
+                y,
+            };
+            pen.boxes
+                .push(line_box(at(stem.base), at(stem.tip), engraving.stem));
+        }
         pen.boxes
     }
 
-    fn draw_parts(&self, engraving: &Engraving, pen: &mut impl Pen) {
+    /// Draws the stem with its flag and strokes, at a place in the system.
+    pub(crate) fn draw_late_stem(&self, engraving: &Engraving, x: Length, ink: &mut Ink) {
+        let mut pen = Drawing {
+            ink,
+            x,
+            boxes: Vec::new(),
+        };
+        self.draw_stem(engraving, &mut pen);
+    }
+
+    fn draw_parts(&self, engraving: &Engraving, pen: &mut impl Pen, with_stem: bool) {
         if self.is_hidden {
             return;
         }
@@ -401,6 +426,13 @@ impl<'a> Chord<'a> {
                 .map_or(entry, |head| Element::Dots(head.note.id));
             pen.symbol(element, smufl::AUGMENTATION_DOT, dot, self.size);
         }
+        if with_stem {
+            self.draw_stem(engraving, pen);
+        }
+    }
+
+    fn draw_stem(&self, engraving: &Engraving, pen: &mut impl Pen) {
+        let scale = |length: Length| length.scale(i32::from(self.size), 100);
         if let Some(stem) = self.stem {
             let element = Element::Stem(self.entry.id);
             let x = self.x + stem.x;
@@ -411,7 +443,7 @@ impl<'a> Chord<'a> {
                 scale(engraving.stem),
             );
             let flags = self.entry.duration.value.flags();
-            if flags > 0 && !self.beamed {
+            if flags > 0 && !self.beamed && !self.stem_waits {
                 let at = Point {
                     x: x - scale(engraving.stem) / 2,
                     y: stem.tip,

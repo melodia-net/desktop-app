@@ -1,10 +1,11 @@
 //! Prepares one measure: which notes, accidentals, stems and beams it has.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use melodia_model::{
     Anchor, Beam, Clef, ClefChange, Document, Engraving, Entry, EntryId, Fraction, KeySignature,
-    Layout, Length, Line, LineKind, MeasureId, NoteId, NoteValue, Piece, Pitch, StaffId,
+    Layout, Length, Line, LineKind, MeasureId, Note, NoteId, NoteValue, Piece, Pitch, StaffId,
     TimeSignature, TimedEntry, timed,
 };
 
@@ -25,6 +26,8 @@ pub(crate) struct Context<'a> {
     pub(crate) tied: HashMap<NoteId, NoteId>,
     /// The staff and the time of every entry.
     pub(crate) entries: HashMap<EntryId, (StaffId, Fraction)>,
+    /// The staff that shows an entry, when that is not its own.
+    pub(crate) shown: HashMap<EntryId, StaffId>,
     /// When each measure starts.
     pub(crate) starts: Vec<Fraction>,
     measures: HashMap<MeasureId, usize>,
@@ -68,6 +71,7 @@ impl<'a> Context<'a> {
             staves,
             ties: HashMap::new(),
             tied: HashMap::new(),
+            shown: HashMap::new(),
             entries: HashMap::new(),
             starts,
             measures: (0..)
@@ -87,6 +91,19 @@ impl<'a> Context<'a> {
         self.measures.get(&id).copied()
     }
 
+    /// The first other staff that has notes of an entry, when its own has none.
+    fn shown_on(&self, entry: &Entry) -> Option<StaffId> {
+        let other = |note: &Note| self.staff_index(note.cross_staff?);
+        let staves: Option<Vec<usize>> = entry.notes.iter().map(other).collect();
+        let first = staves?.into_iter().min()?;
+        self.staves.get(first).copied()
+    }
+
+    /// The place of a staff, if this layout shows it.
+    pub(crate) fn staff_index(&self, id: StaffId) -> Option<usize> {
+        self.staves.iter().position(|&staff| staff == id)
+    }
+
     pub(crate) fn engraving(&self) -> &'a Engraving {
         &self.document.styles.engraving
     }
@@ -103,6 +120,9 @@ impl<'a> Context<'a> {
                     for TimedEntry { entry, at, length } in timed(at, passage) {
                         let from = start + at;
                         entries.insert(entry.id, (staff, from));
+                        if let Some(other) = self.shown_on(entry) {
+                            self.shown.insert(entry.id, other);
+                        }
                         for note in &entry.notes {
                             let on = note.cross_staff.unwrap_or(staff);
                             if entry.grace.is_none() {
@@ -174,6 +194,31 @@ pub(crate) struct Bar<'a> {
     pub(crate) time: Option<&'a TimeSignature>,
     /// Whether any staff shows a new key.
     pub(crate) new_key: bool,
+    /// Beams and chords that reach from one staff to another.
+    pub(crate) crossings: Vec<Crossing>,
+}
+
+/// A beam, or the stem of a chord, that notes on several staves share.
+pub(crate) struct Crossing {
+    /// The notes or chords in time order, each with its staves from the top and
+    /// the places among their chords.
+    pub(crate) chords: Vec<Vec<Member>>,
+    pub(crate) is_beam: bool,
+}
+
+/// A chord in a measure, or the part of it that is on one staff.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Member {
+    /// The place of the staff among all staves.
+    pub(crate) staff: usize,
+    /// The place in the `chords` of the staff.
+    pub(crate) chord: usize,
+}
+
+/// Notes and rests that follow each other.
+struct Voice {
+    home: usize,
+    chords: Vec<Vec<Member>>,
 }
 
 /// One staff in one measure.
@@ -209,160 +254,172 @@ impl<'a> Bar<'a> {
             .staves
             .iter()
             .zip(states)
-            .map(|(&staff, state)| BarStaff::prepare(context, index, staff, state))
+            .map(|(&staff, state)| BarStaff::new(context, index, staff, state))
             .collect();
-        Self {
+        let mut bar = Self {
             index,
             new_key: staves.iter().any(|staff| staff.old_key.is_some()),
             staves,
             time: measure.time.as_ref(),
+            crossings: Vec::new(),
+        };
+        let voices = bar.add_voices(context);
+        for staff in &mut bar.staves {
+            staff.find_sides();
         }
-    }
-}
-
-impl<'a> BarStaff<'a> {
-    fn prepare(context: &Context<'a>, index: usize, id: StaffId, state: &mut StaffState) -> Self {
-        let measure = &context.piece.measures[index];
-        let music = measure.music.get(&id);
+        for voice in &voices {
+            bar.find_beams(context, voice);
+        }
         let engraving = context.engraving();
-        let styles = &context.document.styles;
+        for staff in &mut bar.staves {
+            staff.turn_stems(engraving);
+        }
+        let crossings = std::mem::take(&mut bar.crossings);
+        for crossing in &crossings {
+            bar.turn_crossing(crossing, engraving);
+        }
+        bar.crossings = crossings;
+        for staff in &mut bar.staves {
+            staff.merge_rests();
+            staff.separate_voices();
+            staff.find_accidentals(context, index);
+            staff.finish_columns(engraving);
+        }
+        bar
+    }
 
-        let transposition = if context.layout.concert_pitch {
-            melodia_model::Interval::UNISON
-        } else {
-            context
-                .piece
-                .transposition_at(styles, id, index, Fraction::ZERO)
-        };
-        let key = context.piece.key_at(id, index).transposed(transposition);
-        let old_key = state.key.replace(key).filter(|&old| old != key);
+    pub(crate) fn chord(&self, member: Member) -> &Chord<'a> {
+        &self.staves[member.staff].chords[member.chord]
+    }
 
-        let clefs = music.map(|music| music.clefs.clone()).unwrap_or_default();
-        let before = state.clef;
-        let clef_at = |at: Fraction| {
-            let current = clefs.iter().rev().find(|change| change.at <= at);
-            current.map_or(before, |change| change.clef)
-        };
-        let clef = clef_at(Fraction::ZERO);
-        state.clef = clefs.last().map_or(before, |change| change.clef);
-
-        let length = context.piece.measure_length(index);
-        let mut staff = Self {
-            id,
-            chords: Vec::new(),
-            beams: Vec::new(),
-            transposition,
-            clef,
-            clefs: Vec::new(),
-            key,
-            old_key,
-            whole_rest: false,
-        };
-        let start = context.starts[index];
-        let mut voices: Vec<std::ops::Range<usize>> = Vec::new();
-        for (layer, music) in music
-            .into_iter()
-            .flat_map(|music| music.layers.iter().enumerate())
-        {
-            for (number, (at, entries)) in music.passages().enumerate() {
-                let is_second = number > 0 || music.first.is_empty();
-                let voice = layer * 2 + usize::from(is_second);
-                let first = staff.chords.len();
-                staff.add_voice(entries, at, voice, engraving, |note: &Pitch, at| {
-                    let written = note.transposed(transposition);
-                    let octaves = context.octaves_at(id, start + at);
-                    let diatonic = written.diatonic() - octaves * 7;
-                    (diatonic - clef_at(at).bottom_line() - 4, written)
-                });
-                voices.push(first..staff.chords.len());
+    /// Turns the entries of all staves into chords, each on the staff that
+    /// shows it.
+    fn add_voices(&mut self, context: &Context<'a>) -> Vec<Voice> {
+        let measure = &context.piece.measures[self.index];
+        let length = context.piece.measure_length(self.index);
+        let mut voices = Vec::new();
+        for home in 0..self.staves.len() {
+            let music = measure.music.get(&self.staves[home].id);
+            let first = voices.len();
+            for (layer, music) in music
+                .into_iter()
+                .flat_map(|music| music.layers.iter().enumerate())
+            {
+                for (number, (at, entries)) in music.passages().enumerate() {
+                    let is_second = number > 0 || music.first.is_empty();
+                    let number = layer * 2 + usize::from(is_second);
+                    let chords = self.add_voice(context, home, entries, at, number);
+                    voices.push(Voice { home, chords });
+                }
+            }
+            // An empty measure shows a rest in its middle.
+            let mut own = voices[first..].iter().flat_map(|voice| &voice.chords);
+            let is_empty = match (own.next(), own.next()) {
+                (None, _) => true,
+                (Some(only), None) => only.iter().all(|&member| {
+                    let chord = self.chord(member);
+                    chord.heads.is_empty() && chord.length == length && !chord.is_hidden
+                }),
+                _ => false,
+            };
+            self.staves[home].whole_rest = is_empty;
+        }
+        for (home, staff) in self.staves.iter_mut().enumerate() {
+            if staff.whole_rest && staff.chords.iter().all(|chord| chord.heads.is_empty()) {
+                staff.chords.clear();
+                voices.retain(|voice| voice.home != home);
+            } else {
+                // Notes from another staff take the place of the rest.
+                staff.whole_rest = false;
             }
         }
-        let is_whole = |chord: &Chord<'_>| {
-            chord.heads.is_empty() && chord.length == length && !chord.is_hidden
-        };
-        if staff.chords.is_empty() || (staff.chords.len() == 1 && is_whole(&staff.chords[0])) {
-            staff.chords.clear();
-            staff.whole_rest = true;
-        }
-        staff.clefs = clefs;
-        if staff.whole_rest {
-            return staff;
-        }
-
-        staff.find_sides();
-        let grouping = Grouping::new(context, id, index);
-        for voice in voices {
-            staff.find_beams(voice, &grouping);
-        }
-        staff.turn_stems(engraving);
-        staff.merge_rests();
-        staff.separate_voices();
-        staff.find_accidentals(context, transposition, index);
-        staff.finish_columns(engraving);
-        staff
+        voices
     }
 
-    /// Turns the entries of one voice into chords with the places of their
-    /// notes. Grace notes go with the chord they lead to.
+    /// Turns the entries of one voice into chords. Grace notes go with the
+    /// chord they lead to.
     fn add_voice(
         &mut self,
+        context: &Context<'a>,
+        home: usize,
         entries: &'a [Entry],
         at: Fraction,
         voice: usize,
-        engraving: &Engraving,
-        place: impl Fn(&Pitch, Fraction) -> (i32, Pitch),
-    ) {
-        let mut graces: Vec<Chord<'a>> = Vec::new();
-        for TimedEntry { entry, at, length } in timed(at, entries) {
-            let mut chord = Chord::new(entry, voice, at, length);
-            for note in &entry.notes {
-                let (position, _) = place(&note.pitch, at);
-                chord.heads.push(Head {
-                    note,
-                    position,
-                    symbol: chord::head_symbol(entry.duration.value, note.head),
-                    x: Length::ZERO,
-                    accidental: None,
-                });
-            }
-            chord.heads.sort_by_key(|head| head.position);
+    ) -> Vec<Vec<Member>> {
+        let engraving = context.engraving();
+        let mut graces: Vec<TimedEntry<'a>> = Vec::new();
+        let mut chords = Vec::new();
+        for timed_entry in timed(at, entries) {
+            let TimedEntry { entry, at, length } = timed_entry;
             if entry.grace.is_some() {
-                let size = u32::from(entry.size) * u32::from(engraving.grace_size) / 100;
-                chord.size = u16::try_from(size).unwrap_or(engraving.grace_size);
-                graces.push(chord);
+                graces.push(timed_entry);
                 continue;
             }
-            chord.graces = std::mem::take(&mut graces);
-            self.chords.push(chord);
+            let shown_on = |note: &Note| {
+                let other = note.cross_staff.and_then(|id| context.staff_index(id));
+                other.unwrap_or(home)
+            };
+            let mut staves: Vec<usize> = entry.notes.iter().map(shown_on).collect();
+            staves.sort_unstable();
+            staves.dedup();
+            if staves.is_empty() {
+                staves.push(home);
+            }
+            // Articulations, words and the like go with the notes at home.
+            let main = if staves.contains(&home) {
+                home
+            } else {
+                staves[0]
+            };
+            let mut members = Vec::new();
+            for staff in staves {
+                // Guests are a voice of their own, and have their stems on the
+                // side of the staff that they come from.
+                let voice = match staff.cmp(&home) {
+                    Ordering::Equal => voice,
+                    Ordering::Less => GUESTS + voice * 4 + 2,
+                    Ordering::Greater => GUESTS + voice * 4,
+                };
+                let target = &mut self.staves[staff];
+                let mut chord = Chord::new(entry, voice, at, length);
+                chord.is_extra = staff != main;
+                let notes = entry.notes.iter().filter(|note| shown_on(note) == staff);
+                target.add_heads(context, self.index, &mut chord, notes);
+                if staff == main {
+                    chord.graces = std::mem::take(&mut graces)
+                        .into_iter()
+                        .map(|TimedEntry { entry, at, length }| {
+                            let mut grace = Chord::new(entry, voice, at, length);
+                            target.add_heads(context, self.index, &mut grace, entry.notes.iter());
+                            let size =
+                                u32::from(entry.size) * u32::from(engraving.grace_size) / 100;
+                            grace.size = u16::try_from(size).unwrap_or(engraving.grace_size);
+                            grace
+                        })
+                        .collect();
+                }
+                members.push(Member {
+                    staff,
+                    chord: target.chords.len(),
+                });
+                target.chords.push(chord);
+            }
+            chords.push(members);
         }
+        chords
     }
 
-    /// Voices that sound together keep to their own side.
-    fn find_sides(&mut self) {
-        let spans: Vec<(usize, Fraction, Fraction)> = self
+    fn find_beams(&mut self, context: &Context<'a>, voice: &Voice) {
+        let grouping = Grouping::new(context, self.staves[voice.home].id, self.index);
+        let all: Vec<&Chord<'a>> = voice
             .chords
             .iter()
-            .filter(|chord| !chord.is_hidden)
-            .map(|chord| (chord.layer, chord.at, chord.at + chord.length))
+            .map(|members| self.chord(members[0]))
             .collect();
-        for chord in &mut self.chords {
-            let end = chord.at + chord.length;
-            let shared = spans
-                .iter()
-                .any(|&(voice, from, to)| voice != chord.layer && from < end && to > chord.at);
-            if shared {
-                let (layer, second) = (chord.layer / 2, chord.layer % 2);
-                chord.side = Some((layer + second).is_multiple_of(2));
-            }
-        }
-    }
-
-    fn find_beams(&mut self, voice: std::ops::Range<usize>, grouping: &Grouping) {
         let mut group: Vec<usize> = Vec::new();
         let mut interrupted = false;
         let mut groups: Vec<Vec<usize>> = Vec::new();
-        for index in voice {
-            let chord = &self.chords[index];
+        for (index, chord) in all.iter().enumerate() {
             let short = chord.entry.duration.value.flags() > 0;
             if chord.heads.is_empty() {
                 interrupted = true;
@@ -380,10 +437,10 @@ impl<'a> BarStaff<'a> {
                 Beam::Break => false,
                 Beam::Join | Beam::Partial(_) => true,
                 Beam::Auto => {
-                    let last = group.last().map(|&last| &self.chords[last]);
+                    let last = group.last().map(|&last| all[last]);
                     !interrupted
                         && last.is_some_and(|last| {
-                            let together = grouping.together(&self.chords, last, chord);
+                            let together = grouping.together(&all, last, chord);
                             last.at + last.length == chord.at && together
                         })
                 }
@@ -395,10 +452,163 @@ impl<'a> BarStaff<'a> {
             interrupted = false;
         }
         groups.push(group);
-        self.beams
-            .extend(groups.into_iter().filter(|group| group.len() > 1));
-        for index in self.beams.iter().flatten() {
-            self.chords[*index].beamed = true;
+        groups.retain(|group| group.len() > 1);
+
+        let mut beamed = vec![false; voice.chords.len()];
+        for group in groups {
+            for &index in &group {
+                beamed[index] = true;
+            }
+            let chords: Vec<Vec<Member>> = group
+                .iter()
+                .map(|&index| voice.chords[index].clone())
+                .collect();
+            for &Member { staff, chord } in chords.iter().flatten() {
+                self.staves[staff].chords[chord].beamed = true;
+            }
+            let staff = chords[0][0].staff;
+            if chords.iter().flatten().all(|member| member.staff == staff) {
+                let places = chords.iter().flatten().map(|member| member.chord);
+                self.staves[staff].beams.push(places.collect());
+            } else {
+                self.crossings.push(Crossing {
+                    chords,
+                    is_beam: true,
+                });
+            }
+        }
+        for (members, beamed) in voice.chords.iter().zip(beamed) {
+            if members.len() > 1 && !beamed {
+                self.crossings.push(Crossing {
+                    chords: vec![members.clone()],
+                    is_beam: false,
+                });
+            }
+        }
+    }
+
+    /// Gives the chords of a crossing their stem directions.
+    fn turn_crossing(&mut self, crossing: &Crossing, engraving: &Engraving) {
+        let members = || crossing.chords.iter().flatten();
+        let top = members().map(|member| member.staff).min().unwrap_or(0);
+        let bottom = members().map(|member| member.staff).max().unwrap_or(0);
+        let is_split = crossing.chords.iter().any(|chord| chord.len() > 1);
+        let on = |staff| {
+            let own = members().filter(move |member| member.staff == staff);
+            own.map(|&member| self.chord(member))
+        };
+        // Another voice above the upper notes, or below the lower ones, keeps
+        // all stems on that side.
+        let keeps = |staff, up| on(staff).any(|chord| chord.side == Some(up));
+        let common = match (keeps(top, true), keeps(bottom, false)) {
+            (true, false) => Some(true),
+            (false, true) => Some(false),
+            // A chord on two staves cannot have a beam between them.
+            _ if is_split => {
+                let highest = on(top).map(Chord::highest).max().unwrap_or(0);
+                let lowest = on(bottom).map(Chord::lowest).min().unwrap_or(0);
+                Some(highest + lowest <= 0)
+            }
+            _ => None,
+        };
+        for members in &crossing.chords {
+            for (index, &Member { staff, chord }) in members.iter().enumerate() {
+                let own = &mut self.staves[staff].chords[chord];
+                // The beam goes between the staves.
+                own.turn(common.unwrap_or(staff > top), engraving);
+                let is_tip = if own.is_up() {
+                    index == 0
+                } else {
+                    index + 1 == members.len()
+                };
+                own.stem_waits = crossing.is_beam || !is_tip;
+            }
+        }
+    }
+}
+
+/// Voices from another staff have numbers from here.
+const GUESTS: usize = 1000;
+
+impl<'a> BarStaff<'a> {
+    fn new(context: &Context<'a>, index: usize, id: StaffId, state: &mut StaffState) -> Self {
+        let measure = &context.piece.measures[index];
+        let styles = &context.document.styles;
+        let transposition = if context.layout.concert_pitch {
+            melodia_model::Interval::UNISON
+        } else {
+            context
+                .piece
+                .transposition_at(styles, id, index, Fraction::ZERO)
+        };
+        let key = context.piece.key_at(id, index).transposed(transposition);
+        let old_key = state.key.replace(key).filter(|&old| old != key);
+        let music = measure.music.get(&id);
+        let mut staff = Self {
+            id,
+            chords: Vec::new(),
+            beams: Vec::new(),
+            transposition,
+            clef: state.clef,
+            clefs: music.map(|music| music.clefs.clone()).unwrap_or_default(),
+            key,
+            old_key,
+            whole_rest: false,
+        };
+        staff.clef = staff.clef_at(Fraction::ZERO);
+        state.clef = staff.clefs.last().map_or(state.clef, |change| change.clef);
+        staff
+    }
+
+    fn clef_at(&self, at: Fraction) -> Clef {
+        let current = self.clefs.iter().rev().find(|change| change.at <= at);
+        current.map_or(self.clef, |change| change.clef)
+    }
+
+    fn add_heads(
+        &self,
+        context: &Context<'a>,
+        index: usize,
+        chord: &mut Chord<'a>,
+        notes: impl Iterator<Item = &'a Note>,
+    ) {
+        let octaves = context.octaves_at(self.id, context.starts[index] + chord.at);
+        let bottom_line = self.clef_at(chord.at).bottom_line();
+        for note in notes {
+            let written = note.pitch.transposed(self.transposition);
+            chord.heads.push(Head {
+                note,
+                position: written.diatonic() - octaves * 7 - bottom_line - 4,
+                symbol: chord::head_symbol(chord.entry.duration.value, note.head),
+                x: Length::ZERO,
+                accidental: None,
+            });
+        }
+        chord.heads.sort_by_key(|head| head.position);
+    }
+
+    /// Voices that sound together keep to their own side.
+    fn find_sides(&mut self) {
+        let spans: Vec<(usize, Fraction, Fraction)> = self
+            .chords
+            .iter()
+            .filter(|chord| !chord.is_hidden)
+            .map(|chord| (chord.layer, chord.at, chord.at + chord.length))
+            .collect();
+        let usual = |voice: usize| (voice / 2 + voice % 2).is_multiple_of(2);
+        for chord in &mut self.chords {
+            let end = chord.at + chord.length;
+            let others = spans
+                .iter()
+                .filter(|&&(voice, from, to)| voice != chord.layer && from < end && to > chord.at)
+                .map(|&(voice, _, _)| voice);
+            // A single voice makes way for a guest.
+            let nearest = others.min();
+            chord.side = match nearest {
+                Some(guest) if guest >= GUESTS && chord.layer < GUESTS => Some(!usual(guest)),
+                Some(_) => Some(usual(chord.layer)),
+                None => chord.side,
+            };
         }
     }
 
@@ -502,8 +712,23 @@ impl<'a> BarStaff<'a> {
 
     fn rest_position(&self, index: usize) -> i32 {
         let chord = &self.chords[index];
+        let own = symbol_box(chord.rest_symbol(), chord.size);
         if let Some(position) = chord.entry.rest_position {
-            return i32::from(position);
+            let position = i32::from(position);
+            // Nobody wants a rest on top of the notes of another voice.
+            let area = own.moved(Length::ZERO, y_of(position));
+            let is_free = |other: &Chord<'_>| {
+                other.heads.iter().all(|head| {
+                    let y = y_of(head.position);
+                    y + sp(50) <= area.top || y - sp(50) >= area.bottom
+                })
+            };
+            let mut others = self.chords.iter().filter(|other| {
+                other.layer != chord.layer && other.at == chord.at && !other.is_hidden
+            });
+            if others.all(is_free) {
+                return position;
+            }
         }
         let value = chord.entry.duration.value;
         let usual = chord::rest_position(value);
@@ -517,7 +742,6 @@ impl<'a> BarStaff<'a> {
                 && other.at < end
                 && other.at + other.length > chord.at
         });
-        let own = symbol_box(chord.rest_symbol(), chord.size);
         let (step, limit) = if up {
             (2, others.map(Chord::highest).max())
         } else {
@@ -542,12 +766,8 @@ impl<'a> BarStaff<'a> {
         position
     }
 
-    fn find_accidentals(
-        &mut self,
-        context: &Context<'a>,
-        transposition: melodia_model::Interval,
-        index: usize,
-    ) {
+    fn find_accidentals(&mut self, context: &Context<'a>, index: usize) {
+        let transposition = self.transposition;
         let start = context.starts[index];
         let shows_keys = context
             .piece
@@ -705,7 +925,7 @@ impl Grouping {
         self.beats.partition_point(|&end| end <= at)
     }
 
-    fn together(&self, all: &[Chord<'_>], a: &Chord<'_>, b: &Chord<'_>) -> bool {
+    fn together(&self, all: &[&Chord<'_>], a: &Chord<'_>, b: &Chord<'_>) -> bool {
         if self.beat(a.at) == self.beat(b.at) {
             return true;
         }
@@ -719,7 +939,7 @@ impl Grouping {
         // Only when nothing shorter is in the stretch.
         let eighth = NoteValue::Eighth.length();
         all.iter()
-            .filter(|chord| chord.layer == a.layer && stretch(chord.at) == stretch(a.at))
+            .filter(|chord| stretch(chord.at) == stretch(a.at))
             .all(|chord| chord.length >= eighth && chord.entry.duration.dots == 0)
     }
 }

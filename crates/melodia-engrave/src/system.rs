@@ -20,8 +20,10 @@ use crate::{PathStep, harmony, lyrics, words};
 /// A piece whose measures are prepared but not yet on lines.
 pub(crate) struct Score<'a> {
     pub(crate) context: Context<'a>,
-    bars: Vec<Bar<'a>>,
+    pub(crate) bars: Vec<Bar<'a>>,
     numbers: Vec<Option<i32>>,
+    /// Lines and pages do not matter: everything goes on one endless line.
+    is_endless: bool,
 }
 
 /// A note, chord or rest with its place in the system.
@@ -148,6 +150,7 @@ impl<'a> Score<'a> {
             context,
             bars,
             numbers,
+            is_endless: false,
         }
     }
 
@@ -170,8 +173,23 @@ impl<'a> Score<'a> {
         (starts[measures.start], starts[measures.end])
     }
 
+    /// Leaves out everything that was set for single systems.
+    pub(crate) fn endless(mut self) -> Self {
+        self.is_endless = true;
+        self
+    }
+
+    /// The whole piece as one system, as wide as the music likes to be.
+    pub(crate) fn whole(&self) -> System<'a> {
+        // No music is as wide as this, so it keeps its natural width.
+        self.system(0..self.bars.len(), sp(100_000_000))
+    }
+
     /// What was set by hand for the system that starts at a measure.
     pub(crate) fn settings(&self, measure: usize) -> Option<&SystemSettings> {
+        if self.is_endless {
+            return None;
+        }
         let chosen = self.context.layout.pieces.get(&self.context.piece.id)?;
         chosen.systems.get(&self.measure_id(measure)?)
     }
@@ -1003,13 +1021,29 @@ fn draw_beams(
         return Vec::new();
     }
     let (up, size) = (first.is_up(), first.size);
-    let element = Element::Beam(first.entry.id);
     let slope = beam::place(&stems, up, size, engraving);
     for (stem, (_, chord)) in stems.iter().zip(chords.iter_mut()) {
         if let Some(own) = &mut chord.stem {
             own.tip = slope.at(stem.x);
         }
     }
+    let entries: Vec<&Chord<'_>> = chords.iter().map(|(_, chord)| &**chord).collect();
+    draw_bars(&stems, &entries, (slope, up), engraving, ink)
+}
+
+/// Draws the beams of some stems below or above a slope. Returns their boxes.
+pub(crate) fn draw_bars(
+    stems: &[beam::Stem],
+    chords: &[&Chord<'_>],
+    (slope, up): (beam::Slope, bool),
+    engraving: &melodia_model::Engraving,
+    ink: &mut Ink,
+) -> Vec<Rect> {
+    let Some(first) = chords.first() else {
+        return Vec::new();
+    };
+    let element = Element::Beam(first.entry.id);
+    let size = first.size;
     let scale = |length: Length| length.scale(i32::from(size), 100);
     let inwards = if up { 1 } else { -1 };
     let thickness = scale(engraving.beam) * inwards;
@@ -1048,7 +1082,7 @@ fn draw_beams(
         let reaches = |index: usize| stems[index].beams > level;
         // Whether the beam goes on from the stem before.
         let joined = |index: usize| {
-            let together = match chords[index].1.entry.beam {
+            let together = match chords[index].entry.beam {
                 melodia_model::Beam::Partial(beams) => level < beams,
                 _ => true,
             };
@@ -1085,8 +1119,8 @@ fn draw_beams(
 
 /// Whether a short note inside a beam completes the note before it, like the
 /// sixteenth after a dotted eighth.
-fn belongs_left(chords: &[(Length, &mut Chord<'_>)], index: usize) -> bool {
-    let chord = &chords[index].1;
+fn belongs_left(chords: &[&Chord<'_>], index: usize) -> bool {
+    let chord = chords[index];
     if chord.length <= Fraction::ZERO {
         return true;
     }

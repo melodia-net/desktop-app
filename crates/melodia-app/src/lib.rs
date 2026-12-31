@@ -329,7 +329,7 @@ impl App {
         if let Some(player) = &mut self.player {
             player.show_new_score(&opened.document);
         }
-        self.strips.clear();
+        self.strips = melodia_engrave::strips(&opened.document);
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
         if let Some(path) = path {
