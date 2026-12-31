@@ -218,7 +218,34 @@ pub(super) fn read(
             metronome,
             show_metronome,
         };
-        add(ExpressionKind::Tempo(tempo), Scope::Piece);
+        // Words and a metronome mark are often two directions in one place.
+        let expressions = &mut reader.piece.measures[index].expressions;
+        let known = expressions
+            .iter_mut()
+            .find_map(|other| match &mut other.kind {
+                ExpressionKind::Tempo(known) if other.at == at && !other.hidden => Some(known),
+                _ => None,
+            });
+        if let Some(known) = known
+            && known.words.is_some() != tempo.words.is_some()
+        {
+            known.words = known.words.take().or(tempo.words);
+            if tempo.show_metronome {
+                known.metronome = tempo.metronome;
+                known.show_metronome = true;
+            }
+            return;
+        }
+        let kind = ExpressionKind::Tempo(tempo);
+        let id = reader.document.ids.next();
+        reader.piece.measures[index].expressions.push(Expression {
+            id,
+            scope: Scope::Piece,
+            at,
+            kind,
+            placement: side,
+            hidden: false,
+        });
     } else if let Some(words) = words {
         let plain = words.to_plain().to_lowercase();
         let changes = [

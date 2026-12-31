@@ -4,13 +4,41 @@
 //! Layout uses whole-number [`Length`]s throughout, so the same score gives the
 //! same pages on every platform. Screen, print, PDF and images all draw the
 //! same instructions.
+//!
+//! The way from a score to a page:
+//!
+//! 1. `bar` finds the stems, beams, accidentals and dots of each measure.
+//! 2. `spacing` decides how far notes are apart and which measures share a
+//!    line.
+//! 3. `system` puts a line of measures on its staves, and `marks` and `curve`
+//!    add everything around the notes.
+//! 4. `page` puts the systems and the texts on pages.
+//!
+//! Everything is laid out at full size, with 24 EVPU between two staff lines,
+//! and only scaled when it goes on the page.
 
-use melodia_model::{Document, Length};
+mod bar;
+mod beam;
+mod chord;
+mod curve;
+mod directions;
+mod harmony;
+mod ink;
+mod lyrics;
+mod marks;
+mod page;
+mod signature;
+mod spacing;
+mod strokes;
+mod system;
+#[cfg(test)]
+mod tests;
+mod words;
 
-/// The distance between two staff lines.
-const STAFF_SPACE: Length = Length::from_evpu(24);
-const STAFF_DISTANCE: Length = Length::from_evpu(240);
-const STAFF_LINE_THICKNESS: Length = Length::from_evpu(3);
+use melodia_model::{Element, Fraction, Length, MeasureId, PieceId};
+pub use melodia_text::{FontId, GlyphId};
+
+pub use page::{layout, layout_of};
 
 /// A laid-out page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,11 +49,22 @@ pub struct Page {
     pub height: Length,
     /// What to draw, from back to front.
     pub instructions: Vec<Instruction>,
+    /// Where each measure is, in reading order.
+    pub measures: Vec<MeasureArea>,
 }
 
 /// One thing to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Instruction {
+pub struct Instruction {
+    /// What it belongs to, for selecting and moving it.
+    pub element: Option<Element>,
+    /// What it looks like.
+    pub shape: Shape,
+}
+
+/// The look of an [`Instruction`]. Everything is black.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shape {
     /// A straight line with square ends that stop exactly at its points.
     Line {
         /// Where the line starts.
@@ -35,10 +74,50 @@ pub enum Instruction {
         /// Full width of the stroke, centred on the line.
         thickness: Length,
     },
+    /// A closed shape, such as a beam or a slur.
+    Fill(Vec<PathStep>),
+    /// Music symbols or text.
+    Glyphs(GlyphRun),
+}
+
+/// One step along the outline of a shape. The last point joins the first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathStep {
+    /// Starts at a point.
+    Move(Point),
+    /// A straight line to a point.
+    Line(Point),
+    /// A cubic curve with its two controls and its end.
+    Curve(Point, Point, Point),
+}
+
+/// Glyphs of one font in one size.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlyphRun {
+    /// The font.
+    pub font: FontId,
+    /// The size of the font.
+    pub size: Length,
+    /// The glyphs with their places.
+    pub glyphs: Vec<PlacedGlyph>,
+    /// The text that the glyphs stand for, so that it can be searched and
+    /// copied.
+    pub text: String,
+}
+
+/// A glyph with its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlacedGlyph {
+    /// The number of the glyph in its font.
+    pub id: GlyphId,
+    /// Where its origin is: on the baseline, at its left.
+    pub at: Point,
+    /// The byte of the text at which its characters start.
+    pub cluster: u32,
 }
 
 /// A position measured from the top left corner of the page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Point {
     /// Distance from the left edge.
     pub x: Length,
@@ -46,59 +125,22 @@ pub struct Point {
     pub y: Length,
 }
 
-/// Lays out the full score of a document.
-#[must_use]
-pub fn layout(document: &Document) -> Vec<Page> {
-    let page = document.score().map(|score| score.page).unwrap_or_default();
-    let staves = document
-        .pieces
-        .first()
-        .map_or(0, |piece| piece.staves.len());
-    let instructions = (0..)
-        .take(staves)
-        .flat_map(|staff| {
-            (0..5).map(move |line| {
-                let distance = STAFF_DISTANCE * staff + STAFF_SPACE * line;
-                let y = page.margins.top + distance;
-                Instruction::Line {
-                    from: Point {
-                        x: page.margins.left,
-                        y,
-                    },
-                    to: Point {
-                        x: page.width - page.margins.right,
-                        y,
-                    },
-                    thickness: STAFF_LINE_THICKNESS,
-                }
-            })
-        })
-        .collect();
-    vec![Page {
-        width: page.width,
-        height: page.height,
-        instructions,
-    }]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_staff_has_five_evenly_spaced_lines_between_the_margins() {
-        let document = Document::default();
-        let page = document.score().unwrap().page;
-        let pages = layout(&document);
-
-        assert_eq!(pages.len(), 1);
-        assert_eq!(pages[0].instructions.len(), 5);
-        for (index, instruction) in (0..).zip(&pages[0].instructions) {
-            let Instruction::Line { from, to, .. } = instruction;
-            assert_eq!(from.x, page.margins.left);
-            assert_eq!(to.x, page.width - page.margins.right);
-            assert_eq!(from.y, page.margins.top + STAFF_SPACE * index);
-            assert_eq!(to.y, from.y);
-        }
-    }
+/// The part of a page that a measure takes up, from the top line of the first
+/// staff to the bottom line of the last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MeasureArea {
+    /// The piece.
+    pub piece: PieceId,
+    /// The measure.
+    pub measure: MeasureId,
+    /// Its index in the piece.
+    pub index: usize,
+    /// The top left corner.
+    pub top_left: Point,
+    /// The bottom right corner.
+    pub bottom_right: Point,
+    /// Where notes and rests start: the time from the start of the measure and
+    /// the left edge of the notes, in order. A measure of nothing but a
+    /// centred rest has none.
+    pub moments: Vec<(Fraction, Length)>,
 }

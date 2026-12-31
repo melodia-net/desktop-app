@@ -28,7 +28,7 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-edit` | Commands, undo and redo, selection, clipboard, filters, transposition |
 | `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions |
 | `melodia-text` | Fonts, shaping and lyric hyphenation (Parley, HarfRust) |
-| `melodia-render` | Draws to screen, PDF (krilla), SVG, PNG, TIFF and printers |
+| `melodia-render` | Draws to PDF (krilla), SVG, PNG, TIFF and printers. The app draws the same instructions on screen, as triangles that egui can show |
 | `melodia-play` | Turns a score into a performance: tempo, dynamics, swing, repeats, human feel |
 | `melodia-audio` | Sound output, synthesizer, mixer, plug-in host connection |
 | `melodia-midi` | MIDI devices, recording and quantising, MIDI files |
@@ -60,7 +60,7 @@ Internal positions use 1/64 EVPU, the same unit that Finale uses for its finest 
 
 ### Music fonts
 
-Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, Leland and **Finale Maestro**. MakeMusic released its Finale fonts under the Open Font License, so scores can keep the look Finale users know. The handwritten Finale Jazz and Broadway are available under the same licence.
+Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, Leland and **Finale Maestro**. MakeMusic released its Finale fonts under the Open Font License, so scores can keep the look Finale users know. The handwritten Finale Jazz and Broadway are available under the same licence. Titles, tempo marks and other words are in Libertinus Serif until a score names its own text font.
 
 ### Interface: egui
 

@@ -13,3 +13,4 @@ workspace = true
 
 [dependencies]
 melodia-model.workspace = true
+melodia-text.workspace = true
