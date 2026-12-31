@@ -34,6 +34,7 @@ struct Importer<'a> {
     measures: Vec<MeasurePlace>,
     staves: HashMap<i64, StaffId>,
     entries: HashMap<i64, EntryId>,
+    usual: music::Usual,
 }
 
 #[derive(Clone, Copy)]
@@ -71,6 +72,7 @@ pub(crate) fn import(score: &Score) -> Import {
         measures: Vec::new(),
         staves: HashMap::new(),
         entries: HashMap::new(),
+        usual: music::Usual::new(score),
         ids,
     };
     let mut styles = Styles::default();

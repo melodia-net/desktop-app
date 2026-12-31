@@ -150,6 +150,7 @@ exchange! {
         from_staff: i64,
         to_staff: i64,
         from_measure: Option<i64>,
+        to_measure: Option<i64>,
         name: Vec<Run>,
         short_name: Vec<Run>,
         bracket: String,
