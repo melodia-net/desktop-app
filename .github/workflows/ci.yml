@@ -42,6 +42,8 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
+      # The tests don't build the program itself.
+      - run: cargo build --locked
       - name: Open the window
         if: runner.os == 'Windows'
         run: ./.github/open-window.ps1 -Program target/debug/melodia.exe -Screenshot window.png
