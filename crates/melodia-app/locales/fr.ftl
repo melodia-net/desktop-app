@@ -73,6 +73,37 @@ open-left-out = { $count ->
    *[other] { $count } éléments ont été laissés de côté.
 }
 
+finale-timed-out = La lecture de ce fichier Finale prenait trop de temps et a été arrêtée.
+finale-reader-missing = La partie du programme qui lit les fichiers Finale est absente. Une réinstallation devrait suffire.
+finale-reader-failed = Ce fichier Finale n’a pas pu être lu.
+finale-key = Tonalités spéciales, remplacées par do majeur : { $count }
+finale-time-signature = Chiffrages de mesure spéciaux, remplacés par des chiffrages ordinaires : { $count }
+finale-barline = Barres de mesure dessinées, remplacées par des barres ordinaires : { $count }
+finale-jump = Indications de reprise affichées mais non jouées : { $count }
+finale-measure-numbers = Numéros de mesure de forme spéciale, remplacés par de simples numéros : { $count }
+finale-hidden-ending = Crochets de fin de reprise masqués, maintenant visibles : { $count }
+finale-clef = Clés inconnues, remplacées par des clés de sol : { $count }
+finale-staff-lines = Portées à l’interligne spécial, maintenant régulier : { $count }
+finale-staff-setting = Réglages de portée laissés de côté : { $count }
+finale-name-change = Noms de portée qui changent en cours de route, maintenant fixes : { $count }
+finale-group = Accolades ou noms de groupe limités à certaines mesures, étendus à toute la pièce : { $count }
+finale-duration = Valeurs de note inhabituelles, affichées avec la valeur la plus proche : { $count }
+finale-tuplet = N-olets incohérents, supprimés : { $count }
+finale-timing = Endroits où des notes commencent à un autre moment que dans Finale : { $count }
+finale-notehead = Têtes de note spéciales, remplacées par des têtes ordinaires : { $count }
+finale-cross-staff = Notes affichées sur leur propre portée au lieu de celle d’un autre instrument : { $count }
+finale-articulation = Articulations dessinées ou inconnues, laissées de côté : { $count }
+finale-shape-expression = Expressions dessinées, laissées de côté : { $count }
+finale-enclosure = Cadres autour de textes, laissés de côté : { $count }
+finale-only-some-layouts = Indications réservées à la partition ou aux parties, maintenant dans les deux : { $count }
+finale-slur-shape = Liaisons sur deux systèmes ajustées à la main, maintenant avec une courbe automatique : { $count }
+finale-line = Lignes qui n’ont pas pu être reprises telles quelles : { $count }
+finale-chord-symbol = Chiffrages d’accord incomplets : { $count }
+finale-fretboard = Diagrammes de guitare laissés de côté : { $count }
+finale-text-symbol = Symboles ou valeurs automatiques, comme la date, absents des textes : { $count }
+finale-page-text = Textes de page qui peuvent être sur d’autres pages ou d’un autre côté : { $count }
+finale-problem = Problèmes trouvés dans le fichier lui-même : { $count }
+
 preferences-title = Préférences
 preferences-language = Langue
 language-system = Celle de l’ordinateur

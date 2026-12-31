@@ -73,6 +73,37 @@ open-left-out = { $count ->
    *[other] { $count } items were left out.
 }
 
+finale-timed-out = Reading this Finale file took too long, so it was stopped.
+finale-reader-missing = The part of the program that reads Finale files is missing. Installing it again should help.
+finale-reader-failed = This Finale file could not be read.
+finale-key = Special keys, now C major: { $count }
+finale-time-signature = Special time signatures, now ordinary ones: { $count }
+finale-barline = Specially drawn barlines, now ordinary ones: { $count }
+finale-jump = Repeat instructions that are printed but not played: { $count }
+finale-measure-numbers = Measure numbers with a special form, now plain numbers: { $count }
+finale-hidden-ending = Hidden ending brackets that now show: { $count }
+finale-clef = Unknown clefs, now treble clefs: { $count }
+finale-staff-lines = Staves with special line spacing, now evenly spaced: { $count }
+finale-staff-setting = Staff settings that were left out: { $count }
+finale-name-change = Staff names that change partway, now the same throughout: { $count }
+finale-group = Brackets or group names for some measures only, now for the whole piece: { $count }
+finale-duration = Unusual note values, printed as the nearest one: { $count }
+finale-tuplet = Tuplets that made no sense and were removed: { $count }
+finale-timing = Places where notes start at another time than in Finale: { $count }
+finale-notehead = Special noteheads, now ordinary ones: { $count }
+finale-cross-staff = Notes shown on their own staff instead of another instrument’s: { $count }
+finale-articulation = Drawn or unknown articulations that were left out: { $count }
+finale-shape-expression = Drawn expressions that were left out: { $count }
+finale-enclosure = Frames around text that were left out: { $count }
+finale-only-some-layouts = Marks for only the score or only the parts, now in both: { $count }
+finale-slur-shape = Slurs over two systems that were shaped by hand, now with an automatic curve: { $count }
+finale-line = Lines that could not be drawn as they were: { $count }
+finale-chord-symbol = Chord symbols that are incomplete: { $count }
+finale-fretboard = Fretboard diagrams that were left out: { $count }
+finale-text-symbol = Symbols or automatic values, such as the date, left out of texts: { $count }
+finale-page-text = Page texts that may be on other pages or at another side: { $count }
+finale-problem = Problems found in the file itself: { $count }
+
 preferences-title = Preferences
 preferences-language = Language
 language-system = Same as the computer

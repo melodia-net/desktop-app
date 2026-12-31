@@ -366,7 +366,9 @@ private:
                 }();
                 m_json.field("kind", name);
                 m_json.optional("octave", octave);
-                m_json.optional("blank", def->isBlank());
+                // The tablature clefs of settings.cpp have no drawing, but are not blank.
+                const bool ownTablature = name == "tab" && def->isShape && !def->shapeId;
+                m_json.optional("blank", def->isBlank() && !ownTablature);
                 // Both count half spaces from the top line, downwards being negative.
                 m_json.field("middle_c", def->middleCPos);
                 m_json.field("position", def->staffPosition);
