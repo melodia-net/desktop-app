@@ -39,6 +39,7 @@ mod prompt;
 mod recipe;
 mod save;
 mod selecting;
+mod shape;
 mod sheet;
 mod signing;
 mod speedy;
@@ -89,7 +90,7 @@ use selecting::Selecting;
 use sheet::Arrangement;
 use signing::Signing;
 use text::Text;
-use tool::Tool;
+use tool::{Shape, Tool};
 use typing::Typing;
 use wizard::Wizard;
 use writing::{Leaving, Next};
@@ -197,6 +198,8 @@ pub struct App {
     signing: Option<Signing>,
     placing: Placing,
     marking: Marking,
+    /// What the Smart Shape tool draws while no key is held.
+    shape: Shape,
     /// The tool that the next key in Simple Entry belongs to.
     waits: Option<Tool>,
     /// The letter or digit that is held down in a tool that knows such keys.
@@ -378,6 +381,7 @@ impl App {
             signing: None,
             placing: Placing::default(),
             marking: Marking::default(),
+            shape: Shape::Slur,
             waits: None,
             held: None,
             erases: false,
@@ -502,6 +506,7 @@ impl App {
             _ => Pointer::Look,
         };
         let is_marking = self.is_marking();
+        let drags = self.drags();
         let is_placing = self.is_placing();
         // What a part has in another place than the score.
         let moved = if self.is_part() {
@@ -537,7 +542,8 @@ impl App {
             placing::draw(document, layout, placing, pages)
         };
         let marking = &self.marking;
-        let draw_marks = |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages);
+        let draw_marks =
+            |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages, &drags);
         let draw: Option<&canvas::Draw<'_>> = match pointer {
             Pointer::Write if is_writing => Some(&draw),
             Pointer::Write => Some(&draw_frame),

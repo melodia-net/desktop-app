@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use egui::{Context, Event, Key};
-use melodia_model::{ExpressionKind, KeySignature, Mode, NoteValue, TimeSignature};
+use melodia_model::{ExpressionKind, KeySignature, LineKind, Mode, NoteValue, TimeSignature};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     keys::{KEYPAD, digit},
     on_note::{self, OnNote},
     signing::{CLEFS, Notes, Signature, short},
-    tool::Tool,
+    tool::{Shape, Tool},
 };
 
 /// What a key writes.
@@ -20,6 +20,7 @@ pub(crate) enum Meaning {
     Signature(Signature),
     OnNote(OnNote),
     Expression(ExpressionKind),
+    Line(LineKind),
 }
 
 /// What is on the keys, by the name of the tool and the key.
@@ -45,6 +46,7 @@ impl Metatools {
             Tool::TimeSignature => "time",
             Tool::Articulation => "articulation",
             Tool::Expression => "expression",
+            Tool::SmartShape => "shape",
             _ => return None,
         };
         Some(format!("{tool} {key}"))
@@ -109,6 +111,7 @@ fn usual(tool: Tool, key: char) -> Option<Meaning> {
         }
         Tool::Articulation => on_note::usual(key).map(Meaning::OnNote),
         Tool::Expression => expression::usual(key).map(Meaning::Expression),
+        Tool::SmartShape => Shape::on_key(key).map(|shape| Meaning::Line(shape.kind())),
         _ => None,
     }
 }
@@ -125,7 +128,7 @@ pub(crate) enum Press {
 /// The key that writes the same as the last time.
 pub(crate) const AGAIN: char = '-';
 
-/// The letter or digit of a key, or [`AGAIN`]. Digits go by their place, as in
+/// The letter or digit of a key, `,`, `.` or [`AGAIN`]. Digits go by their place, as in
 /// the other tools.
 pub(crate) fn character(key: Key, physical: Option<Key>) -> Option<char> {
     if let Some(digit) = digit(key, physical) {
@@ -133,6 +136,12 @@ pub(crate) fn character(key: Key, physical: Option<Key>) -> Option<char> {
     }
     if key == Key::Minus || key == KEYPAD[11] {
         return Some(AGAIN);
+    }
+    // On a French keyboard, the full stop is over the semicolon.
+    match key {
+        Key::Comma => return Some(','),
+        Key::Period | Key::Semicolon => return Some('.'),
+        _ => {}
     }
     let mut name = key.name().chars();
     let letter = name.next().filter(|_| name.next().is_none())?;
