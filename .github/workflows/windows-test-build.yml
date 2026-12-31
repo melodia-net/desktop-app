@@ -1,10 +1,13 @@
 # Builds an installer for Windows from main and publishes it as the
-# "test-build" pre-release, always at the same address. Pull requests that
-# change the packaging build and try the installer without publishing it.
+# "test-build" pre-release, always at the same address. It waits for CI, so that
+# only code that passed every check gets there. Pull requests that change the
+# packaging build and try the installer without publishing it.
 name: Windows test build
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   pull_request:
     paths:
@@ -16,20 +19,31 @@ on:
 permissions:
   contents: read
 
-# On main, a build that has started finishes, and only the newest one waits.
-concurrency:
-  group: windows-test-build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # After CI, github.sha is the newest commit on main, which may not be checked.
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   build:
     name: Build and try the installer
+    # A branch of a fork can be called main too, but only pushes come from here.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    # On main, a build that has started finishes, and only the newest one waits.
+    # This is not for the whole workflow: a run that CI's failure starts would
+    # take the place of one that waits.
+    concurrency:
+      group: windows-test-build-${{ github.head_ref || 'main' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: windows-latest
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
@@ -51,8 +65,9 @@ jobs:
 
   publish:
     name: Publish the test build
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_run'
     needs: build
+    concurrency: publish-test-build
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -62,18 +77,25 @@ jobs:
       BUILD: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-installer
       - run: |
+          # Repeating an old run must not bring back an old build.
+          if [ "$(gh api "repos/$GH_REPO/compare/test-build...$COMMIT" --jq .status 2> /dev/null)" = behind ]; then
+            echo "A newer build is published already."
+            exit 0
+          fi
           installer=$(ls ./*-Test-Setup.exe)
           name=$(basename "$installer" -Test-Setup.exe)
           title="$name test build $BUILD"
-          sed "s/NAME/$name/g; s/COMMIT/$GITHUB_SHA/g" packaging/windows/release-notes.md > notes.md
+          sed "s/NAME/$name/g; s/COMMIT/$COMMIT/g" packaging/windows/release-notes.md > notes.md
           if gh release view test-build > /dev/null 2>&1; then
-            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/test-build" -f sha="$GITHUB_SHA" -F force=true
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/test-build" -f sha="$COMMIT" -F force=true
             gh release edit test-build --prerelease --title "$title" --notes-file notes.md
           else
-            gh release create test-build --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+            gh release create test-build --prerelease --target "$COMMIT" --title "$title" --notes-file notes.md
           fi
           gh release upload test-build "$installer" --clobber
