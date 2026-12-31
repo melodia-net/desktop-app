@@ -1,9 +1,11 @@
 #include "score.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <set>
+#include <span>
 
 #include "musx/musx.h"
 #include "smufl_mapping.h"
@@ -1425,6 +1427,14 @@ private:
                     pair("offset", assign->horzEvpuOff, assign->vertEvpuOff);
                 }
                 m_json.optional("hidden", assign->hidden);
+                inParts(*assign, [&](const others::MeasureExprAssign& own) {
+                    if (own.horzEvpuOff == assign->horzEvpuOff && own.vertEvpuOff == assign->vertEvpuOff && own.hidden == assign->hidden) {
+                        return false;
+                    }
+                    pair("offset", own.horzEvpuOff, own.vertEvpuOff);
+                    m_json.optional("hidden", own.hidden);
+                    return true;
+                });
                 m_json.optional("staff_list", assign->staffGroup);
                 using enum others::MeasureExprAssign::ShowStaffList;
                 if (assign->showStaffList != ScoreAndPart) {
@@ -1466,6 +1476,32 @@ private:
                 }
             });
         }
+    }
+
+    // What linked parts have in another way than the score. `body` writes what
+    // is different and says whether anything is.
+    template <typename T, typename F>
+    void inParts(const T& inScore, F&& body)
+    {
+        const auto& others = m_doc->getOthers();
+        list("in_parts", [&] {
+            for (const auto& source : others->template getAllSources<T>(inScore.getCmper(), inScore.getInci())) {
+                const auto part = source->getSourcePartId();
+                const auto own = part == SCORE_PARTID ? nullptr : others->template get<T>(part, inScore.getCmper(), inScore.getInci());
+                if (!own) {
+                    continue;
+                }
+                const auto mark = m_json.mark();
+                bool differs = false;
+                object([&] {
+                    m_json.field("part", part);
+                    differs = body(*own);
+                });
+                if (!differs) {
+                    m_json.rewind(mark);
+                }
+            }
+        });
     }
 
     static std::string_view shapeKind(others::SmartShape::ShapeType type)
@@ -1586,6 +1622,30 @@ private:
                     controlPoints("curve_before_break", shape->startTermSeg->ctlPtAdj);
                     controlPoints("curve_after_break", shape->endTermSeg->ctlPtAdj);
                 }
+                inParts(*shape, [&](const others::SmartShape& own) {
+                    const auto place = [](const others::SmartShape& of) {
+                        const auto& [start, end] = std::pair(of.startTermSeg->endPointAdj, of.endTermSeg->endPointAdj);
+                        const auto& bow = of.fullCtlPtAdj;
+                        const auto control = [&](Evpu smartshape::ControlPointAdjustment::* value) {
+                            return of.calcIsSlur() && bow && bow->active ? (*bow).*value : 0;
+                        };
+                        using Bow = smartshape::ControlPointAdjustment;
+                        return std::array<Evpu, 8>{start->calcHorzOffset(), start->calcVertOffset(), end->calcHorzOffset(), end->calcVertOffset(),
+                            control(&Bow::startCtlPtX), control(&Bow::startCtlPtY), control(&Bow::endCtlPtX), control(&Bow::endCtlPtY)};
+                    };
+                    const auto here = place(own);
+                    if (here == place(*shape)) {
+                        return false;
+                    }
+                    pair("start", here[0], here[1]);
+                    pair("end", here[2], here[3]);
+                    list("curve", [&] {
+                        for (const auto value : std::span(here).subspan(4)) {
+                            m_json.value(value);
+                        }
+                    });
+                    return true;
+                });
                 if (shape->lineStyleId) {
                     if (const auto line = m_doc->getOthers()->get<others::SmartShapeCustomLine>(SCORE_PARTID, shape->lineStyleId)) {
                         customLine(*line);

@@ -35,6 +35,9 @@ impl Importer<'_> {
                 &self.only_in_score
             };
             layout.hidden_marks = hidden.iter().copied().collect();
+            let own = self.hidden_in.remove(&part.id);
+            layout.hidden_marks.extend(own.unwrap_or_default());
+            layout.adjustments = self.in_parts.remove(&part.id).unwrap_or_default();
             layouts.push(layout);
         }
         layouts[0].adjustments = std::mem::take(&mut self.adjustments);

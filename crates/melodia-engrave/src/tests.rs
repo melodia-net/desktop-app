@@ -649,6 +649,13 @@ fn slurs_keep_the_shape_that_was_made_by_hand() {
     };
     near(first, from(start, 0.25, 200.0));
     near(second, from(end, -0.125, 240.0));
+
+    // Zeros, with which a part takes back what the score has, are no shape.
+    for handle in [Handle::Start, Handle::ControlStart, Handle::ControlEnd] {
+        let moves = &mut document.layouts[0].adjustments;
+        moves.set(element, handle, by(0, 0));
+    }
+    assert_eq!(edge(&document), automatic);
 }
 
 #[test]
@@ -1222,4 +1229,26 @@ fn lines_are_those_of_the_pages_and_stand_below_each_other() {
         }
     }
     assert!(placed.next().is_none());
+}
+
+#[test]
+fn a_locked_line_holds_its_measures_however_tight() {
+    let mut document = piano(12, &[NoteValue::Eighth; 8]);
+    let free = layout(&document);
+    let piece = &document.pieces[0];
+    let (id, first) = (piece.id, piece.measures[0].id);
+    let own = document.layouts[0].pieces.entry(id).or_default();
+    own.systems.entry(first).or_default().locked = true;
+    let tight = layout(&document);
+    let height = |page: &crate::Page, index: usize| page.measures[index].top_left.y;
+    assert_ne!(
+        height(&free[0], 0),
+        height(&free[0], 11),
+        "too much for a line"
+    );
+    assert_eq!(height(&tight[0], 0), height(&tight[0], 11));
+    let page = document.layouts[0].page;
+    let edge = page.width - page.margins.right;
+    let end = tight[0].measures[11].bottom_right.x;
+    assert!(end <= edge, "{end:?} stays before {edge:?}");
 }

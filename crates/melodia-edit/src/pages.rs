@@ -411,15 +411,26 @@ pub(crate) fn edit(
     Ok((None, None))
 }
 
+pub(crate) fn set_pages(
+    change: &mut Change<'_>,
+    pages: &[(LayoutId, PageFormat)],
+) -> Result<Written, Refusal> {
+    for (id, page) in pages {
+        edit(change, *id, &LayoutEdit::Page(*page))?;
+    }
+    Ok((None, None))
+}
+
+/// Anything smaller has no room for a staff.
+const LEAST: Length = Length::from_mm(20);
+
 fn check_page(page: &PageFormat) -> Result<(), Refusal> {
-    // Anything smaller has no room for a staff.
-    let least = Length::from_mm(20);
     let margins = [Some(page.margins), page.left_pages];
     let fits = margins.into_iter().flatten().all(|own| {
         let top = page
             .first_page_top
             .map_or(own.top, |first| first.max(own.top));
-        page.width - own.left - own.right >= least && page.height - top - own.bottom >= least
+        page.width - own.left - own.right >= LEAST && page.height - top - own.bottom >= LEAST
     });
     if fits && SIZES.contains(&page.size) {
         Ok(())
@@ -560,6 +571,14 @@ fn edit_systems(
     {
         return Err(Refusal::NotPossible);
     }
+    let page = &change.document().layouts[index].page;
+    let width = page.width - page.margins.left - page.margins.right;
+    let mut fits = true;
+    if let SystemEdit::Distance(Some(distance)) = edit
+        && distance.abs() > page.height
+    {
+        return Err(Refusal::NotPossible);
+    }
     for &start in starts {
         let (piece, place) = find::measure(change.document(), start)?;
         let piece = &change.document().pieces[piece];
@@ -607,9 +626,17 @@ fn edit_systems(
             if is_set && place > 0 && settings.start == SystemStart::Auto {
                 settings.start = SystemStart::System;
             }
+            let indents = settings.indent_left.unwrap_or_default()
+                + settings.indent_right.unwrap_or_default();
+            fits &= settings.indent_left.is_none() && settings.indent_right.is_none()
+                || width - indents >= LEAST;
         });
     }
-    Ok(())
+    if fits {
+        Ok(())
+    } else {
+        Err(Refusal::NotPossible)
+    }
 }
 
 /// Hands what is set at a measure to another one, before the measure goes or is
