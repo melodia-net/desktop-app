@@ -4,7 +4,7 @@
 use melodia_model::{
     Alteration, Anchor, Beam, Clef, ClefSign, Duration, Dynamic, Element, ExpressionKind, Fraction,
     GroupSymbol, Handle, Insert, Interval, Length, LineKind, LyricConnection, NoteValue, Offset,
-    PageSide, PageTextKind, Piece, Pitch, Placement, Scope, Segment, ShowNumbers, Step,
+    PageHand, PageSide, PageTextKind, Piece, Pitch, Placement, Scope, Segment, ShowNumbers, Step,
     SystemStart, TextContent, TimeSymbol, Tremolo, TupletNumber, timed,
 };
 use serde_json::{Value, json};
@@ -492,6 +492,9 @@ fn pages_keep_their_systems_and_distances() {
             }, {
                 "from_page": 2, "horizontal": "left", "right_page_horizontal": "right",
                 "vertical": "bottom", "text": [{"text": "\u{1}page\u{2}", "size": 10}],
+            }, {
+                "from_page": 3, "pages": "odd", "horizontal": "left", "vertical": "top",
+                "offset": [900, 0], "text": [{"text": "\u{1}page\u{2}", "size": 10}],
             }],
         }]}),
     );
@@ -524,6 +527,9 @@ fn pages_keep_their_systems_and_distances() {
     assert_eq!(layout.texts[0].kind, PageTextKind::Title);
     assert_eq!(layout.texts[0].offset.y, Length::from_evpu(36));
     assert_eq!(layout.texts[1].side, PageSide::Outside);
+    // A place on right pages is kept, whatever left pages have.
+    assert_eq!(layout.texts[2].only_on, Some(PageHand::Right));
+    assert_eq!(layout.texts[2].side, PageSide::Left);
     let content = &layout.texts[1].text.runs[0].content;
     assert_eq!(*content, TextContent::Insert(Insert::PageNumber));
 }
