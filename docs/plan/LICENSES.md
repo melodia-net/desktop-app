@@ -28,6 +28,8 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | vst3 (bindings) | 0.3.0 | MIT or Apache-2.0 | Yes. Low-level bindings only, so the host is our work |
 | clack-host (CLAP) | 0.2.0 | MIT or Apache-2.0 | Yes |
 | quick-xml, zip | 0.43.0, 9.10.1 | MIT | Yes |
+| docx-rs (Word files) | 0.4.22 | MIT | Yes, if it can place SVG pictures. Otherwise we write the few parts we need |
+| image, image-webp | 0.25.10, 0.2.5 | MIT or Apache-2.0 | Yes |
 | hyphenation | 0.8.4 | Apache-2.0/MIT | Yes. Last released in 2021. Check the licence of each language's patterns |
 | fluent-bundle (translations) | 0.16.0 | Apache-2.0 or MIT | Yes |
 | velopack (installer, updates) | 1.2.161 | MIT | Yes |

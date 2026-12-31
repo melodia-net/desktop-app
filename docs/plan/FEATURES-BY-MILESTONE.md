@@ -156,9 +156,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PRT-03 | Each part has its own page format, breaks and spacing | T2 | M |
 | PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M |
 | PRT-06 | Switch between score and parts by shortcut | T2 | S |
-| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M |
+| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M |
 
-## Milestone 4: Book (26)
+## Milestone 4: Book (28)
 
 | ID | Feature | Tier | Size |
 | --- | --- | --- | --- |
@@ -173,6 +173,8 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S |
 | IO-04 | Convert a whole folder of Finale files | T2 | S |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M |
+| IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M |
+| IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S |
 | MRG-01 | ScoreMerger: join files end to end as movements, keeping their measure numbers and left/right pages | T2 | L |
 | BOOK-01 | **Several pieces in one document**, each with its own title, composer, instruments, keys, numbering and layout. *Dorico calls these flows* | T2 | XL |
 | BOOK-02 | Title page, blank pages, text pages between pieces | T2 | M |

@@ -97,7 +97,9 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 | MusicXML 4 | Read and write, from milestone 1. The bridge to Dorico, MuseScore and Sibelius |
 | MNX | Read and write once it settles. The W3C group is still changing it, so it is not our own format |
 | MIDI files | Read and write |
-| PDF, SVG, PNG, TIFF, EPS | Write. Needed for the book work |
+| PDF, SVG, PNG, WebP, JPEG, TIFF, EPS | Write. Needed for the book work |
+| Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
+| Markdown | Write. Text with linked pictures |
 
 **Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices.
 
