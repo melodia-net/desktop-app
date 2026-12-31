@@ -1,8 +1,8 @@
 //! Notes, chords and rests: where their parts go around the stem.
 
 use melodia_model::{
-    AccidentalDisplay, Alteration, Element, Engraving, Entry, Fraction, Length, Note, NoteHead,
-    NoteValue, StemDirection, Tremolo,
+    AccidentalDisplay, Alteration, Element, Engraving, Entry, Fraction, Handle, Length, Note,
+    NoteHead, NoteValue, Offset, StemDirection, Tremolo,
 };
 use melodia_text::{Anchor, Font, smufl};
 
@@ -18,7 +18,18 @@ pub(crate) struct Head<'a> {
     pub(crate) symbol: char,
     /// Distance from the chord's own place.
     pub(crate) x: Length,
+    /// How far it was moved down by hand.
+    pub(crate) lowered: Length,
     pub(crate) accidental: Option<Accidental>,
+}
+
+/// A dot after a note or a rest.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Dot {
+    /// Its place, from the beat.
+    pub(crate) at: Point,
+    /// The head that it belongs to, by its place in the chord.
+    head: usize,
 }
 
 /// An accidental with its place.
@@ -28,6 +39,8 @@ pub(crate) struct Accidental {
     pub(crate) in_parentheses: bool,
     /// Distance from the beat to the left edge.
     pub(crate) x: Length,
+    /// How far it was moved down by hand.
+    pub(crate) lowered: Length,
 }
 
 /// The stem of a chord.
@@ -56,8 +69,9 @@ pub(crate) struct Chord<'a> {
     pub(crate) side: Option<bool>,
     /// The middle of a rest, in half spaces above the middle line.
     pub(crate) rest: Option<i32>,
-    /// Dots, from the beat.
-    pub(crate) dots: Vec<Point>,
+    /// How far a rest was moved down by hand.
+    pub(crate) lowered: Length,
+    pub(crate) dots: Vec<Dot>,
     pub(crate) beamed: bool,
     /// Distance from the beat, when another voice is in the way.
     pub(crate) x: Length,
@@ -73,6 +87,12 @@ pub(crate) struct Chord<'a> {
     pub(crate) is_extra: bool,
     /// The stem is drawn once the staves have their places.
     pub(crate) stem_waits: bool,
+    /// It has one slash instead of its notes.
+    pub(crate) is_rhythm: bool,
+    /// Its staff shows no stems, flags or beams.
+    pub(crate) is_stemless: bool,
+    /// The number of lines of its staff.
+    pub(crate) lines: u8,
 }
 
 impl<'a> Chord<'a> {
@@ -86,6 +106,7 @@ impl<'a> Chord<'a> {
             stem: None,
             side: None,
             rest: None,
+            lowered: Length::ZERO,
             dots: Vec::new(),
             beamed: false,
             x: Length::ZERO,
@@ -96,6 +117,20 @@ impl<'a> Chord<'a> {
             is_hidden: entry.hidden,
             is_extra: false,
             stem_waits: false,
+            is_rhythm: false,
+            is_stemless: false,
+            lines: 5,
+        }
+    }
+
+    /// Leaves one slash in the middle of the staff, to show only the rhythm.
+    pub(crate) fn show_rhythm(&mut self) {
+        self.is_rhythm = true;
+        self.graces.clear();
+        self.heads.truncate(1);
+        for head in &mut self.heads {
+            head.position = 0;
+            head.symbol = head_symbol(self.entry.duration.value, NoteHead::Slash);
         }
     }
 
@@ -119,7 +154,16 @@ impl<'a> Chord<'a> {
         } else {
             -self.lowest()
         };
-        beyond >= 6
+        beyond >= self.first_ledger()
+    }
+
+    /// The staff position of the first ledger line. A staff without lines has
+    /// none.
+    fn first_ledger(&self) -> i32 {
+        match i32::from(self.lines) {
+            0 => i32::MAX,
+            lines => lines + 1,
+        }
     }
 
     /// The width of a normal notehead of this chord.
@@ -162,8 +206,9 @@ impl<'a> Chord<'a> {
             before = Some((head.position, displaced));
         }
         let value = self.entry.duration.value;
-        self.stem = (value.has_stem() && self.entry.stem != StemDirection::Hidden)
-            .then(|| self.usual_stem(up, engraving));
+        self.stem =
+            (value.has_stem() && self.entry.stem != StemDirection::Hidden && !self.is_stemless)
+                .then(|| self.usual_stem(up, engraving));
         if self.stem.is_none() {
             // Remember the side for ties and accents.
             self.side = self.side.or(Some(up));
@@ -263,26 +308,28 @@ impl<'a> Chord<'a> {
         if count == 0 {
             return;
         }
-        let mut places: Vec<i32> = Vec::new();
+        // Each with the head that it belongs to.
+        let mut places: Vec<(i32, usize)> = Vec::new();
         let start = if let Some(rest) = self.rest {
             // Rests have their dot in the space above the middle.
-            places.push(rest + i32::from(rest.rem_euclid(2) == 0));
+            places.push((rest + i32::from(rest.rem_euclid(2) == 0), 0));
             self.x + self.rest_width()
         } else {
             // A dot is in a space: its own, or the one above a line. The lower
             // of two voices uses the one below.
             let below = self.side == Some(false);
-            for head in self.heads.iter().rev() {
+            for (number, head) in self.heads.iter().enumerate().rev() {
+                let is_taken = |place| places.iter().any(|own| own.0 == place);
                 let on_line = head.position.rem_euclid(2) == 0;
                 let mut place = head.position + if on_line && !below { 1 } else { 0 };
                 if on_line && below {
                     place -= 1;
                 }
-                if places.contains(&place) {
+                if is_taken(place) {
                     place -= 2;
                 }
-                if !places.contains(&place) {
-                    places.push(place);
+                if !is_taken(place) {
+                    places.push((place, number));
                 }
             }
             let heads = self.heads.iter().map(|head| head.x).max();
@@ -296,7 +343,7 @@ impl<'a> Chord<'a> {
             {
                 let flag = flag_box(self.entry.duration.value, true, self.size);
                 let flag_bottom = stem.tip + flag.bottom;
-                if places.iter().any(|&place| y_of(place) < flag_bottom) {
+                if places.iter().any(|&(place, _)| y_of(place) < flag_bottom) {
                     start = start.max(self.x + stem.x + flag.right);
                 }
             }
@@ -305,13 +352,71 @@ impl<'a> Chord<'a> {
         let gap = engraving.dot_gap.scale(i32::from(self.size), 100);
         let dot = symbol_box(smufl::AUGMENTATION_DOT, self.size);
         let first = start.max(clear) + gap - dot.left;
-        for place in places {
+        for (place, head) in places {
             for number in 0..count {
-                self.dots.push(Point {
+                let at = Point {
                     x: first + (dot.width() + sp(25)) * number,
                     y: y_of(place),
-                });
+                };
+                self.dots.push(Dot { at, head });
             }
+        }
+    }
+
+    /// Moves its parts as it was done by hand, except the stem.
+    pub(crate) fn follow(&mut self, by_hand: impl Fn(Element) -> Option<Offset>) {
+        if let Some(by) = by_hand(Element::Entry(self.entry.id)) {
+            self.move_by(by.x);
+            // The height of a note is its pitch.
+            if self.rest.is_some() {
+                self.lowered += by.y;
+                self.dots.iter_mut().for_each(|dot| dot.at.y += by.y);
+            }
+        }
+        for (number, head) in self.heads.iter_mut().enumerate() {
+            if let Some(by) = by_hand(Element::Note(head.note.id)) {
+                head.x += by.x;
+                head.lowered += by.y;
+            }
+            if let Some(accidental) = &mut head.accidental
+                && let Some(by) = by_hand(Element::Accidental(head.note.id))
+            {
+                accidental.x += by.x;
+                accidental.lowered += by.y;
+            }
+            let own = self.dots.iter_mut().filter(|dot| dot.head == number);
+            if self.entry.duration.dots > 0
+                && let Some(by) = by_hand(Element::Dots(head.note.id))
+            {
+                own.for_each(|dot| dot.at = dot.at.moved(by));
+            }
+        }
+    }
+
+    /// Moves the stem and its ends as it was done by hand.
+    pub(crate) fn follow_stem(&mut self, by_hand: impl Fn(Element, Handle) -> Option<Offset>) {
+        let element = Element::Stem(self.entry.id);
+        if let Some(stem) = &mut self.stem {
+            let of = |handle| by_hand(element, handle).unwrap_or_default();
+            stem.x += of(Handle::Whole).x;
+            stem.base += of(Handle::Start).y;
+            stem.tip += of(Handle::End).y;
+        }
+    }
+
+    /// Moves it with everything that is measured from the beat.
+    fn move_by(&mut self, x: Length) {
+        self.x += x;
+        for dot in &mut self.dots {
+            dot.at.x += x;
+        }
+        for head in &mut self.heads {
+            if let Some(accidental) = &mut head.accidental {
+                accidental.x += x;
+            }
+        }
+        for grace in &mut self.graces {
+            grace.move_by(x);
         }
     }
 
@@ -350,7 +455,7 @@ impl<'a> Chord<'a> {
         }
         self.rest = Some(position);
         for dot in &mut self.dots {
-            dot.y += y_of(position) - y_of(usual);
+            dot.at.y += y_of(position) - y_of(usual);
         }
     }
 
@@ -414,14 +519,14 @@ impl<'a> Chord<'a> {
         if let Some(rest) = self.rest {
             let at = Point {
                 x: self.x,
-                y: y_of(rest),
+                y: y_of(rest) + self.lowered,
             };
             pen.symbol(entry, self.rest_symbol(), at, self.size);
             let hangs = matches!(
                 self.entry.duration.value,
                 NoteValue::Whole | NoteValue::Half | NoteValue::Breve
             );
-            if hangs && !(-4..=4).contains(&rest) {
+            if hangs && rest.abs() >= self.first_ledger() {
                 // Outside the staff, these need a line to hold on to.
                 let edge = symbol_box(self.rest_symbol(), self.size);
                 pen.line(
@@ -450,16 +555,14 @@ impl<'a> Chord<'a> {
             }
             let at = Point {
                 x: self.x + head.x,
-                y: y_of(head.position),
+                y: y_of(head.position) + head.lowered,
             };
             pen.symbol(Element::Note(head.note.id), head.symbol, at, self.size);
         }
         for &dot in &self.dots {
-            let element = self
-                .heads
-                .first()
-                .map_or(entry, |head| Element::Dots(head.note.id));
-            pen.symbol(element, smufl::AUGMENTATION_DOT, dot, self.size);
+            let head = self.heads.get(dot.head);
+            let element = head.map_or(entry, |head| Element::Dots(head.note.id));
+            pen.symbol(element, smufl::AUGMENTATION_DOT, dot.at, self.size);
         }
         if with_stem {
             self.draw_stem(engraving, pen);
@@ -532,7 +635,7 @@ impl<'a> Chord<'a> {
         let entry = Element::Entry(self.entry.id);
         for sign in [1, -1] {
             let farthest = self.heads.iter().map(|head| head.position * sign).max();
-            for level in (6..=farthest.unwrap_or(0)).step_by(2) {
+            for level in (self.first_ledger()..=farthest.unwrap_or(0)).step_by(2) {
                 // As wide as the heads that are on it or beyond it.
                 let beyond = self
                     .heads
@@ -564,7 +667,7 @@ impl<'a> Chord<'a> {
 impl Accidental {
     fn draw(self, head: &Head<'_>, size: u16, pen: &mut impl Pen) {
         let element = Element::Accidental(head.note.id);
-        let y = y_of(head.position);
+        let y = y_of(head.position) + self.lowered;
         let mut x = self.x;
         if self.in_parentheses {
             let symbol = smufl::ACCIDENTAL_PAREN_LEFT;
@@ -818,10 +921,11 @@ pub(crate) fn rest_symbol(value: NoteValue) -> char {
     }
 }
 
-/// The staff position of a rest in a single voice.
-pub(crate) const fn rest_position(value: NoteValue) -> i32 {
+/// The staff position of a rest in a single voice. A whole rest hangs from the
+/// line above the middle, or from the only one.
+pub(crate) const fn rest_position(value: NoteValue, lines: u8) -> i32 {
     match value {
-        NoteValue::Whole => 2,
+        NoteValue::Whole if lines != 1 => 2,
         _ => 0,
     }
 }
@@ -878,6 +982,7 @@ pub(crate) fn needed_accidental(
         AccidentalDisplay::Hidden => false,
     };
     shown.then(|| Accidental {
+        lowered: Length::ZERO,
         symbol: accidental_symbol(alteration),
         in_parentheses: note.accidental == AccidentalDisplay::Parenthesised,
         x: Length::ZERO,

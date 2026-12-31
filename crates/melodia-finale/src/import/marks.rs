@@ -302,15 +302,31 @@ impl Importer<'_> {
                 self.lose(Loss::Line);
                 continue;
             };
-            if source.curve_before_break.is_some() || source.curve_after_break.is_some() {
-                self.lose(Loss::SlurShape);
-            }
             let id = self.ids.next();
-            if let Some([start_x, start_y, end_x, end_y]) = source.curve {
-                // Finale measures them from the ends too.
-                let element = Element::Line(id, Segment::default());
-                self.adjust(element, Handle::ControlStart, [start_x, start_y]);
-                self.adjust(element, Handle::ControlEnd, [end_x, end_y]);
+            // Finale measures them from the ends too, and also has a shape for
+            // each part of a slur that goes on in the next system.
+            let (first, last) = (Element::Line(id, Segment(0)), Element::Line(id, Segment(1)));
+            let usual = [Handle::ControlStart, Handle::ControlEnd];
+            let before = [Handle::ControlStartAtBreak, Handle::ControlEndAtBreak];
+            for (curve, element, [start, end]) in [
+                (source.curve, first, usual),
+                (source.curve_before_break, first, before),
+                (source.curve_after_break, last, usual),
+            ] {
+                if let Some([start_x, start_y, end_x, end_y]) = curve {
+                    self.adjust(element, start, [start_x, start_y]);
+                    self.adjust(element, end, [end_x, end_y]);
+                }
+            }
+            if source.on_notes {
+                for (end, element, handle) in [
+                    (&source.start, first, Handle::EndAtBreak),
+                    (&source.end, last, Handle::Start),
+                ] {
+                    if let Some(moved) = end.break_offset.filter(|moved| *moved != [0, 0]) {
+                        self.adjust(element, handle, moved);
+                    }
+                }
             }
             // Away from notes, heights are from the top of the staff, and both ends
             // count from the side that the first is on.

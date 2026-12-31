@@ -6,13 +6,13 @@ use std::ops::Range;
 
 use melodia_model::{
     Barline, Duration, Element, Fraction, GroupSymbol, Handle, Interval, Length, LineKind, MarkId,
-    MeasureId, NoteValue, NumberedStaves, Offset, ShowNumbers, StaffAttributes, StaffId,
+    MeasureId, NoteValue, NumberedStaves, Offset, ShowNumbers, SpacingBy, StaffAttributes, StaffId,
     SystemSettings, SystemStart, TimeSignature, TimeSymbol,
 };
 use melodia_text::smufl;
 
 use crate::Point;
-use crate::bar::{Bar, Context, StaffState};
+use crate::bar::{Bar, Context, Sign, StaffState};
 use crate::beam;
 use crate::chord::{Chord, rest_position, rest_symbol};
 use crate::excerpt::Cut;
@@ -20,7 +20,9 @@ use crate::ink::{Ink, Profile, Rect, Run, STAFF_HEIGHT, sp, symbol_box, text_box
 use crate::page::Size;
 use crate::rests::{self, Joined};
 use crate::signature::{BarlineLook, clef_box, draw_clef, draw_key, draw_time, key_width};
-use crate::spacing::{Need, Row, Stop, StopKind, Stretch, Stretches, break_lines, space_for};
+use crate::spacing::{
+    Need, Row, Stop, StopKind, Stretch, Stretches, break_lines, space_by_time, space_for,
+};
 use crate::{PathStep, harmony, lyrics, words};
 
 /// The room that a measure needs on a line.
@@ -93,7 +95,8 @@ impl Placed<'_> {
             let own = symbol_box(chord.rest_symbol(), chord.size).moved(Length::ZERO, y_of(rest));
             return if above { own.top } else { own.bottom };
         }
-        let half = sp(50).scale(i32::from(chord.size), 100);
+        let half = if chord.is_rhythm { sp(100) } else { sp(50) };
+        let half = half.scale(i32::from(chord.size), 100);
         if above {
             y_of(chord.highest()) - half
         } else {
@@ -108,7 +111,6 @@ pub(crate) struct StaffDrawing<'a> {
     pub(crate) id: StaffId,
     /// Its place among all staves.
     index: usize,
-    pub(crate) attributes: StaffAttributes,
     size: Size,
     pub(crate) notes: Vec<Placed<'a>>,
     pub(crate) ink: Ink,
@@ -520,7 +522,13 @@ impl<'a> Score<'a> {
             if breaks {
                 locked = false;
             }
-            let keep = locked || is_within;
+            // The sign for two measures stands between them.
+            let is_split = index > from && {
+                let staves = &self.bar(index - 1).staves;
+                let signs = staves.iter().flat_map(|staff| &staff.signs);
+                signs.into_iter().any(|sign| *sign == Sign::RepeatTwo)
+            };
+            let keep = locked || is_within || (is_split && !breaks);
             locked = locked || own.is_some_and(|own| own.locked);
             Need {
                 natural: fit.natural,
@@ -774,6 +782,13 @@ impl<'a> Score<'a> {
         let context = &self.context;
         let end = context.measure_length(measure);
         let own_measure = &context.piece.measures[measure];
+        let slashes = || {
+            let signs = bar.staves.iter().flat_map(|staff| &staff.signs);
+            signs.filter_map(|sign| match *sign {
+                Sign::Slash(at, length) => Some((at, length)),
+                _ => None,
+            })
+        };
         let mut beats: Vec<Fraction> = bar
             .staves
             .iter()
@@ -782,6 +797,7 @@ impl<'a> Score<'a> {
                 chords.chain(staff.clefs.iter().map(|change| change.at))
             })
             .chain(own_measure.chords.iter().map(|symbol| symbol.at))
+            .chain(slashes().map(|(at, _)| at))
             .filter(|&at| at < end)
             .collect();
         beats.push(Fraction::ZERO);
@@ -793,8 +809,10 @@ impl<'a> Score<'a> {
                 .staves
                 .iter()
                 .flat_map(|staff| &staff.chords)
-                .filter(|chord| chord.at <= at && chord.at + chord.length > at)
-                .map(|chord| chord.length);
+                .map(|chord| (chord.at, chord.length))
+                .chain(slashes())
+                .filter(|&(from, length)| from <= at && from + length > at)
+                .map(|(_, length)| length);
             let shortest = sounding.min().unwrap_or(end - at).max(next - at);
             // A stretch that ends early, because another note comes, gets only
             // its share of the space.
@@ -816,6 +834,27 @@ impl<'a> Score<'a> {
                 boxes,
             });
         }
+        let own = context.layout.pieces.get(&context.piece.id);
+        let own = own.and_then(|own| own.spacing.get(&own_measure.id));
+        if let Some(own) = own {
+            let first = stops.len() - beats.len();
+            let ends = match own.by {
+                SpacingBy::Notes => Vec::new(),
+                SpacingBy::Time => vec![end],
+                SpacingBy::Beats => {
+                    let time = context.time_at(context.staves[0], measure);
+                    let ends = time.beats().into_iter().scan(Fraction::ZERO, |at, beat| {
+                        *at += beat;
+                        Some(*at)
+                    });
+                    ends.chain([end]).collect()
+                }
+            };
+            space_by_time(&mut stops[first..], &ends, end);
+            for stop in &mut stops[first..] {
+                stop.spring = stop.spring.scale(i32::from(own.percent), 100);
+            }
+        }
     }
 
     fn beat_boxes(&self, measure: usize, staff: usize, at: Fraction) -> Vec<Rect> {
@@ -823,6 +862,10 @@ impl<'a> Score<'a> {
         let engraving = self.context.engraving();
         let chords = own.chords.iter().filter(|chord| chord.at == at);
         let mut boxes: Vec<Rect> = chords.flat_map(|chord| chord.boxes(engraving)).collect();
+        let is_slash = |sign: &Sign| matches!(sign, Sign::Slash(from, _) if *from == at);
+        if own.signs.iter().any(is_slash) {
+            boxes.push(symbol_box(smufl::NOTEHEAD_SLASH, 100));
+        }
         let looks = lyrics::Looks::new(&self.context, measure);
         let sung = own.chords.iter().filter(|chord| chord.at == at);
         let sung: Vec<Rect> = sung.flat_map(|chord| lyrics::boxes(chord, looks)).collect();
@@ -990,7 +1033,6 @@ impl<'a> Score<'a> {
                     id: context.staves[index],
                     index,
                     size: staff_size(&attributes, in_system),
-                    attributes,
                     notes: Vec::new(),
                     ink: Ink::default(),
                     full_ink: Ink::default(),
@@ -1014,16 +1056,6 @@ impl<'a> Score<'a> {
             times: Vec::new(),
             ink: Ink::default(),
         };
-        for staff in &mut system.staves {
-            let width = staff.size().in_music(width);
-            for line in staff_lines(&staff.attributes) {
-                let y = y_of(line);
-                let (from, to) = (Point { x: Length::ZERO, y }, Point { x: width, y });
-                staff
-                    .ink
-                    .line(None, from, to, context.engraving().staff_line);
-            }
-        }
         let mut music_start = None;
         for (stop, &x) in row.stops.iter().zip(&places) {
             if stop.measure < system.measures.start {
@@ -1060,9 +1092,49 @@ impl<'a> Score<'a> {
         }
         system.music_start = music_start.unwrap_or_default();
         for index in 0..system.staves.len() {
-            system.on_staff(index, |system| self.draw_notes(system, index));
+            system.on_staff(index, |system| {
+                self.draw_lines(system, index);
+                self.draw_notes(system, index);
+            });
         }
         system
+    }
+
+    /// Draws the lines of a staff. Their number can change on the way.
+    fn draw_lines(&self, system: &mut System<'a>, index: usize) {
+        let context = &self.context;
+        let own = system.staves[index].index;
+        let mut parts: Vec<(Length, u8)> = Vec::new();
+        let mut start = Length::ZERO;
+        for (place, measure) in system.measures.clone().enumerate() {
+            for at in context.changes_within(own, measure) {
+                let x = if at == Fraction::ZERO {
+                    start
+                } else {
+                    let time = context.starts[measure] + at;
+                    let column = system.columns.partition_point(|&(other, _)| other < time);
+                    let end = system.ends[place];
+                    // It leaves some white before the note.
+                    let x = system.columns.get(column).map_or(end, |&(_, x)| x - sp(60));
+                    x.min(end)
+                };
+                let count = context.attributes_at(own, measure, at).lines;
+                if parts.last().is_none_or(|&(_, before)| before != count) {
+                    parts.push((x, count));
+                }
+            }
+            start = system.closes[place];
+        }
+        let ends = parts.iter().skip(1).map(|&(x, _)| x);
+        let ends: Vec<Length> = ends.chain([system.width]).collect();
+        let thickness = context.engraving().staff_line;
+        let ink = &mut system.staves[index].ink;
+        for ((from, count), to) in parts.into_iter().zip(ends) {
+            for line in staff_lines(count) {
+                let y = y_of(line);
+                ink.line(None, Point { x: from, y }, Point { x: to, y }, thickness);
+            }
+        }
     }
 
     /// Draws the clef, key or time signature at a stop.
@@ -1138,12 +1210,40 @@ impl<'a> Score<'a> {
 
     /// The rest of an empty measure: a whole rest whatever its length, but the
     /// real one in a pickup or another cut measure.
-    fn measure_rest(&self, staff: StaffId, measure: usize) -> (char, i32) {
+    fn measure_rest(&self, staff: StaffId, measure: usize, lines: u8) -> (char, i32) {
         let length = self.context.measure_length(measure);
         let value = Duration::from_length(length)
             .filter(|_| length < self.context.time_at(staff, measure).length())
             .map_or(NoteValue::Whole, |duration| duration.value);
-        (rest_symbol(value), rest_position(value))
+        (rest_symbol(value), rest_position(value, lines))
+    }
+
+    /// Draws what stands in the place of notes.
+    fn draw_sign(&self, system: &mut System<'a>, index: usize, measure: usize, sign: Sign) {
+        let start = self.context.starts[measure];
+        let end = system.ends[measure - system.measures.start];
+        let column = |time| {
+            let column = system.columns.partition_point(|&(at, _)| at < time);
+            system.columns.get(column).map_or(Length::ZERO, |&(_, x)| x)
+        };
+        let centred = |symbol, middle: Length| {
+            let area = symbol_box(symbol, 100);
+            middle - area.width() / 2 - area.left
+        };
+        let (symbol, x) = match sign {
+            Sign::Slash(at, _) => (smufl::NOTEHEAD_SLASH, column(start + at)),
+            Sign::RepeatOne => {
+                // From the white after the barline to the next barline.
+                let left = column(start) - sp(80);
+                let middle = (left + end) / 2;
+                (smufl::REPEAT_1_BAR, centred(smufl::REPEAT_1_BAR, middle))
+            }
+            Sign::RepeatTwo => (smufl::REPEAT_2_BARS, centred(smufl::REPEAT_2_BARS, end)),
+            Sign::Nothing => return,
+        };
+        let staff = &mut system.staves[index];
+        let area = staff.ink.symbol(None, symbol, Point { x, y: y_of(0) }, 100);
+        staff.block(area);
     }
 
     fn draw_notes(&self, system: &mut System<'a>, index: usize) {
@@ -1152,13 +1252,14 @@ impl<'a> Score<'a> {
         let mut beams = 0;
         for measure in system.measures.clone() {
             let own = &self.bar(measure).staves[system.staves[index].index];
+            let attributes = context.attributes(system.staves[index].index, measure);
             let place = measure - system.measures.start;
             let staff = &mut system.staves[index];
             if self.joined[measure] == Joined::Within {
                 continue;
             }
             if let Joined::First(count) = self.joined[measure] {
-                if staff.attributes.rests {
+                if attributes.rests {
                     let start = context.starts[measure];
                     let first = system.columns.iter().find(|(at, _)| *at == start);
                     let left = first.map_or(Length::ZERO, |(_, x)| *x);
@@ -1169,13 +1270,17 @@ impl<'a> Score<'a> {
                 }
                 continue;
             }
+            for &sign in &own.signs {
+                self.draw_sign(system, index, measure, sign);
+            }
+            let staff = &mut system.staves[index];
             if own.whole_rest {
-                if staff.attributes.rests {
+                if attributes.rests {
                     let start = context.starts[measure];
                     let first = system.columns.iter().find(|(at, _)| *at == start);
                     // From the white after the barline to the next barline.
                     let left = first.map_or(Length::ZERO, |(_, x)| *x) - sp(80);
-                    let (symbol, position) = self.measure_rest(own.id, measure);
+                    let (symbol, position) = self.measure_rest(own.id, measure, attributes.lines);
                     let area = symbol_box(symbol, 100);
                     let x = left + (system.ends[place] - left - area.width()) / 2 - area.left;
                     let at = Point {
@@ -1201,6 +1306,13 @@ impl<'a> Score<'a> {
                     reach: [None; 2],
                 });
             }
+            for note in &mut staff.notes[first..] {
+                let whole = |element| context.by_hand(element, Handle::Whole);
+                note.chord.follow(whole);
+                for grace in &mut note.chord.graces {
+                    grace.follow(whole);
+                }
+            }
             fit_ledger_lines(&mut staff.notes[first..]);
             for group in &own.beams {
                 let mut under: Vec<(Length, &mut Chord<'a>)> = Vec::new();
@@ -1215,7 +1327,7 @@ impl<'a> Score<'a> {
                     let (layer, up) = (first.1.layer, first.1.is_up());
                     (layer, up, first.1.at, last.1.at)
                 });
-                let areas = draw_beams(&mut under, engraving, &mut staff.ink);
+                let areas = draw_beams(&mut under, context, &mut staff.ink);
                 if let Some((layer, up, from, to)) = within {
                     for note in &mut staff.notes[first..] {
                         let chord = &mut note.chord;
@@ -1236,9 +1348,12 @@ impl<'a> Score<'a> {
                 for group in note.chord.grace_beams.clone() {
                     let graces = &mut note.chord.graces[group];
                     let mut under: Vec<_> = graces.iter_mut().map(|grace| (x, grace)).collect();
-                    areas.extend(draw_beams(&mut under, engraving, &mut staff.ink));
+                    areas.extend(draw_beams(&mut under, context, &mut staff.ink));
                 }
-                for grace in &note.chord.graces {
+                let by_hand = |element, handle| context.by_hand(element, handle);
+                note.chord.follow_stem(by_hand);
+                for grace in &mut note.chord.graces {
+                    grace.follow_stem(by_hand);
                     areas.extend(grace.draw(engraving, x, &mut staff.ink));
                 }
                 areas.extend(note.chord.draw(engraving, x, &mut staff.ink));
@@ -1279,25 +1394,31 @@ impl<'a> Score<'a> {
                 first = staff + 1;
             }
         }
-        spans.retain(|&(first, last)| {
-            system.staves[first..=last]
-                .iter()
-                .any(|staff| staff.attributes.barlines)
-        });
+        // Those with barlines, for each measure.
+        let shown_in = |measure: usize| {
+            let shows = |&(first, last): &(usize, usize)| {
+                let mut staves = system.staves[first..=last].iter();
+                staves.any(|staff| self.context.attributes(staff.index, measure).barlines)
+            };
+            spans.iter().copied().filter(shows).collect()
+        };
+        let shown_in: Vec<Vec<(usize, usize)>> = system.measures.clone().map(shown_in).collect();
         let ink = &mut system.ink;
-        for (measure, &x) in system.measures.clone().zip(&system.ends) {
+        let ends = system.measures.clone().zip(&system.ends).zip(&shown_in);
+        for ((measure, &x), spans) in ends {
             if self.joined.get(measure + 1) == Some(&Joined::Within) {
                 continue;
             }
             let is_last = system.ends_line && measure + 1 == system.measures.end;
             let look = self.barline(measure, is_last);
-            for &(first, last) in &spans {
+            for &(first, last) in spans {
                 let heights = (tops[first], feet[last]);
                 look.draw(ink, x, heights, &sized[first..=last], engraving);
             }
         }
         for &x in &system.repeats {
-            for &(first, last) in &spans {
+            let place = system.ends.partition_point(|&end| end < x);
+            for &(first, last) in shown_in.get(place).into_iter().flatten() {
                 let heights = (tops[first], feet[last]);
                 START_REPEAT.draw(ink, x, heights, &sized[first..=last], engraving);
             }
@@ -1500,8 +1621,8 @@ fn small_clef_place(others: &[Rect], clef: Rect) -> Length {
 }
 
 /// The staff positions of the lines of a staff.
-fn staff_lines(attributes: &StaffAttributes) -> Vec<i32> {
-    let count = i32::from(attributes.lines);
+fn staff_lines(count: u8) -> Vec<i32> {
+    let count = i32::from(count);
     (0..count).map(|line| line * 2 - (count - 1)).collect()
 }
 
@@ -1550,9 +1671,10 @@ fn draw_group(
 /// Returns the boxes of the beams.
 fn draw_beams(
     chords: &mut [(Length, &mut Chord<'_>)],
-    engraving: &melodia_model::Engraving,
+    context: &Context<'_>,
     ink: &mut Ink,
 ) -> Vec<Rect> {
+    let engraving = context.engraving();
     let stems: Vec<beam::Stem> = chords
         .iter()
         .filter_map(|(x, chord)| chord.beam_stem(*x))
@@ -1564,7 +1686,9 @@ fn draw_beams(
         return Vec::new();
     }
     let (up, size) = (first.is_up(), first.size);
-    let slope = beam::place(&stems, up, size, engraving);
+    let mut slope = beam::place(&stems, up, size, engraving);
+    let element = Element::Beam(first.entry.id);
+    slope.follow(|handle| context.by_hand(element, handle));
     for (stem, (_, chord)) in stems.iter().zip(chords.iter_mut()) {
         if let Some(own) = &mut chord.stem {
             own.tip = slope.at(stem.x);

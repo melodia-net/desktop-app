@@ -9,7 +9,7 @@ use melodia_model::{
 use melodia_text::smufl;
 
 use crate::bar::PlacedLine;
-use crate::curve::ByHand;
+use crate::curve::{ByHand, CurvePart};
 use crate::ink::{
     Ink, Rect, Run, STAFF_HEIGHT, font_for, sp, symbol_advance, symbol_box, text_box,
 };
@@ -437,7 +437,7 @@ fn hairpin(
         (false, _) => system.width - sp(30),
     };
     let element = Element::Line(line.id, stretch.segment());
-    let by_hand = ByHand::new(&score.context, element, true);
+    let by_hand = ByHand::new(&score.context, element, CurvePart::Whole);
     for item in words.iter().filter(|item| item.by_hand.is_none()) {
         // A dynamic at either end stands at the tip, not on it.
         if stretch.starts_here && item.start <= stretch.start && item.to + gap > left {
@@ -794,7 +794,7 @@ fn draw_long_marks(
         let by_hand = ByHand::new(
             &score.context,
             Element::Line(line.id, stretch.segment()),
-            true,
+            CurvePart::Whole,
         );
         let ends = [by_hand.start, by_hand.end].map(Option::unwrap_or_default);
         let (left, right) = (left + ends[0].x, right + ends[1].x);

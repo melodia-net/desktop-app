@@ -83,9 +83,45 @@ pub struct PieceLayout {
     /// a system are stretched in proportion until they fill it.
     #[serde(default, skip_serializing_if = "is_default")]
     pub measure_widths: BTreeMap<MeasureId, Length>,
+    /// How far notes are apart in measures that are not spaced as usual.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub spacing: BTreeMap<MeasureId, MeasureSpacing>,
     /// Leaves out this piece.
     #[serde(default, skip_serializing_if = "is_default")]
     pub excluded: bool,
+}
+
+/// How the notes of a measure share its width, and how wide it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MeasureSpacing {
+    /// What the space follows.
+    #[serde(skip_serializing_if = "is_default")]
+    pub by: SpacingBy,
+    /// How wide the measure is, in percent of what is usual.
+    pub percent: u16,
+}
+
+impl Default for MeasureSpacing {
+    fn default() -> Self {
+        Self {
+            by: SpacingBy::Notes,
+            percent: 100,
+        }
+    }
+}
+
+/// What the space between notes follows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpacingBy {
+    /// The length of the notes. Long ones get more, but not in proportion.
+    #[default]
+    Notes,
+    /// The length of the notes from beat to beat, and the time within a beat.
+    Beats,
+    /// The time alone, so that equal times are equally wide.
+    Time,
 }
 
 /// Settings for the system that starts at a measure. What is not set is
@@ -299,7 +335,8 @@ pub struct Offset {
 /// The control points of slurs and ties are different: they are measured from
 /// the ends of the curve, after those were moved. So a curve that was shaped by
 /// hand keeps its shape, whatever the automatic one would be. The shape of
-/// segment 0 is for a curve that is not split over systems.
+/// segment 0 is for a curve that is not split over systems. A split one has the
+/// handles at the break for its first part, and segment 1 for its last.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Vec<Move>", from = "Vec<Move>")]
 pub struct Adjustments(BTreeMap<(Element, Handle), Offset>);

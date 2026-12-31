@@ -13,9 +13,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | --- | --- | --- | --- |
 | Milestone 1: Open and look | 34 | 26 | 0 |
 | Milestone 2: Write a piece | 10 | 15 | 18 |
-| Milestone 3: Everyday work | 8 | 3 | 27 |
+| Milestone 3: Everyday work | 11 | 9 | 18 |
 | Milestone 4: Book | 4 | 1 | 23 |
-| Milestone 5: Windows 1.0 | 0 | 5 | 29 |
+| Milestone 5: Windows 1.0 | 1 | 4 | 29 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
 
@@ -142,12 +142,12 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | EDT-04 | **Edit Filter:** choose exactly which kinds of item are copied or cleared | T1 | M | |
 | EDT-05 | Copy between documents, and clip files | T1 | M | |
 | SCO-04 | Change instrument mid-piece, with automatic transposition and sound | T2 | M | |
-| SCO-05 | Staff attributes: line count, notehead styles, stems, and what each staff shows or hides | T1 | L | |
+| SCO-05 | Staff attributes: line count, notehead styles, stems, and what each staff shows or hides | T1 | L | started |
 | SCO-06 | **Staff styles:** the same settings applied to any region, saved and named, by metatool | T2 | L | |
-| SCO-07 | Alternate notation: slash, rhythmic, blank, one- and two-bar repeats | T2 | M | |
+| SCO-07 | Alternate notation: slash, rhythmic, blank, one- and two-bar repeats | T2 | M | started |
 | SCO-13 | Respace, reorder and drag staves, for all systems or one | T1 | M | |
 | MRK-02 | Articulation designer: symbol or shape, side, distance, slur and staff behaviour, playback effect | T2 | M | |
-| MRK-03 | Automatic stacking of articulations and avoidance of slurs | T2 | M | |
+| MRK-03 | Automatic stacking of articulations and avoidance of slurs | T2 | M | working |
 | MRK-05 | Category designer: shared font, position and staff list per category | T2 | M | |
 | MRK-06 | Expression designer: text with music symbols, enclosure, position and playback effect | T2 | M | |
 | TXT-02 | Rich text: font, size, style, superscript, baseline, tracking, line spacing, justification, music symbols inside text | T1 | L | |
@@ -155,8 +155,8 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | TXT-08 | Lyrics window with verses, choruses and sections; click-assign to notes | T2 | M | working |
 | TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | started |
 | TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | started |
-| ENG-03 | Note, beat and time-signature spacing, for the score, a part or a region | T2 | M | |
-| ENG-10 | **Special Tools:** 18 ways to adjust notes, noteheads, accidentals, stems, beams, ties and dots by hand | T2 | L | |
+| ENG-03 | Note, beat and time-signature spacing, for the score, a part or a region | T2 | M | started |
+| ENG-10 | **Special Tools:** 18 ways to adjust notes, noteheads, accidentals, stems, beams, ties and dots by hand | T2 | L | started |
 | OPT-01 | Accidentals, augmentation dots, stems, flags, notes and rests | T1 | M | |
 | OPT-02 | Beams, ties, tuplets, grace notes, lines and curves | T1 | M | |
 | OPT-03 | Barlines, clefs, key signatures, time signatures, repeats, multimeasure rests | T1 | M | |
@@ -237,7 +237,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | MRK-15 | Shapes attached to beats or notes | T2 | M | |
 | TXT-11 | Export lyrics as text | T2 | S | |
 | TXT-18 | Quick and reliable right-to-left, accented and non-Latin text | T2 | M | |
-| ENG-15 | Cross-staff beaming and three-staff piano writing | T2 | L | started |
+| ENG-15 | Cross-staff beaming and three-staff piano writing | T2 | L | working |
 | PLY-04 | Mixer: volume, pan, mute, solo, reverb | T2 | M | |
 | PLY-06 | Swing | T2 | S | |
 | PLY-07 | Metronome click and count-in | T2 | S | |

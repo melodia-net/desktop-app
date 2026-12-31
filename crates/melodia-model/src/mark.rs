@@ -512,4 +512,11 @@ pub enum Handle {
     ControlEnd,
     /// The distance between the two sides, as of a hairpin.
     Opening,
+    /// The end of the first part of a slur that goes on in the next system. Its
+    /// `End` is always at the last note.
+    EndAtBreak,
+    /// Like `ControlStart`, for that first part.
+    ControlStartAtBreak,
+    /// Like `ControlEnd`, for that first part.
+    ControlEndAtBreak,
 }

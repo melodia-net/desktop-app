@@ -1,6 +1,6 @@
 //! The height and slope of beams.
 
-use melodia_model::{Engraving, Length};
+use melodia_model::{Engraving, Handle, Length, Offset};
 
 use crate::ink::sp;
 
@@ -24,6 +24,13 @@ pub(crate) struct Slope {
 }
 
 impl Slope {
+    /// Moves the beam and its ends as it was done by hand.
+    pub(crate) fn follow(&mut self, by_hand: impl Fn(Handle) -> Option<Offset>) {
+        let of = |handle| by_hand(handle).unwrap_or_default().y;
+        self.left += of(Handle::Whole) + of(Handle::Start);
+        self.right += of(Handle::Whole) + of(Handle::End);
+    }
+
     pub(crate) fn at(self, x: Length) -> Length {
         let width = (self.to - self.from).units();
         if width <= 0 {

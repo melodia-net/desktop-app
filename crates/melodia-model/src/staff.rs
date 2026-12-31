@@ -130,9 +130,9 @@ pub struct StaffAttributes {
     pub time_signatures: bool,
     /// Shows barlines.
     pub barlines: bool,
-    /// Shows stems.
+    /// Shows stems, with their flags and beams.
     pub stems: bool,
-    /// Shows rests.
+    /// Shows rests in empty measures.
     pub rests: bool,
     /// Shows measure numbers, also when it isn't the top staff.
     pub measure_numbers: bool,
@@ -226,9 +226,9 @@ changes! {
     time_signatures: bool,
     /// Shows barlines.
     barlines: bool,
-    /// Shows stems.
+    /// Shows stems, with their flags and beams.
     stems: bool,
-    /// Shows rests.
+    /// Shows rests in empty measures.
     rests: bool,
     /// Shows measure numbers, also when it isn't the top staff.
     measure_numbers: bool,

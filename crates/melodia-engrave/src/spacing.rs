@@ -247,6 +247,34 @@ pub(crate) fn space_for(length: Fraction, spacing: &Spacing) -> Length {
     space + space.scale(growth, 1000)
 }
 
+/// Shares the space from each of `ends` to the next in proportion to time, among
+/// the stops of a measure that ends at `end`.
+pub(crate) fn space_by_time(stops: &mut [Stop], ends: &[Fraction], end: Fraction) {
+    let time = |stop: &Stop| match stop.kind {
+        StopKind::Beat(at) => at,
+        _ => end,
+    };
+    let mut first = 0;
+    for &until in ends {
+        let count = stops[first..].partition_point(|stop| time(stop) < until);
+        let next = stops.get(first + count).map_or(end, time);
+        // A note that sounds over the end of a beat takes the next one along.
+        if count == 0 || next > until.min(end) {
+            continue;
+        }
+        let group = &mut stops[first..first + count];
+        let whole: Length = group.iter().map(|stop| stop.spring).sum();
+        let start = time(&group[0]);
+        for index in 0..count {
+            let after = group.get(index + 1).map_or(next, time);
+            let share = (after - time(&group[index])) / (next - start) * 10_000;
+            let share = i32::try_from(share.floor()).unwrap_or(0);
+            group[index].spring = whole.scale(share, 10_000);
+        }
+        first += count;
+    }
+}
+
 /// What a measure needs on a line.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Need {

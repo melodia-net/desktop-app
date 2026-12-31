@@ -352,7 +352,6 @@ finale-cross-staff = Notes shown on their own staff instead of another instrumen
 finale-articulation = Drawn or unknown articulations that were left out: { $count }
 finale-shape-expression = Drawn expressions that were left out: { $count }
 finale-enclosure = Frames around text that were left out: { $count }
-finale-slur-shape = Slurs over two systems that were shaped by hand, now with an automatic curve: { $count }
 finale-line = Lines that could not be drawn as they were: { $count }
 finale-chord-symbol = Chord symbols that are incomplete: { $count }
 finale-fretboard = Fretboard diagrams that were left out: { $count }

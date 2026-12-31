@@ -358,6 +358,13 @@ fn sample() -> Document {
             staves: Some(Vec::new()),
             systems: BTreeMap::from([(second, system)]),
             measure_widths: BTreeMap::from([(first, Length::from_mm(40))]),
+            spacing: BTreeMap::from([(
+                second,
+                MeasureSpacing {
+                    by: SpacingBy::Beats,
+                    percent: 120,
+                },
+            )]),
             excluded: true,
         },
     );

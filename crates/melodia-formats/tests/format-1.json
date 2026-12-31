@@ -676,7 +676,7 @@
         "thick_barline": 768,
         "barline_gap": 614,
         "repeat_dot_gap": 384,
-        "slur_middle": 430,
+        "slur_middle": 338,
         "slur_end": 138,
         "tie_middle": 323,
         "tie_end": 138,
@@ -783,6 +783,12 @@
             },
             "measure_widths": {
               "7": 29027
+            },
+            "spacing": {
+              "8": {
+                "by": "beats",
+                "percent": 120
+              }
             },
             "excluded": true
           }

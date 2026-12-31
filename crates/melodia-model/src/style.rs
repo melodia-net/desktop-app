@@ -297,7 +297,7 @@ impl Default for Engraving {
             thick_barline: spaces(50),
             barline_gap: spaces(40),
             repeat_dot_gap: spaces(25),
-            slur_middle: spaces(28),
+            slur_middle: spaces(22),
             slur_end: spaces(9),
             tie_middle: spaces(21),
             tie_end: spaces(9),
