@@ -1,9 +1,11 @@
 //! Linked parts: which one is open, and the dialog that manages them.
 
+use std::collections::BTreeSet;
+
 use egui::{Context, Grid, ScrollArea, Ui};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Changed, Command, NewPart, PartEdit, missing_parts, parts};
-use melodia_model::{Document, Layout, LayoutId, PieceId, StaffId, Text as Words};
+use melodia_edit::{Changed, Command, LayoutEdit, NewPart, PartEdit, missing_parts, parts};
+use melodia_model::{Document, Element, Layout, LayoutId, PieceId, StaffId, Text as Words};
 
 use crate::{
     App,
@@ -14,13 +16,23 @@ use crate::{
 
 /// The name of the score or of a part, as people see it.
 pub(crate) fn name(text: &Text, document: &Document, layout: &Layout) -> String {
+    name_in(
+        document,
+        layout,
+        &text.get("part-score"),
+        &text.get("part-unnamed"),
+    )
+}
+
+/// The same, with what to call the score and a part without a name.
+pub(crate) fn name_in(document: &Document, layout: &Layout, score: &str, unnamed: &str) -> String {
     let name = layout.name.to_plain();
     let is_score = document.score().is_some_and(|score| score.id == layout.id);
     // The model calls it so until someone gives it another name.
     if is_score && (name.trim().is_empty() || name == "Score") {
-        text.get("part-score")
+        score.to_owned()
     } else if name.trim().is_empty() {
-        text.get("part-unnamed")
+        unnamed.to_owned()
     } else {
         name
     }
@@ -290,6 +302,7 @@ impl App {
             return;
         }
         self.last_layout = Some(self.layout);
+        self.placing.forget();
         self.layout = layout;
         let document = self.editor.document();
         self.pages = Pages::new(document, layout);
@@ -374,6 +387,25 @@ impl App {
             }
         });
         chosen
+    }
+
+    /// What was moved in the open part itself, in the selected music or
+    /// anywhere if none is selected.
+    pub(crate) fn moved_in_part(&self) -> BTreeSet<Element> {
+        if self.proof.is_some() || !self.is_part() {
+            return BTreeSet::new();
+        }
+        let region = self.selecting.region(&self.editor);
+        let region = region.filter(|_| self.is_selecting());
+        melodia_edit::moved(self.editor.document(), self.layout, region.as_ref())
+    }
+
+    /// Lets things follow the score again that were moved in the open part.
+    pub(crate) fn link_again(&mut self) {
+        let moved = self.moved_in_part();
+        if !moved.is_empty() {
+            self.edit_layout_all(vec![LayoutEdit::PutBack(moved.into_iter().collect())]);
+        }
     }
 
     pub(crate) fn open_parts_dialog(&mut self) {

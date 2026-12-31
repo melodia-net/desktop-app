@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use melodia_model::{
     Anchor, ChordNote, ChordSymbol, Element, Expression, ExpressionKind, Fraction, Handle, Layer,
-    Line, LineKind, LineStyle, MeasureText, Metronome, Offset, PedalStyle, Piece, Placement,
-    Position, Scope, Segment, StaffId, Stroke, Tempo, Text, TextContent, timed,
+    Line, LineKind, LineStyle, MarkId, MeasureText, Metronome, Offset, PedalStyle, Piece,
+    Placement, Position, Scope, Segment, StaffId, Stroke, Tempo, Text, TextContent, timed,
 };
 
 use super::music::{placement, step};
@@ -124,67 +124,42 @@ impl Importer<'_> {
             None if !is_repeated => {}
             _ => self.only_in_score.push(id),
         }
-        let [x, y] = source.offset.unwrap_or_default();
-        let [usual_x, usual_y] = source.default_offset;
-        let placement = match source.vertical.as_str() {
-            "above_staff" | "above_entry" | "above_staff_or_entry" => Placement::Above,
-            "below_staff" | "below_entry" | "below_staff_or_entry" => Placement::Below,
-            _ => side_of(usual_y + y),
-        };
-        // What Finale places by itself, Melodia does too, so only what was moved
-        // by hand counts.
-        let by_hand = |how: &str| how == "manual" || how == "reference_line";
-        let x = if by_hand(&source.horizontal) {
-            usual_x + x
-        } else {
-            x
-        };
+        let in_score = source.offset.unwrap_or_default();
+        let is_rehearsal = matches!(
+            content,
+            Content::Expression(ExpressionKind::RehearsalMark(_))
+        );
         // The highest and lowest note there, from the top line.
-        let notes = || match scope {
+        let notes = match scope {
             Scope::Staff(staff) => heights(piece, staff, index, at),
             Scope::Piece => None,
         };
-        let height = match source.vertical.as_str() {
-            _ if matches!(
-                content,
-                Content::Expression(ExpressionKind::RehearsalMark(_))
-            ) =>
-            {
-                None
-            }
-            "manual" | "reference_line" => Some(usual_y + y),
-            // Where there is a rest, they count from the middle line.
-            "top_note" => Some(notes().map_or(-STAFF_HEIGHT / 2, |(top, _)| top) + usual_y + y),
-            "bottom_note" => {
-                let from = notes().map_or(-STAFF_HEIGHT / 2, |(_, bottom)| bottom);
-                Some(from + usual_y + y)
-            }
-            "above_staff" if (x, y) != (0, 0) => Some(ABOVE + usual_y + y),
-            "above_staff_or_entry" if (x, y) != (0, 0) => {
-                let usual = usual_y + ABOVE;
-                let entry = notes().map(|(top, _)| top + NOTE / 2 + source.entry_offset);
-                Some(entry.map_or(usual, |entry| entry.max(usual)) + y)
-            }
-            // Finale keeps it under low notes, but only at that place.
-            "below_staff_or_entry" if (x, y) != (0, 0) => {
-                let usual = usual_y - 2 * STAFF_HEIGHT;
-                let entry = notes().map(|(_, bottom)| bottom - NOTE / 2 + source.entry_offset);
-                Some(entry.map_or(usual, |entry| entry.min(usual)) + y)
-            }
-            _ => None,
-        };
-        let (placement, moved) = match height {
+        let place = |moved| expression_place(source, moved, notes, is_rehearsal);
+        let ([x, y], height) = place(in_score);
+        let placement = match height {
             // What is for all staves is above the first.
-            Some(height) if scope == Scope::Piece => (Placement::Above, [x, height - ABOVE]),
-            Some(height) => {
-                let (side, y) = beside_staff(height);
-                (side, [x, y])
-            }
-            None => (placement, [x, y]),
+            Some(_) if scope == Scope::Piece => Placement::Above,
+            Some(height) => beside_staff(height).0,
+            None => match source.vertical.as_str() {
+                "above_staff" | "above_entry" | "above_staff_or_entry" => Placement::Above,
+                "below_staff" | "below_entry" | "below_staff_or_entry" => Placement::Below,
+                _ => side_of(source.default_offset[1] + y),
+            },
         };
-        if height.is_some() || moved != [0, 0] {
-            self.adjust(Element::Mark(id), Handle::Whole, moved);
+        let from_side = |height| from_side(height, placement);
+        let element = Element::Mark(id);
+        if height.is_some() || [x, y] != [0, 0] {
+            let moved = [x, height.map_or(y, from_side)];
+            self.adjust(element, Handle::Whole, moved);
         }
+        for own in &source.in_parts {
+            if own.offset != in_score {
+                let ([x, y], height) = place(own.offset);
+                let moved = [x, height.map_or(y, from_side)];
+                self.adjust_in_part(own.part, element, Handle::Whole, moved);
+            }
+        }
+        let hidden = self.hidden(source, id);
         let measure = &mut piece.measures[index];
         match content {
             Content::Expression(kind) => measure.expressions.push(Expression {
@@ -193,9 +168,9 @@ impl Importer<'_> {
                 at,
                 kind,
                 placement,
-                hidden: source.hidden,
+                hidden,
             }),
-            Content::Text(text) if !source.hidden => measure.texts.push(MeasureText {
+            Content::Text(text) if !hidden => measure.texts.push(MeasureText {
                 id,
                 scope,
                 at,
@@ -205,6 +180,22 @@ impl Importer<'_> {
             }),
             Content::Text(_) => {}
         }
+    }
+
+    /// Whether a mark is hidden everywhere. Where only some layouts hide it,
+    /// they say so themselves.
+    fn hidden(&mut self, source: &exchange::Expression, id: MarkId) -> bool {
+        let in_part = |part: i64| source.in_parts.iter().find(|own| own.part == part);
+        let is_hidden = |part| in_part(part).map_or(source.hidden, |own| own.hidden);
+        let parts = self.score.parts.iter().map(|part| part.id);
+        let (hiding, showing): (Vec<_>, Vec<_>) = parts.partition(|&part| is_hidden(part));
+        if showing.is_empty() {
+            return source.hidden;
+        }
+        for part in hiding {
+            self.hidden_in.entry(part).or_default().push(id);
+        }
+        false
     }
 
     /// Finale's categories say what a text is for. Older files have none, so
@@ -335,6 +326,30 @@ impl Importer<'_> {
                 if moved != [0, 0] {
                     let element = Element::Line(id, Segment::default());
                     self.adjust(element, handle, moved);
+                }
+            }
+            for own in &source.in_parts {
+                let element = Element::Line(id, Segment::default());
+                // Heights away from notes count from the same side as in the score.
+                let from = if source.on_notes {
+                    0
+                } else {
+                    first - height(&source.start)
+                };
+                for (end, [x, y], handle) in [
+                    (&source.start, own.start, Handle::Start),
+                    (&source.end, own.end, Handle::End),
+                ] {
+                    if [x, y] != end.offset.unwrap_or_default() {
+                        self.adjust_in_part(own.part, element, handle, [x, y + from]);
+                    }
+                }
+                if own.curve != source.curve.unwrap_or_default() {
+                    let [start_x, start_y, end_x, end_y] = own.curve;
+                    let start = (Handle::ControlStart, [start_x, start_y]);
+                    for (handle, moved) in [start, (Handle::ControlEnd, [end_x, end_y])] {
+                        self.adjust_in_part(own.part, element, handle, moved);
+                    }
                 }
             }
             piece.lines.push(Line {
@@ -469,11 +484,60 @@ fn stroke(&[x1, y1, x2, y2, thickness]: &[i64; 5]) -> Stroke {
 /// The side of a staff that a height above its top line is on, and how far it is
 /// from where Melodia measures the marks that are moved by hand.
 fn beside_staff(height: i64) -> (Placement, i64) {
-    if height >= -STAFF_HEIGHT / 2 {
-        (Placement::Above, height - ABOVE)
+    let side = if height >= -STAFF_HEIGHT / 2 {
+        Placement::Above
     } else {
-        (Placement::Below, height + STAFF_HEIGHT + 80)
+        Placement::Below
+    };
+    (side, from_side(height, side))
+}
+
+/// How far something at a height is from where Melodia has it on that side.
+fn from_side(height: i64, side: Placement) -> i64 {
+    match side {
+        Placement::Below => height + STAFF_HEIGHT + 80,
+        _ => height - ABOVE,
     }
+}
+
+/// How far an expression was moved and how high it is above the top line. What
+/// Finale places by itself, Melodia does too, so it has no height unless it was
+/// moved by hand. `notes` are the highest and lowest note there.
+fn expression_place(
+    source: &exchange::Expression,
+    [x, y]: exchange::Offset,
+    notes: Option<(i64, i64)>,
+    is_rehearsal: bool,
+) -> (exchange::Offset, Option<i64>) {
+    let [usual_x, usual_y] = source.default_offset;
+    let by_hand = |how: &str| how == "manual" || how == "reference_line";
+    let x = if by_hand(&source.horizontal) {
+        usual_x + x
+    } else {
+        x
+    };
+    let (top, bottom) = (notes.map(|(top, _)| top), notes.map(|(_, bottom)| bottom));
+    let height = match source.vertical.as_str() {
+        _ if is_rehearsal => None,
+        "manual" | "reference_line" => Some(usual_y + y),
+        // Where there is a rest, they count from the middle line.
+        "top_note" => Some(top.unwrap_or(-STAFF_HEIGHT / 2) + usual_y + y),
+        "bottom_note" => Some(bottom.unwrap_or(-STAFF_HEIGHT / 2) + usual_y + y),
+        "above_staff" if (x, y) != (0, 0) => Some(ABOVE + usual_y + y),
+        "above_staff_or_entry" if (x, y) != (0, 0) => {
+            let usual = usual_y + ABOVE;
+            let entry = top.map(|top| top + NOTE / 2 + source.entry_offset);
+            Some(entry.map_or(usual, |entry| entry.max(usual)) + y)
+        }
+        // Finale keeps it under low notes, but only at that place.
+        "below_staff_or_entry" if (x, y) != (0, 0) => {
+            let usual = usual_y - 2 * STAFF_HEIGHT;
+            let entry = bottom.map(|bottom| bottom - NOTE / 2 + source.entry_offset);
+            Some(entry.map_or(usual, |entry| entry.min(usual)) + y)
+        }
+        _ => None,
+    };
+    ([x, y], height)
 }
 
 /// The highest and lowest note that starts at a moment, above the top line.

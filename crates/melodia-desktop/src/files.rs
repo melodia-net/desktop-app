@@ -84,7 +84,7 @@ fn deliver(path: &Path, inbox: &Inbox) {
 }
 
 fn save(path: &Path, write: Write, inbox: &Inbox) {
-    let result = write(&ending(path)).and_then(|written| {
+    let result = write(&name(path)).and_then(|written| {
         let first = (path.to_owned(), written.contents.as_slice());
         let others = beside(path, &written)?;
         for (path, contents) in std::iter::once(first).chain(others) {
@@ -110,12 +110,10 @@ fn beside<'a>(path: &Path, written: &'a Written) -> Result<Vec<(PathBuf, &'a [u8
     let Some(more) = &written.more else {
         return Ok(Vec::new());
     };
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let end = path.extension().unwrap_or_default().to_string_lossy();
     let files: Vec<_> = more
-        .names(&stem)
+        .names(&name(path))
         .into_iter()
-        .map(|(name, contents)| (path.with_file_name(format!("{name}.{end}")), contents))
+        .map(|(name, contents)| (path.with_file_name(name), contents))
         .collect();
     if !path.exists() && files.iter().any(|(path, _)| path.exists()) {
         return Err(Message::new("save-pages-exist"));
@@ -263,7 +261,7 @@ pub(crate) mod tests {
             warnings: Vec::new(),
             more: Some(melodia_app::More {
                 first: "-2".to_owned(),
-                files: vec![("-3".to_owned(), b"3".to_vec())],
+                files: vec![("-3.png".to_owned(), b"3".to_vec())],
             }),
         };
         let names = |name: &str| {

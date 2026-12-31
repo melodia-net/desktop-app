@@ -728,6 +728,25 @@ fn selected(document: &Document, pages: &[Page], hit: Hit, color: Color32) -> Op
     })
 }
 
+/// What has another place in a part than in the score.
+const MOVED: Color32 = Color32::from_rgb(196, 84, 0);
+
+/// Things in the colour of what was moved in a part.
+pub(crate) fn of_elements(pages: &[Page], elements: &BTreeSet<Element>) -> Vec<Ink> {
+    let on_page = |(page, content): (usize, &Page)| {
+        let own = content.instructions.iter();
+        let own = own.filter(|own| own.element.is_some_and(|own| elements.contains(&own)));
+        let instructions: Vec<Instruction> = own.cloned().collect();
+        (!instructions.is_empty()).then_some(Ink {
+            page,
+            color: MOVED,
+            areas: Vec::new(),
+            instructions,
+        })
+    };
+    pages.iter().enumerate().filter_map(on_page).collect()
+}
+
 /// The colour over selected music, and over where it would go. Notes show
 /// through it.
 const CHOSEN: Color32 = Color32::from_rgba_premultiplied(18, 48, 90, 90);

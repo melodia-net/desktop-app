@@ -19,6 +19,7 @@
 
 mod bar;
 mod beam;
+mod booklet;
 mod chord;
 mod crop;
 mod crossing;
@@ -45,9 +46,11 @@ mod words;
 use melodia_model::{Element, Fraction, Length, MeasureId, PieceId, StaffId};
 pub use melodia_text::{FontId, GlyphId};
 
+pub use booklet::booklet;
 pub use crop::Cropped;
 pub use excerpt::{Excerpt, excerpt, lines_of, stacked};
 pub use layouter::{Changed, Layouter, layout, layout_of};
+pub use page::margins_of;
 pub use strip::{StripLayouter, strips, strips_of};
 
 /// A laid-out page.

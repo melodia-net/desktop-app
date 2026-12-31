@@ -11,10 +11,10 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
-| Milestone 1: Open and look | 32 | 28 | 0 |
+| Milestone 1: Open and look | 34 | 26 | 0 |
 | Milestone 2: Write a piece | 5 | 15 | 23 |
-| Milestone 3: Everyday work | 0 | 1 | 37 |
-| Milestone 4: Book | 1 | 1 | 26 |
+| Milestone 3: Everyday work | 8 | 3 | 27 |
+| Milestone 4: Book | 4 | 1 | 23 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
@@ -71,9 +71,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-01 | Page size, portrait and landscape, custom sizes | T1 | S | working |
 | PAG-02 | Page margins: all pages, one page, **different left and right pages**, first page | T1 | M | working |
 | PAG-03 | System margins, distances, indents, for the first and later systems | T1 | M | working |
-| PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | started |
+| PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | working |
 | PAG-10 | Automatic layout, or update only when asked | T1 | M | started |
-| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | started |
+| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | working |
 | PLY-01 | Play, pause, stop, from any measure, for chosen staves, with a moving cursor | T1 | L | working |
 | PLY-02 | A free built-in sound set, so it plays straight after install | T1 | M | working |
 | PLY-03 | Tempo marks, dynamics, hairpins, articulations and repeats heard as written | T1 | L | working |
@@ -163,17 +163,17 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | OPT-04 | Music spacing, layers, alternate notation, piano braces and brackets | T1 | M | |
 | OPT-05 | Fonts for every kind of element | T1 | M | |
 | OPT-06 | Text, lyrics, chords | T1 | S | |
-| PAG-04 | Reduce or enlarge a page, system, staff or note | T1 | M | |
-| PAG-06 | Fit measures: a set number per line | T1 | S | |
-| PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | |
-| PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | |
-| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | |
-| PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | |
-| PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | |
-| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | |
-| PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | |
-| PRT-06 | Switch between score and parts by shortcut | T2 | S | |
-| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | started |
+| PAG-04 | Reduce or enlarge a page, system, staff or note | T1 | M | started |
+| PAG-06 | Fit measures: a set number per line | T1 | S | working |
+| PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | working |
+| PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | working |
+| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | started |
+| PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | working |
+| PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | started |
+| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | working |
+| PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | working |
+| PRT-06 | Switch between score and parts by shortcut | T2 | S | working |
+| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | working |
 
 ## Milestone 4: Book (28)
 
@@ -187,11 +187,11 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | ENG-13 | Handwritten and jazz look | T2 | S | |
 | OPT-08 | **Libraries:** save and load articulations, expressions, chords, clefs, staff styles, shapes, page formats, spacing, percussion layouts and options between documents | T2 | L | |
 | OPT-09 | Save a whole look as a style and apply it to an existing document. *Clearer than Finale's library files* | T2 | M | |
-| PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | |
+| PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | working |
 | IO-04 | Convert a whole folder of Finale files | T2 | S | |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M | |
 | IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | started |
-| IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S | |
+| IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S | working |
 | MRG-01 | ScoreMerger: join files end to end as movements, keeping their measure numbers and left/right pages | T2 | L | |
 | BOOK-01 | **Several pieces in one document**, each with its own title, composer, instruments, keys, numbering and layout. *Dorico calls these flows* | T2 | XL | |
 | BOOK-02 | Title page, blank pages, text pages between pieces | T2 | M | |
@@ -201,7 +201,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | BOOK-06 | **Table of contents and index of titles or composers, always up to date.** *Finale has none that we found* | T2 | M | |
 | BOOK-07 | One look for the whole book, changed in one place | T2 | M | |
 | BOOK-09 | Short excerpts: hidden time signature, no closing barline, cropped tightly to the music | T2 | M | working |
-| BOOK-10 | Linked export: re-export every excerpt into the same files in one command, so Word or InDesign updates | T2 | M | |
+| BOOK-10 | Linked export: re-export every excerpt into the same files in one command, so Word or InDesign updates | T2 | M | working |
 | BOOK-11 | Print-ready PDF: PDF/X, bleed, crop marks, true black, CMYK or greyscale images | T2 | L | |
 | BOOK-12 | Good page turns, and pieces that start on a left or right page | T2 | M | |
 | BOOK-13 | Proofreading check before printing: collisions, missing fonts, low-resolution pictures, unbalanced slurs, odd measure lengths. *Dorico 6 has a proofreading panel; Finale has none* | T2 | L | |
