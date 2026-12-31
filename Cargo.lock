@@ -1751,6 +1751,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2255,6 +2257,7 @@ dependencies = [
 name = "melodia-render"
 version = "0.0.0"
 dependencies = [
+ "image",
  "image-webp",
  "krilla",
  "kurbo",
@@ -2262,6 +2265,7 @@ dependencies = [
  "melodia-model",
  "melodia-text",
  "png",
+ "tiff",
  "vello_cpu 0.5.0",
  "windows",
  "zip",

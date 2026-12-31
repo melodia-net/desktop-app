@@ -16,13 +16,23 @@ use crate::{
 
 /// The name of the score or of a part, as people see it.
 pub(crate) fn name(text: &Text, document: &Document, layout: &Layout) -> String {
+    name_in(
+        document,
+        layout,
+        &text.get("part-score"),
+        &text.get("part-unnamed"),
+    )
+}
+
+/// The same, with what to call the score and a part without a name.
+pub(crate) fn name_in(document: &Document, layout: &Layout, score: &str, unnamed: &str) -> String {
     let name = layout.name.to_plain();
     let is_score = document.score().is_some_and(|score| score.id == layout.id);
     // The model calls it so until someone gives it another name.
     if is_score && (name.trim().is_empty() || name == "Score") {
-        text.get("part-score")
+        score.to_owned()
     } else if name.trim().is_empty() {
-        text.get("part-unnamed")
+        unnamed.to_owned()
     } else {
         name
     }

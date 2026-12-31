@@ -11,9 +11,9 @@ use crate::{
     App, News,
     choice::Choice,
     dialog::{self, Button},
-    export::lay_out,
     file::Inbox,
     parts,
+    recipe::lay_out,
     text::Text,
 };
 
