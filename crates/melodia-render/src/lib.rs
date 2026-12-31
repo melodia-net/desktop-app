@@ -6,6 +6,8 @@
 mod image;
 mod outline;
 mod pdf;
+#[cfg(windows)]
+mod printer;
 mod svg;
 
 use std::fmt;
@@ -13,6 +15,8 @@ use std::fmt;
 pub use image::{ImageOptions, png, webp};
 pub use outline::outline;
 pub use pdf::pdf;
+#[cfg(windows)]
+pub use printer::{PageSize, PrintError, PrintOptions, Printers};
 pub use svg::svg;
 
 /// Why a page could not be drawn.

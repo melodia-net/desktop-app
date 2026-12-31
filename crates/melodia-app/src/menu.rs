@@ -19,12 +19,21 @@ impl App {
                 self.items(ui, &[&[Action::New, Action::Open]], &mut chosen);
                 self.recent_files(ui);
                 ui.separator();
-                let save: &[&[Action]] = &[
-                    &[Action::Save, Action::SaveAs],
-                    &[Action::ExportMusicXml],
-                    &[Action::FileInfo],
-                ];
-                self.items(ui, save, &mut chosen);
+                self.items(ui, &[&[Action::Save, Action::SaveAs]], &mut chosen);
+                ui.menu_button(self.text.get("file-export"), |ui| {
+                    let kinds = [
+                        Action::ExportPdf,
+                        Action::ExportPictures,
+                        Action::ExportMusicXml,
+                    ];
+                    self.items(ui, &[&kinds], &mut chosen);
+                });
+                ui.separator();
+                self.items(ui, &[&[Action::FileInfo]], &mut chosen);
+                if self.printers.is_some() {
+                    ui.separator();
+                    self.items(ui, &[&[Action::Print]], &mut chosen);
+                }
                 if !exit.is_empty() {
                     ui.separator();
                     self.items(ui, &[exit], &mut chosen);

@@ -20,6 +20,9 @@ rfd.workspace = true
 sys-locale.workspace = true
 winit.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+melodia-render.workspace = true
+
 [[bin]]
 name = "melodia"
 path = "src/main.rs"

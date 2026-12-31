@@ -6,6 +6,8 @@
 mod files;
 mod finale;
 mod keyboard;
+#[cfg(windows)]
+mod printers;
 
 use eframe::egui;
 use winit::event_loop::EventLoop;
@@ -63,6 +65,11 @@ fn main() -> eframe::Result {
                     languages: sys_locale::get_locales().collect(),
                     saved,
                     files: Box::new(files::DesktopFiles::new(creation)),
+                    #[cfg(windows)]
+                    printers: Some(Box::new(printers::WindowsPrinters::new(creation))),
+                    // Linux and macOS come with their own releases.
+                    #[cfg(not(windows))]
+                    printers: None,
                     readers: vec![finale::reader()],
                     sounds: Some(SOUNDS),
                     interface_proof: proof,

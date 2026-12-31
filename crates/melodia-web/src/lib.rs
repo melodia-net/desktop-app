@@ -60,19 +60,29 @@ impl Files for WebFiles {
         let Some(kind) = kinds.first() else {
             return;
         };
-        let name = format!("{name}.{}", kind.extension);
+        let stem = name;
+        let name = format!("{stem}.{}", kind.extension);
         let written = match write(kind.extension) {
             Ok(written) => written,
             Err(reason) => return inbox.saved(&name, None, Err(reason)),
         };
-        let dialog = rfd::AsyncFileDialog::new().set_file_name(&name);
-        let chosen = dialog.save_file();
-        spawn_local(async move {
-            if let Some(file) = chosen.await {
-                let result = file.write(&written.contents).await;
-                let result = result.map_err(|_| Message::new("save-unwritable"));
-                inbox.saved(&name, None, result.map(|()| written.warnings));
+        let mut files = vec![(name.clone(), written.contents)];
+        if let Some(more) = &written.more {
+            for (name, contents) in more.names(stem) {
+                files.push((format!("{name}.{}", kind.extension), contents.to_vec()));
             }
+        }
+        spawn_local(async move {
+            for (name, contents) in files {
+                let dialog = rfd::AsyncFileDialog::new().set_file_name(&name);
+                let Some(file) = dialog.save_file().await else {
+                    return;
+                };
+                if file.write(&contents).await.is_err() {
+                    return inbox.saved(&name, None, Err(Message::new("save-unwritable")));
+                }
+            }
+            inbox.saved(&name, None, Ok(written.warnings));
         });
     }
 
@@ -107,6 +117,8 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
                         languages,
                         saved,
                         files: Box::new(WebFiles),
+                        // Browsers print the PDF.
+                        printers: None,
                         readers: Vec::new(),
                         // The page would have to load 40 MB for them first.
                         sounds: None,
