@@ -1,0 +1,51 @@
+# Checks licences, security advisories and which crate may use which.
+# Run with: cargo deny check
+
+[graph]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown",
+]
+all-features = true
+
+[licenses]
+# GPL and LGPL code cannot go into Melodia. See docs/plan/LICENSES.md.
+allow = [
+    "Apache-2.0",
+    "ISC",
+    "MIT",
+    "OFL-1.1", # egui's built-in fonts
+    "Ubuntu-font-1.0", # egui's built-in fonts
+    "Unicode-3.0",
+    "Zlib",
+]
+unused-allowed-license = "deny"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+# A crate listed here can only be used by its wrappers. This keeps Melodia's
+# dependencies pointing downwards and the interface toolkit in one place.
+# Most lists are wider than what is used today: they are the allowed directions.
+deny = [
+    { crate = "melodia-model", wrappers = ["melodia-edit", "melodia-engrave", "melodia-play", "melodia-midi", "melodia-formats", "melodia-finale", "melodia-render", "melodia-app", "melodia-cli"] },
+    { crate = "melodia-text", wrappers = ["melodia-engrave", "melodia-render", "melodia-app"] },
+    { crate = "melodia-edit", wrappers = ["melodia-app"] },
+    { crate = "melodia-engrave", wrappers = ["melodia-render", "melodia-app", "melodia-cli"] },
+    { crate = "melodia-render", wrappers = ["melodia-app", "melodia-cli"] },
+    { crate = "melodia-play", wrappers = ["melodia-audio", "melodia-midi", "melodia-app", "melodia-cli"] },
+    { crate = "melodia-formats", wrappers = ["melodia-app", "melodia-cli"] },
+    { crate = "melodia-audio", wrappers = ["melodia-app", "melodia-desktop", "melodia-web"] },
+    { crate = "melodia-midi", wrappers = ["melodia-app", "melodia-desktop", "melodia-web", "melodia-cli"] },
+    { crate = "melodia-finale", wrappers = ["melodia-desktop", "melodia-cli"] },
+    { crate = "melodia-app", wrappers = ["melodia-desktop", "melodia-web"] },
+    { crate = "eframe", wrappers = ["melodia-desktop", "melodia-web"] },
+    { crate = "egui", wrappers = ["melodia-app", "eframe", "egui-wgpu", "egui-winit", "egui_kittest"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

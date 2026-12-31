@@ -1,0 +1,76 @@
+# Melodia: licences
+
+Checked on 31 December 2026 on crates.io and in the projects' own licence files. This is a technical reading, not legal advice.
+
+## Melodia's own licence
+
+**MIT**, chosen on 31 December 2026. Everything below allows it. It is the shortest and best-known permissive licence, and it matches the wish to use and include work freely.
+
+What it means: anyone may use, change and include Melodia, even in a closed product, as long as they keep the copyright notice. It also means that no GPL code, such as MuseScore's, can come in.
+
+## What we plan to include
+
+| Part | Version | Licence | Fits MIT? |
+| --- | --- | --- | --- |
+| egui, eframe | 0.38.1 | MIT or Apache-2.0 | Yes |
+| Parley | 0.14.0 | Apache-2.0 or MIT | Yes |
+| HarfRust | 0.16.2 | MIT | Yes |
+| vello_cpu | 0.5.0 | Apache-2.0 or MIT | Yes |
+| wgpu | 31.0.1 | MIT or Apache-2.0 | Yes |
+| kurbo | 0.13.2 | Apache-2.0 or MIT | Yes |
+| krilla (PDF) | 0.8.2 | MIT or Apache-2.0 | Yes |
+| AccessKit | 0.25.2 | MIT or Apache-2.0 | Yes |
+| rfd (file dialogs) | 0.18.0 | MIT | Yes |
+| cpal (sound) | 0.18.2 | Apache-2.0 | Yes, with its notice. ASIO stays off |
+| midir (MIDI devices) | 0.11.2 | MIT | Yes |
+| midly (MIDI files) | 0.5.3 | Unlicense | Yes. No release since January 2023, so we may replace it |
+| rustysynth | 1.3.8 | MIT | Yes |
+| vst3 (bindings) | 0.3.0 | MIT or Apache-2.0 | Yes. Low-level bindings only, so the host is our work |
+| clack-host (CLAP) | 0.2.0 | MIT or Apache-2.0 | Yes |
+| quick-xml, zip | 0.43.0, 9.10.1 | MIT | Yes |
+| hyphenation | 0.8.4 | Apache-2.0/MIT | Yes. Last released in 2021. Check the licence of each language's patterns |
+| fluent-bundle (translations) | 0.16.0 | Apache-2.0 or MIT | Yes |
+| velopack (installer, updates) | 1.2.161 | MIT | Yes |
+| denigma, musxdom, finale-mus-reader | current | MIT | Yes |
+
+A test project with a dozen of the core libraries type-checked for the web target. A few of the indirect dependencies there are MPL-2.0, which is fine to include unmodified. cargo-deny will block any new dependency whose licence is not on the approved list.
+
+## Fonts
+
+| Font | Licence | Note |
+| --- | --- | --- |
+| Bravura | OFL 1.1 | Reserved name: a modified copy needs another name |
+| Leland | OFL 1.1 | Reserved name |
+| Finale Maestro, Jazz, Broadway, Engraver, Ash, Legacy | OFL 1.1 | Reserved names for most. Source: Fedora's licence review |
+
+The OFL allows bundling with any program, and scores or books made with the fonts have no restrictions. The fonts keep their own licence and cannot be sold by themselves. A display name such as "Finale Maestro" describes the font. Melodia must not suggest that MakeMusic endorses it.
+
+## Sounds
+
+| Source | Licence | Note |
+| --- | --- | --- |
+| MuseScore General | MIT, with CC0 and public-domain parts | Include the credits |
+| VSCO 2 Community Edition | CC0 | A better free orchestra. Needs SFZ support |
+
+## Allowed with care
+
+| Item | Why |
+| --- | --- |
+| VST3 SDK | MIT since 3.8. Using the VST name or logo means following Steinberg's guidelines |
+| VST2 | Not covered by that licence. Not supported |
+| ASIO SDK | GPLv3 or Steinberg's own agreement. Not in our downloads |
+| symphonia (audio decoding) | MPL-2.0. Fine unmodified |
+
+## Not usable in an MIT Melodia
+
+| Project | Licence |
+| --- | --- |
+| MuseScore Studio | GPL |
+| Partita, a young Rust notation editor | GPL-3.0-or-later |
+| LilyPond | GPL |
+| Verovio, and oxisynth | LGPL. Possible as separate libraries, but not needed |
+| Denigma Online's default data for old `.mus` files | Taken from an installed Finale 27, and outside its MIT licence by its own notice. finale-mus-reader also carries a Finale 27 baseline, so check where that comes from before shipping it |
+| ScoreTail | Not stated to be open source. Ideas only |
+| Finale's code, icons, help text, templates and sounds | Property of MakeMusic or its suppliers |
+
+Learning from how these programs behave is fine. Copying or translating their code, text or artwork is not.

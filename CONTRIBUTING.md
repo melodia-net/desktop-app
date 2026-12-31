@@ -1,0 +1,37 @@
+# Contributing to Melodia
+
+Thank you for helping. Musicians are as welcome as programmers: a clear report of what you expected on the page is worth a lot.
+
+## Before you start
+
+- Look for the feature in [the milestones](docs/plan/FEATURES-BY-MILESTONE.md) and name its ID, such as `ENT-03`, in your issue or pull request.
+- For anything large, open an issue first so we can agree on the approach.
+- Read the [architecture](docs/plan/ARCHITECTURE.md). It says which crate each job belongs to.
+
+## Whose work you may use
+
+Your contribution is published under the [MIT licence](LICENSE), so it must be yours to give.
+
+- **Do not copy or translate code from GPL or LGPL programs**, such as MuseScore, LilyPond or Verovio, even in small pieces. Studying how they behave is fine.
+- **Do not copy anything of Finale's**: icons, help text, templates, worksheets or sounds. Matching how it works is fine.
+- Only add scores and fonts whose licence allows it, and record the source and licence beside the file.
+- This applies to work made with AI tools too.
+
+## Making a change
+
+You need [Rust](https://rustup.rs). The right version installs itself.
+
+```sh
+cargo run                                        # open Melodia
+cargo test --workspace                           # run the tests
+cargo fmt --all                                  # format
+cargo clippy --workspace --all-targets           # lint
+cargo deny check                                 # licences and crate boundaries
+cargo build -p melodia-web --target wasm32-unknown-unknown
+```
+
+`cargo deny` is a separate tool: `cargo install cargo-deny --locked`.
+
+Keep pull requests small, with tests. The **Ready to merge** check must pass. The macOS check runs too, but it does not hold up a merge.
+
+This repository uses Git's SHA-256 format. You need Git 2.30 or newer, and some graphical Git programs cannot open it yet.
