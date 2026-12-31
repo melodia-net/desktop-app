@@ -1,5 +1,6 @@
 use crate::{
-    Barline, Clef, GroupSymbol, Ids, Layout, LayoutId, Piece, PieceId, StaffGroup, Styles, Text,
+    Barline, Clef, GroupSymbol, Ids, Insert, Layout, LayoutId, Length, Offset, PageSide, PageText,
+    PageTextKind, Piece, PieceId, StaffGroup, Styles, Text,
 };
 
 /// Everything in one file: one piece or more, its look, and its layouts.
@@ -56,6 +57,65 @@ impl Document {
         document
     }
 
+    /// Puts the usual texts on the pages of the score: the title, the names and
+    /// the copyright on the first page, and page numbers on the others. Each
+    /// follows the first piece's details, and is not seen while they are empty.
+    pub fn add_usual_texts(&mut self) {
+        let mm = Length::from_mm;
+        let first = |insert, kind, side, y| (insert, kind, side, y, 1, Some(1));
+        let texts = [
+            first(Insert::Title, PageTextKind::Title, PageSide::Centre, mm(0)),
+            first(
+                Insert::Subtitle,
+                PageTextKind::Subtitle,
+                PageSide::Centre,
+                mm(10),
+            ),
+            first(
+                Insert::Lyricist,
+                PageTextKind::Lyricist,
+                PageSide::Left,
+                mm(17),
+            ),
+            first(
+                Insert::Composer,
+                PageTextKind::Composer,
+                PageSide::Right,
+                mm(17),
+            ),
+            first(
+                Insert::Copyright,
+                PageTextKind::Copyright,
+                PageSide::Centre,
+                mm(0),
+            ),
+            (
+                Insert::PageNumber,
+                PageTextKind::PageNumber,
+                PageSide::Outside,
+                mm(-8),
+                2,
+                None,
+            ),
+        ];
+        let Some(score) = self.layouts.first_mut() else {
+            return;
+        };
+        for (insert, kind, side, y, first_page, last_page) in texts {
+            score.texts.push(PageText {
+                id: self.ids.next(),
+                text: Text::insert(insert),
+                kind,
+                first_page,
+                last_page,
+                side,
+                bottom: kind == PageTextKind::Copyright,
+                from_edge: false,
+                offset: Offset { x: Length::ZERO, y },
+            });
+        }
+    }
+
     /// A piece by its identity.
     #[must_use]
     pub fn piece(&self, id: PieceId) -> Option<&Piece> {
@@ -100,7 +160,7 @@ impl Default for Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Element, EntryId, Handle, Length, Offset};
+    use crate::{Element, EntryId, Handle};
 
     #[test]
     fn a_part_follows_the_score_until_it_is_moved_there() {
