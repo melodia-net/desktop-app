@@ -627,7 +627,7 @@ impl<'a> Score<'a> {
     /// The space that names need to the left of the staves. Without names, the
     /// staves start at the margin and braces stand outside it.
     pub(crate) fn indent(&self, is_first: bool) -> Length {
-        let [groups, instruments] = self.names(&self.context.staves, is_first);
+        let [groups, instruments] = self.names(&self.context.staves, None, is_first);
         if groups.is_empty() && instruments.is_empty() {
             return Length::ZERO;
         }
@@ -662,9 +662,10 @@ impl<'a> Score<'a> {
         Some((top, bottom))
     }
 
-    /// The names of the groups and of the instruments. A single instrument needs
+    /// The names of the groups and of the instruments, for a system that starts
+    /// with a measure or else for all. A single instrument needs
     /// none: the title says what it is.
-    fn names(&self, staves: &[StaffId], is_first: bool) -> [Vec<Name>; 2] {
+    fn names(&self, staves: &[StaffId], system: Option<usize>, is_first: bool) -> [Vec<Name>; 2] {
         let look = &self.context.document.styles.texts.instrument_name;
         let choose = |long, short| if is_first { long } else { short };
         let name = |element, staves, text| {
@@ -677,11 +678,16 @@ impl<'a> Score<'a> {
             })
         };
         let piece = self.context.piece;
-        let groups = piece.groups.iter().filter_map(|group| {
-            let staves = self.members(staves, group.first, group.last)?;
-            let text = choose(&group.name, &group.short_name);
-            name(Element::Group(group.id), staves, text)
-        });
+        let shown = |id| system.is_none_or(|at| piece.groups_at(at).any(|own| own.id == id));
+        let groups = piece
+            .groups
+            .iter()
+            .filter(|own| shown(own.id))
+            .filter_map(|group| {
+                let staves = self.members(staves, group.first, group.last)?;
+                let text = choose(&group.name, &group.short_name);
+                name(Element::Group(group.id), staves, text)
+            });
         let shown = piece.instruments.iter().filter_map(|instrument| {
             let (first, last) = (instrument.staves.first()?, instrument.staves.last()?);
             Some((instrument, self.members(staves, *first, *last)?))
@@ -946,7 +952,20 @@ impl<'a> Score<'a> {
                     }
                 }
                 beams += 1;
-                for area in draw_beams(&mut under, engraving, &mut staff.ink) {
+                let within = under.first().zip(under.last()).map(|(first, last)| {
+                    let (layer, up) = (first.1.layer, first.1.is_up());
+                    (layer, up, first.1.at, last.1.at)
+                });
+                let areas = draw_beams(&mut under, engraving, &mut staff.ink);
+                if let Some((layer, up, from, to)) = within {
+                    for note in &mut staff.notes[first..] {
+                        let chord = &mut note.chord;
+                        if chord.layer == layer && chord.at > from && chord.at < to {
+                            chord.move_rest_from(&areas, note.x, up);
+                        }
+                    }
+                }
+                for area in areas {
                     staff.above.add(area);
                     staff.below.add(area);
                 }
@@ -984,7 +1003,8 @@ impl<'a> Score<'a> {
         let bottom = bottom + STAFF_HEIGHT;
         // Where barlines go on to the next staff.
         let mut goes_on = vec![false; tops.len()];
-        for group in piece.groups.iter().filter(|group| group.joined_barlines) {
+        let shown = || piece.groups_at(system.measures.start);
+        for group in shown().filter(|group| group.joined_barlines) {
             if let Some((first, last)) = self.members(&staves, group.first, group.last) {
                 goes_on[first..last].fill(true);
             }
@@ -1023,7 +1043,7 @@ impl<'a> Score<'a> {
         if tops.len() > 1 {
             ink.upright(None, thin / 2, (top, bottom), thin);
         }
-        for group in &piece.groups {
+        for group in shown() {
             let Some((first, last)) = self.members(&staves, group.first, group.last) else {
                 continue;
             };
@@ -1037,9 +1057,9 @@ impl<'a> Score<'a> {
             );
         }
         let is_first = system.measures.start == 0;
-        let [groups, instruments] = self.names(&staves, is_first);
+        let [groups, instruments] = self.names(&staves, Some(system.measures.start), is_first);
         // The columns are as wide as if all staves were shown.
-        let all = self.names(&self.context.staves, is_first);
+        let all = self.names(&self.context.staves, None, is_first);
         let mut right = -self.symbols();
         for (names, all) in [(instruments, &all[1]), (groups, &all[0])] {
             let width = widest(all);
@@ -1278,7 +1298,8 @@ pub(crate) fn draw_bars(
         let joined = |index: usize| {
             let together = match chords[index].entry.beam {
                 melodia_model::Beam::Partial(beams) => level < beams,
-                _ => true,
+                // Only the outer beam goes on over a rest.
+                _ => level == 0 || follows(chords, index),
             };
             index > 0 && together && reaches(index - 1) && reaches(index)
         };
@@ -1309,6 +1330,15 @@ pub(crate) fn draw_bars(
         }
     }
     areas
+}
+
+/// Whether nothing is between a note and the one before it under a beam.
+fn follows(chords: &[&Chord<'_>], index: usize) -> bool {
+    let (chord, Some(before)) = (chords[index], chords[..index].last()) else {
+        return true;
+    };
+    // Grace notes have no times.
+    chord.at <= before.at + before.length
 }
 
 /// Whether a short note inside a beam completes the note before it, like the

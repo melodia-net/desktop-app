@@ -212,7 +212,6 @@ finale-clef = Clés inconnues, remplacées par des clés de sol : { $count }
 finale-staff-lines = Portées à l’interligne spécial, maintenant régulier : { $count }
 finale-staff-setting = Réglages de portée laissés de côté : { $count }
 finale-name-change = Noms de portée qui changent en cours de route, maintenant fixes : { $count }
-finale-group = Accolades ou noms de groupe limités à certaines mesures, étendus à toute la pièce : { $count }
 finale-duration = Valeurs de note inhabituelles, affichées avec la valeur la plus proche : { $count }
 finale-tuplet = N-olets incohérents, supprimés : { $count }
 finale-timing = Endroits où des notes commencent à un autre moment que dans Finale : { $count }

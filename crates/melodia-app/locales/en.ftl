@@ -212,7 +212,6 @@ finale-clef = Unknown clefs, now treble clefs: { $count }
 finale-staff-lines = Staves with special line spacing, now evenly spaced: { $count }
 finale-staff-setting = Staff settings that were left out: { $count }
 finale-name-change = Staff names that change partway, now the same throughout: { $count }
-finale-group = Brackets or group names for some measures only, now for the whole piece: { $count }
 finale-duration = Unusual note values, printed as the nearest one: { $count }
 finale-tuplet = Tuplets that made no sense and were removed: { $count }
 finale-timing = Places where notes start at another time than in Finale: { $count }

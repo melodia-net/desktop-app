@@ -304,6 +304,7 @@ impl Reader {
                     joined_barlines: true,
                     name: Text::default(),
                     short_name: Text::default(),
+                    measures: None,
                 });
             }
         }
@@ -347,6 +348,7 @@ impl Reader {
                     joined_barlines: child_text(node, "group-barline") == Some("yes"),
                     name: name("group-name"),
                     short_name: name("group-abbreviation"),
+                    measures: None,
                 });
             }
         }

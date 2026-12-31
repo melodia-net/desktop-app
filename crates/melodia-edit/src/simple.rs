@@ -4,13 +4,14 @@ use std::collections::HashMap;
 
 use melodia_model::{
     AccidentalDisplay, Alteration, Beam, Document, Duration, EntryId, Fraction, Grace, MeasureId,
-    Note, NoteId, NoteValue, StaffId, StemDirection, Step, Tie, Tuplet, timed,
+    Note, NoteId, NoteValue, Pitch, StaffId, StemDirection, Step, Tie, Tuplet, timed,
 };
 
 use crate::find::{self, Slot};
 use crate::nodes::Group;
 use crate::{
     Changed, Command, Editor, EntryEdit, NewEntry, NoteEdit, Place, Refusal, State, pitch_at,
+    spell_at,
 };
 
 /// Something that a key, a menu or a MIDI keyboard asks for.
@@ -299,6 +300,20 @@ impl SimpleEntry {
         Ok(reaction)
     }
 
+    /// Enters what was played on a MIDI keyboard at the caret, as one chord. The
+    /// keys are heard pitches, numbered as in MIDI, and the key signature
+    /// decides how to write them.
+    ///
+    /// # Errors
+    /// Says why nothing was changed.
+    pub fn play(&mut self, editor: &mut Editor, keys: &[u8]) -> Result<Reaction, Refusal> {
+        self.spots.insert(editor.state(), self.spot);
+        let mut reaction = self.enter_keys(editor, keys)?;
+        self.leave_measure(editor, &mut reaction);
+        self.remember(editor);
+        Ok(reaction)
+    }
+
     fn remember(&mut self, editor: &Editor) {
         self.spots.insert(editor.state(), self.spot);
     }
@@ -531,6 +546,34 @@ impl SimpleEntry {
         entry.tie = extras.tie;
         entry.grace = extras.grace;
         self.write_entry(editor, place, entry, Some(line))
+    }
+
+    fn enter_keys(&mut self, editor: &mut Editor, keys: &[u8]) -> Result<Reaction, Refusal> {
+        let place = self.spot.caret.ok_or(Refusal::NotPossible)?.place;
+        let duration = Duration::dotted(self.value, self.extras.dots);
+        if self.extras.rest {
+            return self.enter_rest(editor, duration);
+        }
+        let mut keys = keys.to_vec();
+        keys.sort_unstable();
+        let pitches = keys.into_iter();
+        let pitches = pitches.map(|key| spell_at(editor.document(), place, key));
+        let pitches = pitches.collect::<Result<Vec<Pitch>, Refusal>>()?;
+        if pitches.is_empty() {
+            return Err(Refusal::NothingToDo);
+        }
+        let mut entry = NewEntry::notes(duration, &pitches);
+        entry.tie = self.extras.tie;
+        entry.grace = self.extras.grace;
+        let reaction = self.write_entry(editor, place, entry, None)?;
+        // The letters go on from the top note.
+        let highest = self.current(editor)?.notes.last().map(|note| note.id);
+        self.spot.note = highest.or(self.spot.note);
+        let line = self.line(editor)?;
+        if let Some(caret) = &mut self.spot.caret {
+            caret.line = line;
+        }
+        Ok(reaction)
     }
 
     fn enter_rest(&mut self, editor: &mut Editor, duration: Duration) -> Result<Reaction, Refusal> {
