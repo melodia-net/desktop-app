@@ -1,6 +1,6 @@
 # Opens the interface proof and uses it through UI Automation, which is what
 # Narrator and other Windows screen readers read. Then types accented letters
-# on a French keyboard.
+# on a French keyboard, and switches keyboards.
 param(
     [Parameter(Mandatory)] [string] $Program,
     [Parameter(Mandatory)] [string] $Title
@@ -9,16 +9,10 @@ $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type -Namespace Melodia -Name Keyboard -MemberDefinition @'
-[DllImport("user32.dll", CharSet = CharSet.Unicode)]
-public static extern System.IntPtr LoadKeyboardLayout(string layout, uint flags);
-[DllImport("user32.dll")]
-public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 [DllImport("user32.dll")]
 public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll")]
 public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
-[DllImport("user32.dll")]
-public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")]
 public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
 [DllImport("user32.dll")]
@@ -58,10 +52,6 @@ function Get-Layout {
     $process = [uint32] 0
     $thread = [Melodia.Keyboard]::GetWindowThreadProcessId($melodia.MainWindowHandle, [ref] $process)
     [Melodia.Keyboard]::GetKeyboardLayout($thread)
-}
-
-function Show-Keyboard([string] $When) {
-    Write-Host ("${When}: keyboard {0:X}, focus on '$($automation::FocusedElement.Current.Name)', text '$(Get-Text $field)'" -f [int64] (Get-Layout))
 }
 
 # Presses keys by their code, as a keyboard does. A key's place depends on the
@@ -113,34 +103,28 @@ try {
     # é has its own key on a French keyboard. ê needs the dead key ^ first.
     $field.SetFocus()
     Start-Sleep -Seconds 1
-    Show-Keyboard 'Start'
     Send-Key 0x11, 0x41
     Send-Key 0x32
     Send-Key 0xDD
     Send-Key 0x45
     Start-Sleep -Seconds 1
-    Show-Keyboard 'Typed'
     $typed = Get-Text $field
     if ($typed -cne "$([char] 0xE9)$([char] 0xEA)") { throw "Typed é and ê, but the field has '$typed'" }
     Write-Host 'Accented letters arrive'
 
-    # People switch keyboards while they work, with Windows+Space or Alt+Shift.
-    foreach ($keys in @(0x5B, 0x20), @(0x12, 0xA0), @(0x5B, 0x20)) {
-        $before = Get-Layout
-        Send-Key $keys
-        Start-Sleep -Seconds 2
-        Show-Keyboard "Pressed $keys"
-        $melodia.Refresh()
-        Write-Host "Changed: $($before -ne (Get-Layout)), responds: $($melodia.Responding), in front: $([Melodia.Keyboard]::GetForegroundWindow() -eq $melodia.MainWindowHandle)"
-        Send-Key 0x42
-        Start-Sleep -Seconds 1
-        Show-Keyboard 'After b'
-    }
-    throw 'Only looking for now'
+    # Windows+Space switches keyboards while Melodia is open.
+    $before = Get-Layout
+    Send-Key 0x5B, 0x20
+    Start-Sleep -Seconds 2
+    if ((Get-Layout) -eq $before) { throw 'Windows+Space did not switch to another keyboard' }
+    Send-Key 0x42
+    Start-Sleep -Seconds 1
+    if ((Get-Text $field) -cne "${typed}b") { throw "Typed b after '$typed', but the field has '$(Get-Text $field)'" }
+    Write-Host 'Typing goes on after switching keyboards'
 } finally {
     $melodia.Refresh()
     if ($melodia.HasExited) { Write-Host "Melodia stopped with code $($melodia.ExitCode)" }
-    else { Write-Host "Melodia responds: $($melodia.Responding)" }
+    elseif (-not $melodia.Responding) { Write-Host 'Melodia hangs' }
     Get-Content melodia.log | Write-Host
     if (-not $melodia.HasExited) { $melodia.Kill() }
 }
