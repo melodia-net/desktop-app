@@ -13,6 +13,7 @@ use melodia_play::{Place, Timeline, perform};
 use crate::{
     Message,
     action::Action,
+    cursor::Heard,
     icon::{self, Icon},
     text::Text,
     theme,
@@ -35,6 +36,8 @@ pub(crate) struct Player {
     edited: Option<i32>,
     /// Whether the performance fits the score and the instruments.
     is_ready: bool,
+    /// How often someone chose where to play from.
+    starts: usize,
 }
 
 impl Player {
@@ -48,6 +51,7 @@ impl Player {
             muted: BTreeSet::new(),
             edited: None,
             is_ready: false,
+            starts: 0,
         })
     }
 
@@ -57,6 +61,7 @@ impl Player {
         self.piece = document.pieces.first().cloned();
         self.numbers = self.piece.as_ref().map(numbers).unwrap_or_default();
         self.muted.clear();
+        self.starts = 0;
         self.is_ready = false;
         self.prepare();
         self.playback.go_to(Duration::ZERO);
@@ -90,6 +95,7 @@ impl Player {
             self.playback.stop();
             return;
         }
+        self.starts += 1;
         let from = self.playback.position();
         // The sound card stops at a whole frame, which can be just before it.
         let is_over = from + FRAME >= self.playback.performance().end();
@@ -99,6 +105,7 @@ impl Player {
 
     /// Goes to a moment, and plays on if the music plays.
     fn go_to(&mut self, moment: Duration) {
+        self.starts += 1;
         if self.is_playing() {
             self.playback.play(moment);
         } else {
@@ -148,10 +155,29 @@ impl Player {
                 PlaybackError::Sounds(_) => "play-damaged-sounds",
             })
         });
-        if let Some(wait) = self.playback.next_update() {
+        if self.is_playing() {
+            // The cursor moves in every frame.
+            ctx.request_repaint();
+        } else if let Some(wait) = self.playback.next_update() {
             ctx.request_repaint_after(wait);
         }
         problem
+    }
+
+    /// Where the cursor stands. A score that nobody plays has none.
+    pub(crate) fn heard(&self) -> Option<Heard> {
+        if self.starts == 0 {
+            return None;
+        }
+        let piece = self.piece.as_ref()?;
+        let place = self.timeline.place(self.playback.position())?;
+        Some(Heard {
+            piece: piece.id,
+            place,
+            length: piece.measure_length(place.measure),
+            starts: self.starts,
+            is_playing: self.is_playing(),
+        })
     }
 
     /// The number of the measure that is heard, and its beat.

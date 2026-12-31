@@ -3,10 +3,10 @@
 use melodia_model::{Document, Layout, Length};
 
 use crate::bar::Context;
-use crate::ink::sp;
+use crate::ink::{sp, with_music_font};
 use crate::page::{Block, Size, draw_system};
 use crate::system::Score;
-use crate::{Instruction, MeasureArea, Page, PathStep, Point, Shape};
+use crate::{Instruction, Page, PathStep, Shape};
 
 /// White around the music, and between two pieces.
 const MARGIN: Length = Length::from_mm(12);
@@ -30,6 +30,10 @@ pub fn strips(document: &Document) -> Vec<Page> {
 /// strips, and each strip should show only what is inside of it.
 #[must_use]
 pub fn strips_of(document: &Document, layout: &Layout) -> Vec<Page> {
+    with_music_font(&document.styles.music_font, || cut_strips(document, layout))
+}
+
+fn cut_strips(document: &Document, layout: &Layout) -> Vec<Page> {
     let size = Size(layout.page.size);
     let mut blocks: Vec<(Block, Length)> = Vec::new();
     for piece in &document.pieces {
@@ -100,20 +104,9 @@ fn cut(block: Block, left: Length, (top, height): (Length, Length), strips: &mut
         }
     }
     for area in block.measures {
-        let place = |point: Point, start: Length| Point {
-            x: point.x + left - start,
-            y: point.y + top,
-        };
-        let start = edge(find(area.top_left.x + left));
-        let moments = area.moments.iter();
-        strips[first + find(area.top_left.x + left)]
-            .measures
-            .push(MeasureArea {
-                moments: moments.map(|&(time, x)| (time, x + left - start)).collect(),
-                top_left: place(area.top_left, start),
-                bottom_right: place(area.bottom_right, start),
-                ..area
-            });
+        let index = find(area.top_left.x + left);
+        let area = area.moved(left - edge(index), top);
+        strips[first + index].measures.push(area);
     }
 }
 

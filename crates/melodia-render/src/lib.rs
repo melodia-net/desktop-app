@@ -10,7 +10,7 @@ mod svg;
 
 use std::fmt;
 
-pub use image::{ImageOptions, png};
+pub use image::{ImageOptions, png, webp};
 pub use outline::outline;
 pub use pdf::pdf;
 pub use svg::svg;
@@ -60,5 +60,16 @@ mod tests {
         let reader = ::png::Decoder::new(std::io::Cursor::new(picture));
         let reader = reader.read_info().unwrap();
         assert_eq!((reader.info().width, reader.info().height), (413, 585));
+
+        for transparent in [false, true] {
+            let options = ImageOptions {
+                transparent,
+                ..options
+            };
+            let picture = webp(&pages[0], &options).unwrap();
+            let reader = image_webp::WebPDecoder::new(std::io::Cursor::new(picture)).unwrap();
+            assert_eq!(reader.dimensions(), (413, 585));
+            assert_eq!(reader.has_alpha(), transparent);
+        }
     }
 }

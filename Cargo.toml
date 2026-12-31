@@ -30,6 +30,7 @@ egui_kittest = "0.38.1"
 flate2 = "1.2"
 fluent-bundle = "0.16"
 harfrust = "0.16.2"
+image-webp = "0.2.5"
 krilla = { version = "0.8.2", default-features = false }
 kurbo = "0.13.2"
 lewton = "0.10.2"

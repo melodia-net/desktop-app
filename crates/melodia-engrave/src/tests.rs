@@ -2,10 +2,10 @@
 
 use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, ChordNote, ChordSymbol,
-    Clef, Document, Element, Entry, EntryId, Expression, ExpressionKind, Fraction, Handle,
-    Interval, Length, Line, LineKind, LineStyle, LyricConnection, LyricLine, Note, NoteId,
-    NoteValue, Offset, PieceLayout, Pitch, Placement, Scope, Segment, Step, Syllable,
-    SystemSettings, SystemStaff, SystemStart, Text, Tie,
+    Clef, ClefChange, Document, Element, Entry, EntryId, Expression, ExpressionKind, Fraction,
+    GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle, LyricConnection, LyricLine,
+    Note, NoteId, NoteValue, Offset, PieceLayout, Pitch, Placement, Scope, Segment, StaffGroup,
+    Step, Syllable, SystemSettings, SystemStaff, SystemStart, Text, Tie,
 };
 
 use crate::{Instruction, Page, PathStep, Point, Shape, layout, strips};
@@ -379,6 +379,12 @@ fn strips_hold_the_whole_piece_on_one_line() {
         });
         assert_eq!(lines.count(), 10);
         let area = &strip.measures[0];
+        assert_eq!(area.staves.len(), 2);
+        assert_eq!(area.staves[0].top, area.top_left.y);
+        assert_eq!(
+            area.staves[1].top + area.staves[1].space * 4,
+            area.bottom_right.y
+        );
         assert!(area.top_left.x >= Length::ZERO && area.moments[0].1 > area.top_left.x);
     }
 }
@@ -490,4 +496,84 @@ fn a_beam_goes_between_the_staves_when_its_notes_are_on_both() {
     let pages = layout(&document);
     assert_eq!(of(&pages, Element::Stem(first[2])).len(), 1);
     assert_eq!(of(&pages, Element::Stem(first[0])).len(), 0);
+}
+
+#[test]
+fn empty_measures_of_a_part_are_joined_into_long_rests() {
+    let mut document = Document::with_instrument("Flute", &[Clef::TREBLE], 12);
+    let staff = document.pieces[0].staves[0].id;
+    let note = Note::new(document.ids.next(), pitch(Step::G, 4));
+    let note = Entry::chord(document.ids.next(), NoteValue::Whole, vec![note]);
+    let measures = &mut document.pieces[0].measures;
+    measures[4].staff_mut(staff).layers[0].first = vec![note];
+    measures[9].repeat_start = true;
+    document.layouts[0].join_rests = Some(3);
+    let pages = layout(&document);
+    // Four, one with music, four and three, each with its barline.
+    let areas = &pages[0].measures;
+    assert_eq!(areas.len(), 12);
+    let ends: Vec<_> = areas.iter().map(|area| area.bottom_right.x).collect();
+    let mut different = ends.clone();
+    different.dedup();
+    assert_eq!(different, [ends[0], ends[4], ends[5], ends[9]]);
+    assert_eq!(ends[11], ends[9]);
+    // Playback moves on evenly through them.
+    let times: Vec<_> = areas.iter().map(|area| area.moments[0].1).collect();
+    assert!(times.windows(2).all(|pair| pair[0] < pair[1]), "{times:?}");
+
+    document.layouts[0].join_rests = None;
+    let pages = layout(&document);
+    let ends = pages[0].measures.iter();
+    let mut ends: Vec<_> = ends.map(|area| area.bottom_right).collect();
+    ends.dedup();
+    assert_eq!(ends.len(), 12);
+}
+
+#[test]
+fn a_clef_that_changes_at_a_barline_is_shown_once() {
+    let end = Fraction::WHOLE;
+    for (measure, at) in [(0, end), (1, Fraction::ZERO)] {
+        let mut document = piano(2, &[NoteValue::Quarter; 4]);
+        let staff = document.pieces[0].staves[0].id;
+        let own = document.pieces[0].measures[measure].staff_mut(staff);
+        own.clefs.push(ClefChange {
+            at,
+            clef: Clef::BASS,
+            hidden: false,
+        });
+        let next = document.pieces[0].measures[1].id;
+        let pages = layout(&document);
+        let sign = Element::Signature(staff, next);
+        assert_eq!(of(&pages, sign).len(), 1, "in measure {measure}");
+    }
+}
+
+#[test]
+fn barlines_run_through_the_outer_one_of_nested_groups() {
+    let mut document = Document::with_instrument("Organ", &[Clef::TREBLE; 5], 2);
+    let ids: Vec<_> = document.pieces[0].staves.iter().map(|own| own.id).collect();
+    document.pieces[0].groups.clear();
+    for last in [4, 1] {
+        let group = StaffGroup {
+            id: document.ids.next(),
+            first: ids[0],
+            last: ids[last],
+            symbol: GroupSymbol::Bracket,
+            joined_barlines: true,
+            name: Text::default(),
+            short_name: Text::default(),
+        };
+        document.pieces[0].groups.push(group);
+    }
+    let page = &layout(&document)[0];
+    let area = &page.measures[0];
+    let (top, bottom) = (area.top_left.y, area.bottom_right.y);
+    let reaches = |item: &&Instruction| match item.shape {
+        Shape::Line { from, to, .. } => {
+            from.x == to.x && from.x >= area.bottom_right.x && from.y <= top && to.y >= bottom
+        }
+        _ => false,
+    };
+    // One after the first measure and two at the end.
+    assert_eq!(page.instructions.iter().filter(reaches).count(), 3);
 }

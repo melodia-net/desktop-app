@@ -294,6 +294,7 @@ fn sample() -> Document {
     score.page.first_page_top = Some(Length::from_mm(30));
     score.first_page_number = -1;
     score.concert_pitch = true;
+    score.join_rests = Some(3);
     let system = SystemSettings {
         start: SystemStart::Page,
         locked: true,
