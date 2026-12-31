@@ -36,9 +36,12 @@ mod modify;
 mod nodes;
 mod place;
 mod rests;
+mod simple;
 #[cfg(test)]
 mod tests;
 
 pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};
 pub use editor::{Changed, Editor, State};
+pub use find::{entry_of, look_up};
 pub use place::{Place, pitch_at};
+pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};

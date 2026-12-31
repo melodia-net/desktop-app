@@ -9,6 +9,9 @@ pub(crate) const MARGIN: f32 = 16.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Button {
     Ok,
+    Save,
+    /// Goes on without saving.
+    Discard,
     Cancel,
     Apply,
 }
@@ -86,7 +89,7 @@ pub(crate) fn modal(
 }
 
 /// A row at the right of a dialog, only as high as a button.
-fn row<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+pub(crate) fn row<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
     let layout = Layout::right_to_left(egui::Align::Center);
     ui.horizontal(|ui| ui.with_layout(layout, content).inner)
         .inner
@@ -98,6 +101,8 @@ pub(crate) fn buttons(ui: &mut Ui, text: &Text, all: &[Button]) -> Option<Button
     for which in all {
         let name = match which {
             Button::Ok => "dialog-ok",
+            Button::Save => "dialog-save",
+            Button::Discard => "dialog-discard",
             Button::Cancel => "dialog-cancel",
             Button::Apply => "dialog-apply",
         };

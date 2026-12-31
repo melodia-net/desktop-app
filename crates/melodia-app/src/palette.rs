@@ -14,7 +14,7 @@ use crate::{
     preferences::PaletteState,
     text::Text,
     theme,
-    tool::{Choice, DURATIONS, Item, MODIFIERS, Selected, TOOLS},
+    tool::{Choice, DURATIONS, Item, MODIFIERS, TOOLS},
 };
 
 const BUTTON: f32 = 28.0;
@@ -89,7 +89,7 @@ impl Palette {
         &mut self,
         ui: &mut Ui,
         text: &Text,
-        selected: &Selected,
+        is_on: &dyn Fn(Choice) -> bool,
         columns: usize,
     ) -> Option<Choice> {
         let builder = UiBuilder::new()
@@ -101,13 +101,13 @@ impl Palette {
             if columns >= self.items.len() {
                 ui.horizontal(|ui| {
                     self.grip(ui, text, vec2(GRIP, BUTTON));
-                    self.buttons(ui, text, selected, columns)
+                    self.buttons(ui, text, is_on, columns)
                 })
                 .inner
             } else {
                 ui.vertical(|ui| {
                     self.grip(ui, text, vec2(grid_size(columns, columns).x, GRIP));
-                    self.buttons(ui, text, selected, columns)
+                    self.buttons(ui, text, is_on, columns)
                 })
                 .inner
             }
@@ -198,7 +198,7 @@ impl Palette {
         &mut self,
         ui: &mut Ui,
         text: &Text,
-        selected: &Selected,
+        is_on: &dyn Fn(Choice) -> bool,
         columns: usize,
     ) -> Option<Choice> {
         let columns = columns.min(self.items.len());
@@ -216,7 +216,7 @@ impl Palette {
                 Sense::CLICK
             };
             let button = ui.interact(rect, id, sense);
-            let on = selected.has(item.choice);
+            let on = is_on(item.choice);
             let name = text.get(item.name);
             button.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &name));
 
@@ -268,6 +268,7 @@ impl Palette {
 }
 
 /// All palettes and where they are.
+#[derive(Default)]
 pub(crate) struct Palettes(Vec<Palette>);
 
 impl Palettes {
@@ -302,8 +303,13 @@ impl Palettes {
         }
     }
 
-    /// Shows the palettes. Call it before the score, which takes what is left.
-    pub(crate) fn show(&mut self, ui: &mut Ui, text: &Text, selected: &mut Selected) {
+    /// Shows the palettes, and returns what was picked. Call it before the score, which takes what is left.
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        text: &Text,
+        is_on: &dyn Fn(Choice) -> bool,
+    ) -> Option<Choice> {
         let mut picked = None;
         // A palette that moves during this frame shows in its new place in the
         // next one, not twice in this one.
@@ -330,7 +336,7 @@ impl Palettes {
                 panel.exact_size(width).show(ui, |ui| {
                     ScrollArea::vertical().show(ui, |ui| {
                         for palette in docked {
-                            picked = picked.or(palette.show(ui, text, selected, NARROW));
+                            picked = picked.or(palette.show(ui, text, is_on, NARROW));
                             ui.add_space(6.0);
                         }
                     });
@@ -339,7 +345,7 @@ impl Palettes {
                 panel.show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for palette in docked {
-                            picked = picked.or(palette.show(ui, text, selected, usize::MAX));
+                            picked = picked.or(palette.show(ui, text, is_on, usize::MAX));
                         }
                     });
                 });
@@ -354,14 +360,12 @@ impl Palettes {
                     .current_pos(position);
                 area.show(ui.ctx(), |ui| {
                     Frame::window(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                        picked = picked.or(palette.show(ui, text, selected, FLOATING));
+                        picked = picked.or(palette.show(ui, text, is_on, FLOATING));
                     });
                 });
             }
         }
-        if let Some(choice) = picked {
-            selected.pick(choice);
-        }
+        picked
     }
 
     /// Menu items that show or hide each palette.

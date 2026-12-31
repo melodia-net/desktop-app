@@ -115,7 +115,6 @@ impl Player {
 
     /// Lets someone hear notes as they write them, unless the music plays. The
     /// next notes take the place of the ones before.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the editing tools"))]
     pub(crate) fn sound(&mut self, document: &Document, staff: StaffId, notes: &[Note]) {
         let Some(piece) = document.pieces.first().filter(|_| !self.is_playing()) else {
             return;

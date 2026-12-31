@@ -155,6 +155,12 @@ impl Group {
         self.nodes.iter().all(Node::is_plain_rest)
     }
 
+    pub(crate) fn is_in_tuplet(&self, at: Fraction) -> bool {
+        self.starts().any(|(start, node)| {
+            matches!(node, Node::Tuplet(..)) && start <= at && at < start + node.length()
+        })
+    }
+
     /// The nodes with the moments at which they start.
     fn starts(&self) -> impl Iterator<Item = (Fraction, &Node)> {
         let mut at = Fraction::ZERO;
@@ -174,9 +180,8 @@ impl Group {
         ids: &mut Ids,
         act: impl FnOnce(&mut Self, Fraction, Room<'_>, &mut Ids) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
-        let found = self.starts().position(|(start, node)| {
-            matches!(node, Node::Tuplet(..)) && start <= at && at < start + node.length()
-        });
+        let is_here = |(start, node): (Fraction, &Node)| start <= at && at < start + node.length();
+        let found = self.starts().position(is_here);
         if let Some(index) = found {
             let start: Fraction = self.nodes[..index].iter().map(Node::length).sum();
             if let Node::Tuplet(tuplet, group) = &mut self.nodes[index] {

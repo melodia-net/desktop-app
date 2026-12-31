@@ -17,6 +17,7 @@ fluent-bundle.workspace = true
 kurbo.workspace = true
 lyon_tessellation.workspace = true
 melodia-audio.workspace = true
+melodia-edit.workspace = true
 melodia-engrave.workspace = true
 melodia-formats.workspace = true
 melodia-model.workspace = true
