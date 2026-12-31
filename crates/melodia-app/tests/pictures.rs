@@ -464,6 +464,35 @@ fn pictures() {
         window.run();
         window.get_by_label_contains("Pictures").click();
     });
+    let again = Picture {
+        name: "export-again-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&again, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        for item in ["MusicXML", "PDF", "nouveau"] {
+            window.get_by_label("Fichier").click();
+            window.run();
+            window.get_by_label("Exporter").click();
+            window.run();
+            window.get_by_label_contains(item).click();
+            window.run();
+        }
+    });
+    let markdown = Picture {
+        name: "export-markdown",
+        ..quartet
+    };
+    take(&markdown, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        for item in ["File", "Export", "Markdown…"] {
+            window.get_by_label(item).click();
+            window.run();
+        }
+    });
     let word = Picture {
         name: "export-word-french",
         language: "fr",

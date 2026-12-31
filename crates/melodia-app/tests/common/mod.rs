@@ -39,14 +39,12 @@ impl Files for Disk {
     }
 
     fn save(&self, path: &str, write: Write, inbox: Inbox) {
-        let ending = path.rsplit('.').next().expect("an ending");
-        let result = write(ending).map(|written| {
+        let result = write(path).map(|written| {
             let mut files = self.0.borrow_mut();
             files.retain(|(name, _)| name != path);
             if let Some(more) = &written.more {
-                let (stem, ending) = path.rsplit_once('.').expect("an ending");
-                for (name, contents) in more.names(stem) {
-                    files.push((format!("{name}.{ending}"), contents.to_vec()));
+                for (name, contents) in more.names(path) {
+                    files.push((name, contents.to_vec()));
                 }
             }
             files.push((path.to_owned(), written.contents));

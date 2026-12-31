@@ -60,16 +60,15 @@ impl Files for WebFiles {
         let Some(kind) = kinds.first() else {
             return;
         };
-        let stem = name;
-        let name = format!("{stem}.{}", kind.extension);
-        let written = match write(kind.extension) {
+        let name = format!("{name}.{}", kind.extension);
+        let written = match write(&name) {
             Ok(written) => written,
             Err(reason) => return inbox.saved(&name, None, Err(reason)),
         };
         let mut files = vec![(name.clone(), written.contents)];
         if let Some(more) = &written.more {
-            for (name, contents) in more.names(stem) {
-                files.push((format!("{name}.{}", kind.extension), contents.to_vec()));
+            for (name, contents) in more.names(&name) {
+                files.push((name, contents.to_vec()));
             }
         }
         spawn_local(async move {
