@@ -1259,16 +1259,21 @@ fn white_before_music(sign: StopKind) -> Length {
     }
 }
 
-/// The room that a clef, key and time add to the width of a measure. The white
-/// between the last of them and the first note belongs to the measure, as in
-/// Finale.
+/// The room that a clef, key and time add to the width of a measure, as in
+/// Finale: a space before each and half a space after a signature. The white
+/// before the first note belongs to the measure.
 fn room_of_signs(stops: &[Stop]) -> Length {
-    let is_sign = |stop: &&Stop| !matches!(stop.kind, StopKind::Barline | StopKind::Beat(_));
-    let signs = || stops.iter().filter(is_sign);
-    let white = signs().next_back().map_or(Length::ZERO, |last| {
-        last.spring + white_before_music(last.kind)
+    let rooms = stops.iter().map(|stop| {
+        let boxes = stop.boxes.iter().flat_map(|(_, boxes)| boxes);
+        let width = boxes.map(|own| own.right).max().unwrap_or_default();
+        match stop.kind {
+            // The space before a clef is part of it.
+            StopKind::Clef | StopKind::RepeatStart => width,
+            StopKind::Key | StopKind::Time => width + sp(150),
+            _ => Length::ZERO,
+        }
     });
-    signs().map(|stop| stop.fixed + stop.spring).sum::<Length>() - white
+    rooms.sum()
 }
 
 /// Shortens the ledger lines of neighbours that would touch.
