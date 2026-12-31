@@ -182,7 +182,7 @@ impl App {
 
     fn view_items(&self) -> Vec<&'static [Action]> {
         let mut items: Vec<&[Action]> = Vec::new();
-        if !self.strips.is_empty() {
+        if !self.strips.all().is_empty() {
             items.push(&[Action::SwitchView]);
         }
         if !self.in_scroll_view() {
