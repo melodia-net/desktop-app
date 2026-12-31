@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use melodia_model::{
     Barline, Beam, Clef, ClefChange, Duration, Ending, Entry, Fraction, InstrumentId, Interval,
-    KeyChange, KeySignature, LAYERS, Mode, NoteValue, Passage, Pitch, StaffId, SystemStart, Text,
-    TimePart, TimeSignature, TimeSymbol,
+    KeyChange, KeySignature, LAYERS, Mode, NoteValue, Passage, Pitch, Sound, StaffId, SystemStart,
+    Text, TimePart, TimeSignature, TimeSymbol,
 };
 use roxmltree::Node;
 
@@ -17,6 +17,10 @@ pub(super) struct Part<'a> {
     /// From the written to the sounding pitch.
     pub(super) to_sounding: Interval,
     pub(super) lines: OpenLines,
+    /// Whether its keys are drums.
+    pub(super) is_percussion: bool,
+    /// The drums that the part names, as MIDI keys.
+    drums: BTreeMap<&'a str, u8>,
     divisions: i64,
     /// The measure in which the open ending started.
     ending: Option<usize>,
@@ -32,6 +36,19 @@ impl Part<'_> {
     /// The staff that a direction or chord symbol is for.
     pub(super) fn staff_of(&self, node: Node<'_, '_>) -> StaffId {
         self.staff(child_number(node, "staff").unwrap_or(1))
+    }
+
+    /// The drum that a note names. A part with only one need not name it.
+    pub(super) fn drum(&self, name: Option<&str>) -> Option<u8> {
+        match name {
+            Some(name) => self.drums.get(name).copied(),
+            None => self
+                .drums
+                .values()
+                .next()
+                .filter(|_| self.drums.len() == 1)
+                .copied(),
+        }
     }
 
     /// The time that a number of divisions takes.
@@ -76,12 +93,16 @@ pub(super) fn read_part(
     reader: &mut Reader,
     part: Node<'_, '_>,
     instrument: InstrumentId,
+    drums: BTreeMap<&str, u8>,
     staves: &[StaffId],
 ) {
     let mut state = Part {
         staves,
         to_sounding: Interval::UNISON,
         lines: OpenLines::default(),
+        is_percussion: (reader.piece.instruments.iter())
+            .any(|own| own.id == instrument && own.sound == Sound::Percussion),
+        drums,
         divisions: 1,
         ending: None,
         is_first: reader.piece.instruments.first().map(|first| first.id) == Some(instrument),
@@ -142,7 +163,7 @@ fn read_measure(reader: &mut Reader, part: &mut Part<'_>, index: usize, node: No
                     reader.system_break(index, SystemStart::System);
                 }
             }
-            "sound" => directions::read_sound(reader, index, item, None),
+            "sound" => directions::read_sound(reader, index, at, item),
             _ => reader.leave_out(item),
         }
         end = end.max(at);
