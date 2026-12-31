@@ -390,6 +390,29 @@ fn pictures() {
         window.run();
         window.get_by_label_contains("Bois").click();
     });
+    for (name, language, title, tool) in [
+        ("shortcuts", "en", "Keyboard Shortcuts…", "Simple Entry"),
+        (
+            "shortcuts-french",
+            "fr",
+            "Raccourcis clavier…",
+            "Saisie simple",
+        ),
+    ] {
+        let shortcuts = Picture {
+            name,
+            language,
+            ..quartet
+        };
+        take(&shortcuts, |window| {
+            window.get_by_label(tool).click();
+            window.run();
+            let menu = if language == "fr" { "Édition" } else { "Edit" };
+            window.get_by_label(menu).click();
+            window.run();
+            window.get_by_label(title).click();
+        });
+    }
     let palettes = Picture {
         name: "palettes-and-menu",
         ..quartet

@@ -7,6 +7,7 @@ mod action;
 mod backup;
 mod canvas;
 mod choice;
+mod commands;
 mod context;
 mod cursor;
 mod dialog;
@@ -34,6 +35,8 @@ mod save;
 mod score_manager;
 mod selecting;
 mod sheet;
+mod shortcut_editor;
+mod shortcuts;
 mod signing;
 mod speedy;
 mod text;
@@ -75,6 +78,7 @@ use prompt::{Prompt, Question};
 use score_manager::ScoreManager;
 use selecting::Selecting;
 use sheet::Arrangement;
+use shortcut_editor::ShortcutEditor;
 use signing::Signing;
 use text::Text;
 use tool::{Choice, Look, Tool};
@@ -187,6 +191,7 @@ pub struct App {
     /// Why the last key or click did nothing.
     refusal: Option<Refusal>,
     preferences_dialog: PreferencesDialog,
+    shortcut_editor: ShortcutEditor,
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
@@ -354,6 +359,7 @@ impl App {
             refusal: None,
             editor: Editor::new(document),
             preferences_dialog: PreferencesDialog::default(),
+            shortcut_editor: ShortcutEditor::default(),
             prompt: None,
             notice: None,
             about_open: false,
@@ -415,6 +421,7 @@ impl App {
         self.receive(ui.ctx());
         self.take_dropped_files(ui.ctx());
         self.watch_closing(ui.ctx());
+        self.shortcut_editor.catch(ui.ctx(), &self.text);
         // A dialog keeps the keyboard to itself.
         let has_keys = ui.memory(|memory| memory.top_modal_layer().is_none());
         let score_has_focus = self.canvas().has_focus();
@@ -424,7 +431,7 @@ impl App {
         if has_score && self.is_speedy() {
             self.press_speedy(ui.ctx());
         }
-        for press in keys::pressed(ui.ctx(), writes) {
+        for press in keys::pressed(ui.ctx(), writes, &self.preferences.shortcuts) {
             self.stay();
             self.press(press);
         }
@@ -432,7 +439,7 @@ impl App {
             self.press_signature(ui.ctx());
         }
         if has_score && self.is_selecting() {
-            for press in selecting::pressed(ui.ctx()) {
+            for press in selecting::pressed(ui.ctx(), &self.preferences.shortcuts) {
                 self.stay();
                 self.press_selected(ui.ctx(), press);
             }
@@ -441,7 +448,7 @@ impl App {
             self.open_menu_with_keys(ui.ctx());
         }
         if has_keys {
-            for action in action::pressed(ui.ctx(), score_has_focus) {
+            for action in action::pressed(ui.ctx(), score_has_focus, &self.preferences.shortcuts) {
                 self.run(ui.ctx(), action);
             }
         }
@@ -640,6 +647,12 @@ impl App {
                 }
             }
             Action::Preferences => self.preferences_dialog.open(&self.preferences),
+            Action::Shortcuts => {
+                let now = &self.preferences.shortcuts;
+                self.shortcut_editor.open(now, self.tool, &self.text);
+            }
+            Action::Tool(tool) => self.pick_tool(tool),
+            Action::AssignTool(key) => self.assign_tool(key),
             Action::SwitchView => {
                 if !self.strips.is_empty() {
                     self.preferences.scroll_view = !self.preferences.scroll_view;
@@ -728,6 +741,7 @@ impl App {
                         Err(reason) => self.notice = Some(Notice::Failed { name, reason }),
                     }
                 }
+                Delivery::Shortcuts { name, contents } => self.receive_shortcuts(name, contents),
                 Delivery::Exporting { name } => {
                     self.news = Some(News::busy("status-exporting", &name));
                 }
@@ -951,6 +965,7 @@ impl App {
         if let Some(options) = &mut self.proof {
             options.show(ctx, &self.text);
         }
+        self.show_shortcuts(ctx);
         if let Some(new) = self.preferences_dialog.show(ctx, &self.text) {
             // A score may have finished opening behind the dialog.
             let recent = std::mem::take(&mut self.preferences.recent);

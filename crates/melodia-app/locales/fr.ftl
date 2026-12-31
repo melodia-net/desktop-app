@@ -32,6 +32,7 @@ edit-delete-measures = Supprimer les mesures
 edit-add-measure = Ajouter une mesure à la fin
 edit-insert-measure = Insérer une mesure avant
 edit-select-all = Tout sélectionner
+edit-shortcuts = Raccourcis clavier…
 edit-preferences = Préférences…
 
 view-scroll = Vue déroulante
@@ -81,6 +82,16 @@ key-home = Début
 key-end = Fin
 key-backspace = Retour arrière
 key-delete = Suppr
+key-shift = Maj
+key-insert = Inser
+key-enter = Entrée
+key-space = Espace
+key-tab = Tab
+key-arrow-up = ↑
+key-arrow-down = ↓
+key-arrow-left = ←
+key-arrow-right = →
+key-keypad = Pavé num. { $key }
 
 status-layer = Calque { $number }
 lyric-line = { $kind ->
@@ -106,6 +117,7 @@ status-exporting = Exportation de { $name }…
 status-exported = { $name } est exporté.
 status-printing = Impression de { $name }…
 status-printed = { $name } a été envoyé à l’imprimante.
+status-tool-key = Attribué : { $name }
 
 hint-selection = Sélection : cliquer sur une mesure ou glisser sur des notes, puis les copier, coller ou supprimer
 hint-simple-entry = Saisie simple : A à G écrivent les notes, 0 un silence, le pavé numérique choisit la durée. Ou cliquer sur une portée.
@@ -327,6 +339,7 @@ note-eighth = Croche
 note-sixteenth = Double croche
 note-thirty-second = Triple croche
 note-sixty-fourth = Quadruple croche
+note-hundred-twenty-eighth = Quintuple croche
 note-dot = Point
 note-rest = Silence
 note-sharp = Dièse
@@ -979,3 +992,114 @@ rest-eighth = Demi-soupir
 rest-sixteenth = Quart de soupir
 rest-thirty-second = Huitième de soupir
 rest-sixty-fourth = Seizième de soupir
+
+shortcuts-title = Raccourcis clavier
+shortcuts-set = Jeu
+shortcuts-finale = Finale
+shortcuts-laptop = Finale, portable
+shortcuts-own = Mes raccourcis
+shortcuts-name = Nom
+shortcuts-copy = Copier
+shortcuts-reset = Réinitialiser
+shortcuts-remove = Supprimer
+shortcuts-import = Importer…
+shortcuts-export = Exporter…
+shortcuts-file = Raccourcis clavier
+shortcuts-program = Partout
+shortcuts-search = Nom ou touches
+shortcuts-none = Rien ne porte ce nom ou n’a ces touches.
+shortcuts-hint = Les jeux de Finale restent tels quels. Le premier changement en fait une copie.
+shortcuts-press = Appuyer sur les touches, ou Échap
+shortcuts-add = Ajouter des touches : { $name }
+shortcuts-take = Retirer { $keys } : { $name }
+shortcuts-moved = Jusqu’ici, { $keys } servait à ceci : { $name }
+shortcuts-fixed = Ces touches servent toujours à couper, copier ou coller.
+shortcuts-not-read = { $name } ne contient pas de raccourcis clavier que { $app } sait lire.
+shortcuts-zoom = Zoom { $number } des préférences
+shortcuts-layer = Aller au calque { $number }
+shortcuts-assign-tool = Attribuer l’outil ouvert à cette touche
+
+extend-left = Étendre d’une note vers la gauche
+extend-right = Étendre d’une note vers la droite
+extend-measure-left = Étendre d’une mesure vers la gauche
+extend-measure-right = Étendre d’une mesure vers la droite
+extend-start = Étendre jusqu’à la première mesure
+extend-end = Étendre jusqu’à la dernière mesure
+extend-up = Étendre à la portée du dessus
+extend-down = Étendre à la portée du dessous
+extend-top = Étendre jusqu’à la portée du haut
+extend-bottom = Étendre jusqu’à la portée du bas
+
+stroke-enter = Écrire la note du curseur
+stroke-add-caret = Ajouter la note du curseur à l’accord
+stroke-rest = Écrire un silence
+stroke-tuplet = N-olet
+stroke-length = Choisir la durée : { $note }
+stroke-change-length = Changer la note en : { $note }
+stroke-rest-of = Écrire un silence de la durée : { $note }
+stroke-letter = Écrire { $note }
+stroke-add-letter = Ajouter { $note } à l’accord
+stroke-interval-above = { $number ->
+    [1] Ajouter un unisson
+    [2] Ajouter une seconde au-dessus
+    [3] Ajouter une tierce au-dessus
+    [4] Ajouter une quarte au-dessus
+    [5] Ajouter une quinte au-dessus
+    [6] Ajouter une sixte au-dessus
+    [7] Ajouter une septième au-dessus
+    [8] Ajouter une octave au-dessus
+   *[9] Ajouter une neuvième au-dessus
+}
+stroke-interval-below = { $number ->
+    [2] Ajouter une seconde en dessous
+    [3] Ajouter une tierce en dessous
+    [4] Ajouter une quarte en dessous
+    [5] Ajouter une quinte en dessous
+    [6] Ajouter une sixte en dessous
+    [7] Ajouter une septième en dessous
+    [8] Ajouter une octave en dessous
+   *[9] Ajouter une neuvième en dessous
+}
+stroke-double-sharp = Double dièse
+stroke-double-flat = Double bémol
+stroke-raise = Hausser d’un demi-ton
+stroke-lower = Baisser d’un demi-ton
+stroke-courtesy = Afficher ou masquer une altération de précaution
+stroke-parentheses = Altération entre parenthèses
+stroke-tie = Lier à la note suivante
+stroke-tie-back = Lier à la note précédente
+stroke-auto-stem = Hampe automatique
+stroke-auto-beam = Ligature automatique
+stroke-caret-up = Monter le curseur
+stroke-caret-down = Descendre le curseur
+stroke-caret-octave-up = Monter le curseur d’une octave
+stroke-caret-octave-down = Descendre le curseur d’une octave
+stroke-note-up = Monter la note
+stroke-note-down = Descendre la note
+stroke-note-octave-up = Monter la note d’une octave
+stroke-note-octave-down = Descendre la note d’une octave
+stroke-previous = Note précédente
+stroke-next = Note suivante
+stroke-previous-measure = Mesure précédente
+stroke-next-measure = Mesure suivante
+stroke-above = Note du dessus dans l’accord, ou portée du dessus
+stroke-below = Note du dessous dans l’accord, ou portée du dessous
+stroke-delete = Supprimer la note
+stroke-leave = Lâcher la note et le curseur
+
+speedy-length = Écrire ou changer en : { $note }
+speedy-add-note = Ajouter la note de la barre à l’accord
+speedy-remove-note = Retirer la note de la barre
+speedy-delete = Supprimer la note ou l’accord
+speedy-insert = Mode insertion
+speedy-slashed-grace = Appoggiature barrée
+speedy-tuplet = Commencer un groupe de { $number }
+speedy-up = Monter la barre
+speedy-down = Descendre la barre
+speedy-first = Première note de la mesure
+speedy-last = Fin de la mesure
+speedy-above = Portée du dessus
+speedy-below = Portée du dessous
+speedy-voice = Changer de voix
+speedy-layer = Calque suivant
+speedy-leave = Quitter la mesure, ou y revenir

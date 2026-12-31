@@ -716,3 +716,66 @@ fn the_right_button_offers_what_suits_the_place() {
     right_click(&mut window, corner - egui::vec2(30.0, -60.0));
     choose(&mut window, "Fit width");
 }
+
+#[test]
+fn keys_can_be_changed_and_shared() {
+    let (mut window, disk) = with_a_tune();
+    click(&mut window, "Simple Entry");
+    let open_editor = |window: &mut Window| {
+        click(window, "Edit");
+        click(window, "Keyboard Shortcuts…");
+    };
+    open_editor(&mut window);
+    let search = window.get_by_label("Search names or keys");
+    search.focus();
+    search.type_text("sharp");
+    window.run();
+    assert!(window.query_by_label("Tuplet").is_none());
+    // C now makes a note sharp, and = does nothing.
+    click(&mut window, "Add keys: Sharp");
+    press(&mut window, Modifiers::NONE, Key::C);
+    window.get_by_label("C did this until now: Enter C");
+    click(&mut window, "Take = away: Sharp");
+    // Escape only stops the wait.
+    click(&mut window, "Add keys: Sharp");
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(window.query_all_by_value("My shortcuts").next().is_some());
+    click(&mut window, "Export…");
+    click(&mut window, "OK");
+    assert!(window.query_by_label("Keyboard Shortcuts").is_none());
+    let shared = disk.0.borrow().last().expect("a file").clone();
+    assert_eq!(shared.0, "My shortcuts.melodia-keys");
+
+    click(&mut window, "Simple Entry");
+    let score = document(&mut window, &disk);
+    let note = over_note(&window, &score, 0, 5);
+    click_at(&mut window, note, Modifiers::COMMAND);
+    keys(&mut window, &[Key::Equals]);
+    assert_eq!(saved(&mut window, &disk), TUNE);
+    keys(&mut window, &[Key::C]);
+    let sharp = saved(&mut window, &disk);
+    assert!(sharp.starts_with("C#5:q"), "{sharp}");
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+
+    // Another window opens the file, after a wrong one.
+    open_editor(&mut window);
+    click(&mut window, "Import…");
+    window.get_by_label_contains("holds no keyboard shortcuts");
+    disk.0.borrow_mut().push(shared);
+    click(&mut window, "Import…");
+    window.get_by_label("Take C away: Sharp");
+    click(&mut window, "Remove");
+    window.get_by_label("Take C away: Enter C");
+    click(&mut window, "Cancel");
+}
+
+#[test]
+fn a_tool_goes_on_a_function_key() {
+    let (mut window, _) = with_a_tune();
+    click(&mut window, "Speedy Entry");
+    press(&mut window, Modifiers::SHIFT, Key::F5);
+    window.get_by_label("Assigned: Speedy Entry (F5)");
+    click(&mut window, "Selection");
+    press(&mut window, Modifiers::NONE, Key::F5);
+    window.get_by_label_contains("Speedy Entry: ");
+}
