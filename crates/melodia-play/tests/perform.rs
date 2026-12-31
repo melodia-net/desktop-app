@@ -504,6 +504,7 @@ fn a_metronome_counts_the_beats() {
             id,
             kind: ArticulationKind::Fermata(FermataLength::Normal),
             placement: Placement::Auto,
+            joins_below: false,
         });
     });
     let piece = &mut score.0.pieces[0];
