@@ -1,23 +1,30 @@
-use crate::Length;
+use serde::{Deserialize, Serialize};
+
+use crate::{Length, is_default};
 
 /// Text with mixed styles, music symbols and automatic values.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Text {
     /// The pieces, in reading order. A new line is `\n` in plain text.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub runs: Vec<TextRun>,
 }
 
 /// A stretch of text in one style.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TextRun {
     /// What it says.
     pub content: TextContent,
     /// What differs from the usual style of this kind of text.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub style: TextStyle,
 }
 
 /// What a piece of text says.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TextContent {
     /// Ordinary text.
     Plain(String),
@@ -28,7 +35,8 @@ pub enum TextContent {
 }
 
 /// Values that are filled in automatically.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum Insert {
     Title,
@@ -44,15 +52,20 @@ pub enum Insert {
 }
 
 /// Font choices. What is not set comes from the document's styles.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TextStyle {
     /// Name of the font family.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub family: Option<String>,
     /// Size of the letters.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub size: Option<Length>,
     /// Bold.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub bold: Option<bool>,
     /// Italic.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub italic: Option<bool>,
 }
 

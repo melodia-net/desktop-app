@@ -1,26 +1,37 @@
-use crate::{Fraction, GroupId, InstrumentId, Interval, MeasureId, StaffId, StaffStyleId, Text};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Fraction, GroupId, InstrumentId, Interval, MeasureId, StaffId, StaffStyleId, Text, is_default,
+};
 
 /// An instrument or voice, with one staff or more.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Instrument {
     /// Its identity.
     pub id: InstrumentId,
     /// The name before the first system.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub name: Text,
     /// The name before later systems.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub short_name: Text,
     /// From the sounding to the written pitch: a whole tone up for a B flat
     /// clarinet, an octave up for a guitar.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub transposition: Interval,
     /// What it sounds like.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub sound: Sound,
     /// Its staves, from top to bottom. They are next to each other in
     /// [`Piece::staves`](crate::Piece::staves).
+    #[serde(default, skip_serializing_if = "is_default")]
     pub staves: Vec<StaffId>,
 }
 
 /// The sound of an instrument.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Sound {
     /// A General MIDI program, counted from 0. Program 0 is a grand piano.
     Program(u8),
@@ -32,7 +43,8 @@ pub enum Sound {
 }
 
 /// One staff of the score.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Staff {
     /// Its identity.
     pub id: StaffId,
@@ -41,6 +53,7 @@ pub struct Staff {
     /// How it looks and what it shows.
     pub attributes: StaffAttributes,
     /// Where a staff style changes that. Later ones win.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub styles: Vec<StyleRegion>,
 }
 
@@ -58,7 +71,8 @@ impl Staff {
 }
 
 /// How a staff looks and what it shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each is a separate choice in the staff's settings"
@@ -105,7 +119,8 @@ impl Default for StaffAttributes {
 }
 
 /// How the music on a staff is written out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Notation {
     /// As notes.
     #[default]
@@ -123,11 +138,13 @@ pub enum Notation {
 }
 
 /// A named set of staff attributes that can be applied to any region.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StaffStyle {
     /// Its identity.
     pub id: StaffStyleId,
     /// Its name in menus.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub name: String,
     /// What it changes. The rest stays as it is.
     pub changes: StaffAttributeChanges,
@@ -136,9 +153,10 @@ pub struct StaffStyle {
 macro_rules! changes {
     ($($(#[$doc:meta])* $name:ident: $kind:ty,)*) => {
         /// The attributes that a staff style changes.
-        #[derive(Clone, Debug, Default, PartialEq, Eq)]
+        #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(deny_unknown_fields)]
         pub struct StaffAttributeChanges {
-            $($(#[$doc])* pub $name: Option<$kind>,)*
+            $($(#[$doc])* #[serde(default, skip_serializing_if = "is_default")] pub $name: Option<$kind>,)*
         }
 
         impl StaffAttributeChanges {
@@ -176,7 +194,8 @@ changes! {
 }
 
 /// A region of a staff with a staff style.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StyleRegion {
     /// The style.
     pub style: StaffStyleId,
@@ -187,7 +206,8 @@ pub struct StyleRegion {
 }
 
 /// Staves that are joined at the left, or by their barlines.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StaffGroup {
     /// Its identity.
     pub id: GroupId,
@@ -196,17 +216,22 @@ pub struct StaffGroup {
     /// The last staff, at the bottom.
     pub last: StaffId,
     /// What joins them at the left.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub symbol: GroupSymbol,
     /// Barlines run through the space between the staves.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub joined_barlines: bool,
     /// The name before the first system.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub name: Text,
     /// The name before later systems.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub short_name: Text,
 }
 
 /// What joins a group of staves at the left.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GroupSymbol {
     /// Nothing.
     #[default]
@@ -220,7 +245,8 @@ pub enum GroupSymbol {
 }
 
 /// A clef: its sign, its line and its octave.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Clef {
     /// The sign.
     pub sign: ClefSign,
@@ -231,7 +257,8 @@ pub struct Clef {
 }
 
 /// The sign of a clef.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClefSign {
     /// The G clef.
     G,
@@ -283,13 +310,15 @@ impl Clef {
 }
 
 /// A clef that takes effect within or at the end of a measure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ClefChange {
     /// Time since the start of the measure. At 0 it is drawn before the barline.
     pub at: Fraction,
     /// The new clef.
     pub clef: Clef,
     /// Not printed, though it still applies.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub hidden: bool,
 }
 

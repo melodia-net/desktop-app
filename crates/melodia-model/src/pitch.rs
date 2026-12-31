@@ -1,5 +1,10 @@
+use serde::{Deserialize, Serialize};
+
 /// The seven note names, from C upwards.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+use crate::is_default;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum Step {
     C,
@@ -36,7 +41,10 @@ impl Step {
 }
 
 /// How far a note is raised or lowered from its step.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(deny_unknown_fields)]
 pub struct Alteration {
     quarter_tones: i8,
 }
@@ -79,11 +87,13 @@ impl Alteration {
 /// Scores always store what is heard. The written pitch of a transposing
 /// instrument, or of notes under an 8va line, is worked out when it is drawn.
 /// That way a score and its linked parts share the same notes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Pitch {
     /// The note name.
     pub step: Step,
     /// How the step is raised or lowered.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub alteration: Alteration,
     /// The octave, which starts at C. Middle C is C4.
     pub octave: i8,
@@ -142,7 +152,8 @@ impl Pitch {
 /// A distance between two pitches, upwards or downwards.
 ///
 /// A minor third up is 2 steps and 3 semitones.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Interval {
     /// Staff positions moved. An octave is 7.
     pub steps: i32,
@@ -176,7 +187,8 @@ impl Interval {
 }
 
 /// Whether a key is major or minor.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum Mode {
     #[default]
@@ -185,7 +197,8 @@ pub enum Mode {
 }
 
 /// A key signature, as it sounds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KeySignature {
     /// The number of sharps, or of flats when negative.
     pub fifths: i8,

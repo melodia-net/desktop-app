@@ -1,46 +1,62 @@
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     ChordSymbol, ClefChange, Entry, Expression, Fraction, KeySignature, MarkId, MeasureId,
-    MeasureText, StaffId, Text, TimeSignature,
+    MeasureText, StaffId, Text, TimeSignature, is_default,
 };
 
 /// The number of layers in a staff.
 pub const LAYERS: usize = 4;
 
 /// One measure of the whole score, with the music of every staff.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Measure {
     /// Its identity.
     pub id: MeasureId,
     /// A time signature that starts here. The first measure of a piece needs
     /// one.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub time: Option<TimeSignature>,
     /// A key that starts here.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub key: Option<KeyChange>,
     /// The real length, when it differs from the time signature, as in a
     /// pickup.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub length: Option<Fraction>,
     /// Not counted when measures are numbered, as for a pickup.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub unnumbered: bool,
     /// The barline at its end.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub barline: Barline,
     /// A repeat starts here.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub repeat_start: bool,
     /// A repeat ends here, and the passage is played this many times in all.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub repeat_end: Option<u8>,
     /// An ending that starts here.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub ending: Option<Ending>,
     /// Signs and instructions for finding the way through the piece.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub navigation: Vec<Navigation>,
     /// Dynamics, tempo marks and other expressions.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub expressions: Vec<Expression>,
     /// Chord symbols.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub chords: Vec<ChordSymbol>,
     /// Other text.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub texts: Vec<MeasureText>,
     /// The music on each staff. A staff that is missing has an empty measure,
     /// printed as a whole rest.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub music: BTreeMap<StaffId, StaffMeasure>,
 }
 
@@ -73,43 +89,84 @@ impl Measure {
 }
 
 /// A key that starts at a measure.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KeyChange {
     /// The new key, as it sounds.
     pub key: KeySignature,
     /// Not printed, though it still applies.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub hidden: bool,
 }
 
 /// The music of one staff in one measure.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StaffMeasure {
     /// The four layers.
+    #[serde(default, skip_serializing_if = "is_default", with = "used_layers")]
     pub layers: [Layer; LAYERS],
     /// Clefs that take effect in this measure, in order of time.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub clefs: Vec<ClefChange>,
     /// A key for this staff alone. It holds until the staff's next one.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub key: Option<KeyChange>,
     /// A time signature for this staff alone. It holds until the staff's next
     /// one. The measure is still as long as the other staves'.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub time: Option<TimeSignature>,
 }
 
+/// Saves the layers up to the last one with music.
+mod used_layers {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::{LAYERS, Layer};
+
+    pub(super) fn serialize<S: Serializer>(
+        layers: &[Layer; LAYERS],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let used = layers.iter().rposition(|layer| !layer.is_empty());
+        layers[..used.map_or(0, |last| last + 1)].serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<[Layer; LAYERS], D::Error> {
+        let mut layers = Vec::<Layer>::deserialize(deserializer)?;
+        if layers.len() > LAYERS {
+            return Err(D::Error::custom("a staff has four layers"));
+        }
+        layers.resize_with(LAYERS, Layer::default);
+        layers
+            .try_into()
+            .map_err(|_| D::Error::custom("a staff has four layers"))
+    }
+}
+
 /// One of the four layers of a staff.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Layer {
     /// The first voice, from the start of the measure without gaps.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub first: Vec<Entry>,
     /// The second voice, which only exists where it is needed.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub second: Vec<Passage>,
 }
 
 /// A stretch of a second voice.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Passage {
     /// Where it starts, as time since the start of the measure.
     pub at: Fraction,
     /// The entries, without gaps.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub entries: Vec<Entry>,
 }
 
@@ -168,7 +225,8 @@ pub fn timed(start: Fraction, entries: &[Entry]) -> Vec<TimedEntry<'_>> {
 }
 
 /// The barline at the end of a measure.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Barline {
     /// One thin line.
     #[default]
@@ -192,34 +250,41 @@ pub enum Barline {
 }
 
 /// A first, second or later ending.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Ending {
     /// Its identity.
     pub id: MarkId,
     /// The passes it is played on, such as 1.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub passes: Vec<u8>,
     /// Text in place of the numbers.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub text: Option<Text>,
     /// How many measures it covers.
     pub measures: u16,
     /// Whether the bracket is closed at the end.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub closed: bool,
 }
 
 /// A sign or instruction for finding the way through the piece.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Navigation {
     /// Its identity.
     pub id: MarkId,
     /// What it means.
     pub kind: NavigationKind,
     /// The text that is printed, when it is not the usual one.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub text: Option<Text>,
 }
 
 /// The kinds of navigation. Signs apply at the start of their measure, and
 /// instructions at the end.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NavigationKind {
     /// The segno sign.
     Segno,
@@ -236,7 +301,8 @@ pub enum NavigationKind {
 }
 
 /// Where the music goes on to after a jump back.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Until {
     /// To the end.
     #[default]

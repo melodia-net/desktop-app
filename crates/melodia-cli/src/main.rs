@@ -9,15 +9,18 @@ use std::sync::Arc;
 
 use melodia_audio::{Renderer, SoundBank};
 use melodia_finale::{Import, Reader};
-use melodia_formats::{MusicXmlOptions, read_musicxml};
+use melodia_formats::{
+    MusicXmlOptions, compress_musicxml, read_melodia, read_musicxml, write_melodia, write_musicxml,
+};
 use melodia_model::Document;
 
 const HELP: &str = "\
 Usage:
   melodia-cli sound SCORE FILE.wav   Play a score into a sound file
+  melodia-cli convert SCORE RESULT   Turn a score into .melodia, .musicxml or .mxl
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
-A score is a MusicXML or Finale file.";
+A score is a Melodia, MusicXML or Finale file.";
 
 /// The instruments that come with Melodia.
 static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
@@ -35,6 +38,7 @@ fn main() -> ExitCode {
             let failed = files.iter().filter(|file| !inspect(file)).count();
             return ExitCode::from(u8::from(failed > 0));
         }
+        ["convert", score, file] => convert(score.as_ref(), file.as_ref()),
         ["sound", score, file] => sound(score.as_ref(), file.as_ref()),
         _ => {
             println!("Melodia {}\n\n{HELP}", env!("CARGO_PKG_VERSION"));
@@ -59,6 +63,9 @@ fn read(score: &Path) -> Result<Document, Box<dyn Error>> {
     {
         return Ok(read_finale(score)?.document);
     }
+    if extension.eq_ignore_ascii_case("melodia") {
+        return Ok(read_melodia(&std::fs::read(score)?)?);
+    }
     let import = read_musicxml(&std::fs::read(score)?, MusicXmlOptions::default())?;
     Ok(import.document)
 }
@@ -66,6 +73,32 @@ fn read(score: &Path) -> Result<Document, Box<dyn Error>> {
 fn read_finale(file: &Path) -> Result<Import, Box<dyn Error>> {
     let reader = Reader::find()?;
     Ok(melodia_finale::import(&std::fs::read(file)?, &reader)?)
+}
+
+/// Writes a score as another kind of file. MusicXML gets the first piece.
+fn convert(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
+    const SOFTWARE: &str = concat!("melodia-cli ", env!("CARGO_PKG_VERSION"));
+    let extension = file.extension().unwrap_or_default();
+    let is = |kind| extension.eq_ignore_ascii_case(kind);
+    if !["melodia", "musicxml", "mxl"].into_iter().any(is) {
+        return Err("The result has to end in .melodia, .musicxml or .mxl".into());
+    }
+    let document = read(score)?;
+    if is("melodia") {
+        std::fs::write(file, write_melodia(&document, SOFTWARE)?)?;
+        return Ok(());
+    }
+    let piece = document.pieces.first().ok_or("The score is empty")?;
+    let export = write_musicxml(&document, piece, SOFTWARE);
+    for (what, count) in &export.left_out {
+        eprintln!("Left out: {what:?} ({count})");
+    }
+    if is("mxl") {
+        std::fs::write(file, compress_musicxml(&export.xml)?)?;
+    } else {
+        std::fs::write(file, export.xml)?;
+    }
+    Ok(())
 }
 
 /// Plays the first piece of a score into a sound file.

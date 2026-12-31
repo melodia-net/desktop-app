@@ -12,8 +12,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-eframe = { workspace = true, features = ["wayland", "wgpu", "x11"] }
+eframe = { workspace = true, features = ["persistence", "wayland", "wgpu", "x11"] }
 melodia-app.workspace = true
+pollster.workspace = true
+rfd.workspace = true
 sys-locale.workspace = true
 winit.workspace = true
 

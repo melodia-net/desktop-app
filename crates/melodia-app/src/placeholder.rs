@@ -14,26 +14,51 @@ pub(crate) fn orchestral_score(pages: i32) -> Vec<Page> {
     (0..pages).map(page).collect()
 }
 
+/// The same kind of music as one long system, in strips that touch.
+pub(crate) fn orchestral_strips(count: i32) -> Vec<Page> {
+    let width = 2400;
+    (0..count)
+        .map(|number| {
+            let mut pen = Pen(Vec::new());
+            system(&mut pen, 0, width, 130, number);
+            Page {
+                width: Length::from_evpu(width),
+                height: Length::from_evpu(260 + (STAVES - 1) * STAFF_DISTANCE + 4 * SPACE),
+                instructions: pen.0,
+            }
+        })
+        .collect()
+}
+
 fn page(number: i32) -> Page {
     let (paper_width, paper_height) = (Length::from_mm(210), Length::from_mm(297));
-    let width = paper_width.units() / 64;
-    let (left, right) = (200, width - 170);
-    let mut pen = Pen(Vec::new());
+    let (left, right) = (200, paper_width.units() / 64 - 170);
     let top = 230;
+    let mut pen = Pen(Vec::new());
+    system(&mut pen, left, right, top, number);
+    let bottom = top + (STAVES - 1) * STAFF_DISTANCE + 4 * SPACE;
+    pen.line(left, top, left, bottom, 6);
+    // One mark per page number, to tell pages apart.
+    for mark in 0..=number % 10 {
+        pen.line(left + mark * 20, 130, left + mark * 20, 170, 6);
+    }
+    Page {
+        width: paper_width,
+        height: paper_height,
+        instructions: pen.0,
+    }
+}
+
+fn system(pen: &mut Pen, left: i32, right: i32, top: i32, number: i32) {
     let measure = (right - left) / MEASURES;
     for staff in 0..STAVES {
         let y = top + staff * STAFF_DISTANCE;
         for line in 0..5 {
             pen.line(left, y + line * SPACE, right, y + line * SPACE, 3);
         }
-        for bar in 0..=MEASURES {
-            pen.line(
-                left + bar * measure,
-                y,
-                left + bar * measure,
-                y + 4 * SPACE,
-                4,
-            );
+        for bar in 1..=MEASURES {
+            let x = left + bar * measure;
+            pen.line(x, y, x, y + 4 * SPACE, 4);
         }
         for bar in 0..MEASURES {
             let start = left + bar * measure + 40;
@@ -51,22 +76,6 @@ fn page(number: i32) -> Page {
                 pen.line(from, y - 34, from + (NOTES / 2 - 1) * step, y - 34, 12);
             }
         }
-    }
-    pen.line(
-        left,
-        top,
-        left,
-        top + (STAVES - 1) * STAFF_DISTANCE + 4 * SPACE,
-        6,
-    );
-    // One mark per page number, to tell pages apart.
-    for mark in 0..=number % 10 {
-        pen.line(left + mark * 20, 130, left + mark * 20, 170, 6);
-    }
-    Page {
-        width: paper_width,
-        height: paper_height,
-        instructions: pen.0,
     }
 }
 

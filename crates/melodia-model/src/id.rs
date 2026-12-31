@@ -1,9 +1,12 @@
+use serde::{Deserialize, Serialize};
+
 /// Hands out the identities in a document. Each number is used once.
 ///
 /// Selections, hand-made adjustments, slurs and undo all refer to things by
 /// identity, so an identity must stay with its thing for as long as it exists,
 /// and must never be used again.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Ids {
     last: u32,
 }
@@ -41,7 +44,10 @@ impl Ids {
 macro_rules! ids {
     ($($(#[$doc:meta])* $name:ident;)*) => {$(
         $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        #[serde(transparent)]
         pub struct $name(u32);
 
         impl From<u32> for $name {

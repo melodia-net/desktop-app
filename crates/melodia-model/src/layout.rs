@@ -1,29 +1,39 @@
 use std::collections::BTreeMap;
 
-use crate::{Element, Handle, LayoutId, Length, MarkId, MeasureId, PieceId, StaffId, Text};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Element, Handle, LayoutId, Length, MarkId, MeasureId, PieceId, StaffId, Text, is_default,
+};
 
 /// One way of putting the document on pages: the full score or a linked part.
 ///
 /// All layouts show the same music. What differs between them is stored here:
 /// the staves, the page format, the breaks and everything moved by hand.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Layout {
     /// Its identity.
     pub id: LayoutId,
     /// The name, such as "Score" or "Violin I".
+    #[serde(default, skip_serializing_if = "is_default")]
     pub name: Text,
     /// Paper, margins and size.
     pub page: PageFormat,
     /// The number of the first page.
     pub first_page_number: i32,
     /// Shows every instrument as it sounds instead of as it is written.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub concert_pitch: bool,
     /// How each piece is laid out. A piece that is missing uses the defaults.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub pieces: BTreeMap<PieceId, PieceLayout>,
     /// Text on the pages, such as the title and page numbers.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub texts: Vec<PageText>,
     /// What was moved by hand in this layout. A part first looks here, then in
     /// the score, which is always the first layout.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub adjustments: Adjustments,
 }
 
@@ -45,41 +55,55 @@ impl Layout {
 }
 
 /// How one piece is laid out.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PieceLayout {
     /// The staves that are shown, from top to bottom. All of them when not set.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub staves: Option<Vec<StaffId>>,
     /// Settings for the systems that start at these measures.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub systems: BTreeMap<MeasureId, SystemSettings>,
     /// Widths of measures set by hand, at full size.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub measure_widths: BTreeMap<MeasureId, Length>,
     /// Leaves out this piece.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub excluded: bool,
 }
 
 /// Settings for the system that starts at a measure. What is not set is
 /// automatic.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SystemSettings {
     /// Whether a system must start at this measure.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub start: SystemStart,
     /// Keeps the measures up to the next set start on this system.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub locked: bool,
     /// Space between the left margin and the system.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub indent_left: Option<Length>,
     /// Space between the system and the right margin.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub indent_right: Option<Length>,
     /// Distance from the bottom line of the system above, or from the top
     /// margin, to the top line of this one.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub distance: Option<Length>,
     /// Size in percent, on top of the page's.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub size: Option<u16>,
     /// Settings for single staves.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub staves: BTreeMap<StaffId, SystemStaff>,
 }
 
 /// Whether a system must start at a measure.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SystemStart {
     /// Only if it works out that way.
     #[default]
@@ -91,16 +115,20 @@ pub enum SystemStart {
 }
 
 /// Settings for one staff in one system.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SystemStaff {
     /// Distance from the top line of the system's first staff to this one's.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub distance: Option<Length>,
     /// Shows or hides the staff here.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub visible: Option<bool>,
 }
 
 /// Paper size, margins and the size of the music.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PageFormat {
     /// Width of the paper.
     pub width: Length,
@@ -119,7 +147,8 @@ pub struct PageFormat {
 }
 
 /// Space kept free at the edges of a page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[expect(missing_docs, reason = "the names say it all")]
 pub struct Margins {
     pub top: Length,
@@ -157,30 +186,38 @@ impl Default for PageFormat {
 }
 
 /// Text in a fixed place on one page or more.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PageText {
     /// Its identity.
     pub id: MarkId,
     /// The text.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub text: Text,
     /// What it is, which decides its default style.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub kind: PageTextKind,
     /// The first page it is on, counted from 1.
     pub first_page: u32,
     /// The last page it is on. All later pages when not set.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub last_page: Option<u32>,
     /// The side of the page.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub side: PageSide,
     /// Whether it is at the bottom of the page instead of the top.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub bottom: bool,
     /// Measured from the edge of the paper instead of the margin.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub from_edge: bool,
     /// Distance from there, to the right and downwards.
     pub offset: Offset,
 }
 
 /// What a page text is for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum PageTextKind {
     Title,
@@ -195,7 +232,8 @@ pub enum PageTextKind {
 }
 
 /// Where a text is across the page.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PageSide {
     /// At the left.
     #[default]
@@ -211,7 +249,8 @@ pub enum PageSide {
 }
 
 /// A distance to the right and downwards.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[expect(missing_docs, reason = "the names say it all")]
 pub struct Offset {
     pub x: Length,
@@ -222,8 +261,48 @@ pub struct Offset {
 ///
 /// Each move is measured from where automatic layout puts the thing, at full
 /// size. So it survives a new layout, and removing it resets the thing.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+///
+/// The control points of slurs and ties are different: they are measured from
+/// the ends of the curve, after those were moved. So a curve that was shaped by
+/// hand keeps its shape, whatever the automatic one would be. The shape of
+/// segment 0 is for a curve that is not split over systems.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "Vec<Move>", from = "Vec<Move>")]
 pub struct Adjustments(BTreeMap<(Element, Handle), Offset>);
+
+/// An adjustment as it is saved.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Move {
+    element: Element,
+    #[serde(default, skip_serializing_if = "is_default")]
+    handle: Handle,
+    by: Offset,
+}
+
+impl From<Adjustments> for Vec<Move> {
+    fn from(adjustments: Adjustments) -> Self {
+        let moves = adjustments.0.into_iter();
+        moves
+            .map(|((element, handle), by)| Move {
+                element,
+                handle,
+                by,
+            })
+            .collect()
+    }
+}
+
+impl From<Vec<Move>> for Adjustments {
+    fn from(moves: Vec<Move>) -> Self {
+        let moves = moves.into_iter();
+        Self(
+            moves
+                .map(|one| ((one.element, one.handle), one.by))
+                .collect(),
+        )
+    }
+}
 
 impl Adjustments {
     /// How far something was moved, if it was.

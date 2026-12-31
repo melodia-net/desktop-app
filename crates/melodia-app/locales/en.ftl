@@ -1,33 +1,86 @@
 menu-file = File
+menu-edit = Edit
 menu-document = Document
 menu-view = View
 menu-window = Window
 menu-help = Help
 
+file-open = Open…
+file-recent = Open recent
 file-exit = Exit
 
+edit-preferences = Preferences…
+
+view-scroll = Scroll View
+view-pages-single = Single pages
+view-pages-facing = Facing pages
+view-pages-rows = Pages in rows
 view-zoom-in = Zoom in
 view-zoom-out = Zoom out
-view-actual-size = 100%
+view-zoom-preset = { $percent }%
+view-zoom-to = Other zoom…
 view-fit-page = Fit in window
 view-fit-width = Fit width
 view-next-screen = Next screen
 view-previous-screen = Previous screen
+view-screen-left = One screen to the left
+view-screen-right = One screen to the right
 view-next-page = Next page
 view-previous-page = Previous page
 view-first-page = First page
 view-last-page = Last page
+view-go-to-page = Go to page…
 
 help-about = About { $app }
 
+about-title = { $app }
 about-version = Version { $version }
 about-licence = Free and open source, under the MIT licence.
-about-close = Close
 
 page-label = Page { $number } of { $count }
+score-label = Score
+
+key-page-up = Page Up
+key-page-down = Page Down
+key-home = Home
+key-end = End
 
 status-page = { $number } of { $count }
 status-zoom = { $percent }%
+status-opening = Opening { $name }…
+
+hint-hand-grabber = Hand Grabber: drag to move the page
+hint-zoom = Zoom: click to zoom in, Ctrl+click to zoom out
+
+ask-zoom-title = Zoom
+ask-zoom = Percent:
+ask-page-title = Go to page
+ask-page = Page:
+
+open-scores = Scores
+open-failed-title = This file did not open
+open-missing = The file is no longer there.
+open-unreadable = The file could not be read from the disk.
+open-unknown = This kind of file cannot be opened yet.
+open-damaged = The file is damaged.
+open-too-large = The file is too large to be a score.
+open-not-a-score = The file holds no score in a form that can be read.
+open-report-title = Please check this score
+open-report = The score is open, but not everything came across:
+open-left-out = { $count ->
+    [one] One item was left out.
+   *[other] { $count } items were left out.
+}
+
+preferences-title = Preferences
+preferences-language = Language
+language-system = Same as the computer
+preferences-theme = Colours
+theme-system = Same as the computer
+theme-light = Light
+theme-dark = Dark
+preferences-scale = Size of the interface
+preferences-zoom = Zoom on Ctrl+{ $key }
 
 palette-main = Main Tools
 palette-simple-entry = Simple Entry palette
@@ -81,6 +134,7 @@ note-eraser = Eraser
 dialog-ok = OK
 dialog-cancel = Cancel
 dialog-apply = Apply
+dialog-close = Close
 
 document-options = Document Options…
 document-options-title = Document Options

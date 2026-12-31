@@ -22,6 +22,7 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | arboard (clipboard) | 3.7.0 | MIT or Apache-2.0 | Yes. On Windows it uses clipboard-win, under the permissive BSL-1.0 |
 | AccessKit | 0.25.2 | MIT or Apache-2.0 | Yes |
 | rfd (file dialogs) | 0.18.0 | MIT | Yes |
+| serde, serde_json (settings) | 1.0 | MIT or Apache-2.0 | Yes |
 | cpal (sound) | 0.18.2 | Apache-2.0 | Yes, with its notice. ASIO stays off |
 | midir (MIDI devices) | 0.11.2 | MIT | Yes |
 | midly (MIDI files) | 0.5.3 | Unlicense | Yes. No release since January 2023, so we may replace it |

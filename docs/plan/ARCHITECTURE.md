@@ -36,7 +36,8 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-finale` | Reads `.musx` and `.mus`. The only place with C++ |
 | `melodia-app` | Tools, palettes, dialogs, shortcuts and settings, shared by desktop and web |
 | `melodia-desktop`, `melodia-web` | Thin programs for each platform |
-| `melodia-cli` | Batch convert, print and check. Also used by the tests |
+| `melodia-cli` | Batch convert, print, check and play into sound files. Also used by the tests |
+| `melodia-delay` | A separate small program that measures the delay from a key to its sound on a real computer |
 
 The model must support these from its first version, because they are the hardest to add later: several pieces in one document, styles shared between separate files, linked parts, four layers with two voices each, staff styles by region, and hand-made offsets that survive a new layout.
 
@@ -113,13 +114,13 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 | Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
 | Markdown | Write. Text with linked pictures |
 
-**Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices.
+**Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. What it cannot hold is counted, as with Finale files. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices. Its JSON is the score model itself, under the same names and with a version number, so nothing is lost and other programs can read it. A test compares it with a saved file, so the format cannot change unnoticed.
 
 **Finale files.** [finale-mus-reader](https://github.com/openmusx/finale-mus-reader) (MIT) says it reads `.mus` files from Finale 1 to 2012, with ossias the only score content it does not yet read. [musxdom](https://github.com/openmusx/musxdom) and [denigma](https://github.com/openmusx/denigma) (both MIT) cover `.musx` and already run in browsers. We read their document model directly rather than converting through MusicXML, because that keeps manual positions, page layout and staff styles.
 
 The C++ is a small helper program, `melodia-finale-reader`, in `crates/melodia-finale/reader`. It gets a file on its standard input and answers with JSON on its standard output. It has a memory limit and a time limit, and it opens no files itself, so a damaged file can stop the helper but not Melodia. Rust unpacks `.musx`, runs the helper and turns the answer into the model. What does not fit the model is counted in a report.
 
-Every one of about 1,100 sample files in finale-mus-reader can be read, from Finale 1 to 27. In the 547 that exist both as `.mus` and as Finale 27's own conversion, all pitches and times are the same. Those files are tiny, so 62 full-length scores by one composer were tried too, from solo parts to an orchestral score of 37,000 notes. All of them open, no note is missing, and every note starts when it does in Finale. How they look on the page is still **(to prove)**. Known gaps: the hand-made curves of slurs become automatic, ossias and older page layouts are not read from `.mus`, and drawn shapes, fretboards and changes made only in a linked part are not brought over yet.
+Every one of about 1,100 sample files in finale-mus-reader can be read, from Finale 1 to 27. In the 547 that exist both as `.mus` and as Finale 27's own conversion, all pitches and times are the same. Those files are tiny, so 55 scores and 7 blank templates by one composer were tried too, from solo parts to an orchestral score of 37,000 notes. All of them open, no note is missing, and every note starts when it does in Finale. How they look on the page is still **(to prove)**. Known gaps: curves made by hand for slurs over two systems become automatic, ossias and older page layouts are not read from `.mus`, and drawn shapes, fretboards and changes made only in a linked part are not brought over yet.
 
 ### Print and PDF
 

@@ -1,33 +1,86 @@
 menu-file = Fichier
+menu-edit = Édition
 menu-document = Document
 menu-view = Affichage
 menu-window = Fenêtre
 menu-help = Aide
 
+file-open = Ouvrir…
+file-recent = Ouvrir un fichier récent
 file-exit = Quitter
 
+edit-preferences = Préférences…
+
+view-scroll = Vue déroulante
+view-pages-single = Pages seules
+view-pages-facing = Pages en vis-à-vis
+view-pages-rows = Pages en rangées
 view-zoom-in = Zoom avant
 view-zoom-out = Zoom arrière
-view-actual-size = 100 %
+view-zoom-preset = { $percent } %
+view-zoom-to = Autre zoom…
 view-fit-page = Ajuster à la fenêtre
 view-fit-width = Ajuster à la largeur
 view-next-screen = Écran suivant
 view-previous-screen = Écran précédent
+view-screen-left = Un écran à gauche
+view-screen-right = Un écran à droite
 view-next-page = Page suivante
 view-previous-page = Page précédente
 view-first-page = Première page
 view-last-page = Dernière page
+view-go-to-page = Aller à la page…
 
 help-about = À propos
 
+about-title = { $app }
 about-version = Version { $version }
 about-licence = Libre et open source, sous licence MIT.
-about-close = Fermer
 
 page-label = Page { $number } sur { $count }
+score-label = Partition
+
+key-page-up = Pg préc.
+key-page-down = Pg suiv.
+key-home = Début
+key-end = Fin
 
 status-page = { $number } sur { $count }
 status-zoom = { $percent } %
+status-opening = Ouverture de { $name }…
+
+hint-hand-grabber = Main : glisser pour déplacer la page
+hint-zoom = Zoom : cliquer pour agrandir, Ctrl+clic pour réduire
+
+ask-zoom-title = Zoom
+ask-zoom = Pourcentage :
+ask-page-title = Aller à la page
+ask-page = Page :
+
+open-scores = Partitions
+open-failed-title = Ce fichier ne s’est pas ouvert
+open-missing = Le fichier n’est plus là.
+open-unreadable = Le fichier n’a pas pu être lu sur le disque.
+open-unknown = Ce type de fichier ne peut pas encore être ouvert.
+open-damaged = Le fichier est endommagé.
+open-too-large = Le fichier est trop grand pour être une partition.
+open-not-a-score = Le fichier ne contient pas de partition lisible.
+open-report-title = Partition à vérifier
+open-report = La partition est ouverte, mais tout n’a pas été repris :
+open-left-out = { $count ->
+    [one] { $count } élément a été laissé de côté.
+   *[other] { $count } éléments ont été laissés de côté.
+}
+
+preferences-title = Préférences
+preferences-language = Langue
+language-system = Celle de l’ordinateur
+preferences-theme = Couleurs
+theme-system = Celles de l’ordinateur
+theme-light = Clair
+theme-dark = Sombre
+preferences-scale = Taille de l’interface
+preferences-zoom = Zoom de Ctrl+{ $key }
 
 palette-main = Outils principaux
 palette-simple-entry = Palette de saisie simple
@@ -81,6 +134,7 @@ note-eraser = Gomme
 dialog-ok = OK
 dialog-cancel = Annuler
 dialog-apply = Appliquer
+dialog-close = Fermer
 
 document-options = Options du document…
 document-options-title = Options du document

@@ -5,51 +5,94 @@
 
 mod action;
 mod canvas;
+mod dialog;
+mod file;
 mod icon;
 mod measure;
+mod menu;
 mod options;
 mod page;
 mod palette;
 mod placeholder;
+mod preferences;
+mod prompt;
+mod sheet;
 mod text;
 mod theme;
 mod tool;
 
+use std::sync::mpsc::Receiver;
+
 use action::Action;
-use canvas::Canvas;
+use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
+use file::Delivery;
 use fluent_bundle::FluentArgs;
 use melodia_engrave::Page;
+use melodia_formats::{MusicXmlError, MusicXmlOptions, read_musicxml};
 use melodia_model::Document;
 use options::OptionsDialog;
 use palette::Palettes;
+use preferences::{Preferences, PreferencesDialog};
+use prompt::{Prompt, Question};
+use sheet::Arrangement;
 use text::Text;
-use tool::Selected;
+use tool::{Selected, Tool};
+
+pub use file::{Files, Inbox, Message, Opened, Read, Reader};
 
 /// The name of the product, as people see it.
 pub const NAME: &str = "Melodia";
 
+/// What the program around the app brings along.
+pub struct Setup {
+    /// The languages that someone prefers, best first.
+    pub languages: Vec<String>,
+    /// What [`App::save`] returned in an earlier run.
+    pub saved: Option<String>,
+    /// How to get at files.
+    pub files: Box<dyn Files>,
+    /// Readers for more kinds of files than `MusicXML`.
+    pub readers: Vec<Reader>,
+    /// Opens a made-up 100-page score, with the palettes and the dialog that
+    /// still wait for editing. They change no music.
+    pub interface_proof: bool,
+}
+
 /// The whole Melodia window.
 pub struct App {
     text: Text,
+    system_languages: Vec<String>,
+    preferences: Preferences,
+    files: Box<dyn Files>,
+    inbox: Inbox,
+    deliveries: Receiver<Delivery>,
+    /// The file being read now.
+    opening: Option<String>,
     pages: Vec<Page>,
-    canvas: Canvas,
-    about_open: bool,
-    proof: Option<Proof>,
-}
-
-/// Interface that is not ready for music yet.
-struct Proof {
+    page_view: Canvas,
+    /// The score as one long system, if it can be shown that way.
+    strips: Vec<Page>,
+    scroll_view: Canvas,
     palettes: Palettes,
     selected: Selected,
-    options: OptionsDialog,
+    preferences_dialog: PreferencesDialog,
+    prompt: Option<Prompt>,
+    notice: Option<Notice>,
+    about_open: bool,
+    proof: Option<OptionsDialog>,
+}
+
+/// What a dialog says after opening a file.
+enum Notice {
+    Failed { name: String, reason: Message },
+    Warnings(Vec<Message>),
 }
 
 impl App {
-    /// Creates the app with an empty score, in the first of the `languages`
-    /// that Melodia has.
+    /// Creates the app with an empty score.
     #[must_use]
-    pub fn new(ctx: &egui::Context, languages: &[String]) -> Self {
+    pub fn new(ctx: &egui::Context, setup: Setup) -> Self {
         ctx.options_mut(|options| {
             // These shortcuts zoom the score. By default egui scales the interface.
             options.zoom_with_keyboard = false;
@@ -59,33 +102,63 @@ impl App {
             }
         });
         theme::apply(ctx);
+        let preferences = Preferences::read(setup.saved.as_deref());
+        preferences.apply(ctx);
+
+        let mut readers = vec![Reader {
+            extensions: &["musicxml", "mxl", "xml"],
+            read: Box::new(open_musicxml),
+        }];
+        readers.extend(setup.readers);
+        let (inbox, deliveries) = Inbox::new(ctx, readers);
+        let proof = setup.interface_proof;
         Self {
-            text: Text::new(languages),
-            pages: melodia_engrave::layout(&Document::default()),
-            canvas: Canvas::new(),
+            text: language(&preferences, &setup.languages),
+            system_languages: setup.languages,
+            files: setup.files,
+            inbox,
+            deliveries,
+            opening: None,
+            pages: if proof {
+                placeholder::orchestral_score(100)
+            } else {
+                melodia_engrave::layout(&Document::default())
+            },
+            page_view: Canvas::new(preferences.arrangement),
+            strips: if proof {
+                placeholder::orchestral_strips(150)
+            } else {
+                Vec::new()
+            },
+            scroll_view: Canvas::new(Arrangement::Strips),
+            palettes: Palettes::new(proof, &preferences.palettes),
+            preferences,
+            selected: Selected::default(),
+            preferences_dialog: PreferencesDialog::default(),
+            prompt: None,
+            notice: None,
             about_open: false,
-            proof: None,
+            proof: proof.then(OptionsDialog::new),
         }
     }
 
-    /// Creates the app with a made-up 100-page score, and with the palettes and
-    /// the dialog that still wait for editing. It shows whether the interface
-    /// toolkit is good enough, and changes no music.
+    /// Everything to remember for the next run.
     #[must_use]
-    pub fn interface_proof(ctx: &egui::Context, languages: &[String]) -> Self {
-        Self {
-            pages: placeholder::orchestral_score(100),
-            proof: Some(Proof {
-                palettes: Palettes::new(),
-                selected: Selected::default(),
-                options: OptionsDialog::new(),
-            }),
-            ..Self::new(ctx, languages)
-        }
+    pub fn save(&self) -> String {
+        let mut preferences = self.preferences.clone();
+        self.palettes.save(&mut preferences.palettes);
+        preferences.write()
+    }
+
+    /// Opens the score at a path, as if it were chosen in the menu.
+    pub fn load(&self, path: &str) {
+        self.files.load(path, self.inbox.clone());
     }
 
     /// Shows one frame.
     pub fn ui(&mut self, ui: &mut Ui) {
+        self.receive(ui.ctx());
+        self.take_dropped_files(ui.ctx());
         // A dialog keeps the keyboard to itself.
         if ui.memory(|memory| memory.top_modal_layer().is_none()) {
             for action in action::pressed(ui.ctx()) {
@@ -94,140 +167,275 @@ impl App {
         }
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
-        if let Some(proof) = &mut self.proof {
-            proof.palettes.show(ui, &self.text, &mut proof.selected);
-        }
-        self.canvas.show(ui, &self.text, &self.pages);
-        if let Some(proof) = &mut self.proof {
-            proof.options.show(ui.ctx(), &self.text);
-        }
-        if self.about_open {
-            self.about(ui.ctx());
+        self.palettes.show(ui, &self.text, &mut self.selected);
+
+        let pointer = match self.selected.tool {
+            Tool::HandGrabber => Pointer::Pan,
+            Tool::Zoom => Pointer::Zoom,
+            _ => Pointer::Select,
+        };
+        let (canvas, pages) = if self.in_scroll_view() {
+            (&mut self.scroll_view, &self.strips)
+        } else {
+            (&mut self.page_view, &self.pages)
+        };
+        canvas.show(ui, &self.text, pages, pointer);
+        self.dialogs(ui.ctx());
+    }
+
+    fn in_scroll_view(&self) -> bool {
+        self.preferences.scroll_view && !self.strips.is_empty()
+    }
+
+    fn canvas(&mut self) -> &mut Canvas {
+        if self.in_scroll_view() {
+            &mut self.scroll_view
+        } else {
+            &mut self.page_view
         }
     }
 
     fn run(&mut self, ctx: &egui::Context, action: Action) {
         match action {
-            Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            Action::ZoomIn => self.canvas.zoom_in(),
-            Action::ZoomOut => self.canvas.zoom_out(),
-            Action::ActualSize => self.canvas.zoom_to(1.0),
-            Action::FitPage => self.canvas.fit_page(),
-            Action::FitWidth => self.canvas.fit_width(),
-            Action::NextScreen => self.canvas.scroll_screens(1.0),
-            Action::PreviousScreen => self.canvas.scroll_screens(-1.0),
-            Action::NextPage => self.canvas.go_to_page(self.canvas.current_page() + 1),
-            Action::PreviousPage => {
-                let page = self.canvas.current_page().saturating_sub(1);
-                self.canvas.go_to_page(page);
+            Action::Open => {
+                let extensions = self.inbox.extensions();
+                let kind = self.text.get("open-scores");
+                self.files.choose(&kind, &extensions, self.inbox.clone());
             }
-            Action::FirstPage => self.canvas.go_to_page(0),
-            Action::LastPage => self.canvas.go_to_end(),
+            Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Action::Preferences => self.preferences_dialog.open(&self.preferences),
+            Action::SwitchView => {
+                if !self.strips.is_empty() {
+                    self.preferences.scroll_view = !self.preferences.scroll_view;
+                }
+            }
+            Action::PagesSingle => self.arrange(Arrangement::Single),
+            Action::PagesFacing => self.arrange(Arrangement::Facing),
+            Action::PagesRows => self.arrange(Arrangement::Rows),
+            Action::ZoomIn => self.canvas().zoom_in(),
+            Action::ZoomOut => self.canvas().zoom_out(),
+            Action::Zoom(index) => {
+                let percent = self.preferences.zooms[index];
+                self.canvas().zoom_to(from_percent(percent));
+            }
+            Action::ZoomTo => {
+                let now = to_percent(self.canvas().scale());
+                self.prompt = Some(Prompt::new(Question::Zoom, now, 1600));
+            }
+            Action::FitPage => self.canvas().fit_page(),
+            Action::FitWidth => self.canvas().fit_width(),
+            Action::NextScreen => self.canvas().go(Move::Screens(0.0, 1.0)),
+            Action::PreviousScreen => self.canvas().go(Move::Screens(0.0, -1.0)),
+            Action::ScreenLeft if self.in_scroll_view() => self.canvas().go(Move::Start),
+            Action::ScreenRight if self.in_scroll_view() => self.canvas().go(Move::End),
+            Action::ScreenLeft => self.canvas().go(Move::Screens(-1.0, 0.0)),
+            Action::ScreenRight => self.canvas().go(Move::Screens(1.0, 0.0)),
+            Action::NextPage if self.in_scroll_view() => {
+                self.canvas().go(Move::Screens(0.0, 1.0));
+            }
+            Action::PreviousPage if self.in_scroll_view() => {
+                self.canvas().go(Move::Screens(0.0, -1.0));
+            }
+            Action::NextPage => self.canvas().go(Move::NextRow),
+            Action::PreviousPage => self.canvas().go(Move::PreviousRow),
+            Action::FirstPage => self.canvas().go(Move::Start),
+            Action::LastPage => self.canvas().go(Move::End),
+            Action::GoToPage => {
+                let count = u32::try_from(self.pages.len()).unwrap_or(u32::MAX);
+                let now = u32::try_from(self.page_view.current_page() + 1).unwrap_or(1);
+                self.prompt = Some(Prompt::new(Question::Page, now, count));
+            }
             Action::DocumentOptions => {
-                if let Some(proof) = &mut self.proof {
-                    proof.options.open();
+                if let Some(options) = &mut self.proof {
+                    options.open();
                 }
             }
             Action::About => self.about_open = true,
         }
     }
 
-    fn menu(&mut self, ui: &mut Ui) {
-        let mut chosen = None;
-        egui::MenuBar::new().ui(ui, |ui| {
-            let mut menu = |ui: &mut Ui, name, groups: &[&[Action]]| {
-                ui.menu_button(self.text.get(name), |ui| {
-                    chosen = chosen.or(menu_items(ui, &self.text, groups));
-                });
-            };
-            // A browser tab is closed by the browser.
-            if cfg!(not(target_arch = "wasm32")) {
-                menu(ui, "menu-file", &[&[Action::Exit]]);
+    fn arrange(&mut self, arrangement: Arrangement) {
+        self.preferences.arrangement = arrangement;
+        self.page_view.arrange(arrangement);
+    }
+
+    /// Takes scores that were read since the last frame.
+    fn receive(&mut self, ctx: &egui::Context) {
+        while let Ok(delivery) = self.deliveries.try_recv() {
+            match delivery {
+                Delivery::Started { name } => self.opening = Some(name),
+                Delivery::Done { name, path, result } => {
+                    self.opening = None;
+                    match result {
+                        Ok(opened) => self.show_score(ctx, &name, path, *opened),
+                        Err(reason) => self.notice = Some(Notice::Failed { name, reason }),
+                    }
+                }
             }
-            if self.proof.is_some() {
-                menu(ui, "menu-document", &[&[Action::DocumentOptions]]);
-            }
-            let view: &[&[Action]] = &[
-                &[Action::ZoomIn, Action::ZoomOut, Action::ActualSize],
-                &[Action::FitPage, Action::FitWidth],
-                &[
-                    Action::NextPage,
-                    Action::PreviousPage,
-                    Action::FirstPage,
-                    Action::LastPage,
-                ],
-            ];
-            menu(ui, "menu-view", view);
-            if let Some(proof) = &mut self.proof {
-                ui.menu_button(self.text.get("menu-window"), |ui| {
-                    proof.palettes.menu(ui, &self.text);
-                });
-            }
-            menu(ui, "menu-help", &[&[Action::About]]);
-        });
-        if let Some(action) = chosen {
-            self.run(ui.ctx(), action);
         }
     }
 
-    fn status(&self, ui: &mut Ui) {
+    fn show_score(
+        &mut self,
+        ctx: &egui::Context,
+        name: &str,
+        path: Option<String>,
+        opened: Opened,
+    ) {
+        self.pages = melodia_engrave::layout(&opened.document);
+        self.strips.clear();
+        self.page_view.show_new_score();
+        self.scroll_view.show_new_score();
+        if let Some(path) = path {
+            self.preferences.add_recent(&path);
+        }
+        if !opened.warnings.is_empty() {
+            self.notice = Some(Notice::Warnings(opened.warnings));
+        }
+        let title = format!("{name} - {NAME}");
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+    }
+
+    fn take_dropped_files(&self, ctx: &egui::Context) {
+        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        // One score is open at a time, so the first one wins.
+        if let Some(file) = dropped.into_iter().next() {
+            self.files.take_dropped(file, self.inbox.clone());
+        }
+    }
+
+    fn status(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            if let Some(proof) = &self.proof {
-                let tool = tool::TOOLS
-                    .iter()
-                    .find(|item| proof.selected.has(item.choice));
-                if let Some(item) = tool {
-                    ui.label(self.text.get(item.name));
-                }
+            if let Some(name) = &self.opening {
+                ui.spinner();
+                let mut values = FluentArgs::new();
+                values.set("name", name.as_str());
+                ui.label(self.text.get_with("status-opening", &values));
+            } else {
+                ui.label(self.text.get(self.selected.tool_hint()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut values = FluentArgs::new();
-                values.set("percent", f64::from((self.canvas.scale() * 100.0).round()));
-                ui.label(self.text.get_with("status-zoom", &values));
+                values.set("percent", to_percent(self.canvas().scale()));
+                let zoom = self.text.get_with("status-zoom", &values);
+                if ui.add(egui::Button::new(zoom).frame(false)).clicked() {
+                    self.run(ui.ctx(), Action::ZoomTo);
+                }
+                if self.in_scroll_view() {
+                    return;
+                }
                 ui.separator();
                 let mut values = FluentArgs::new();
-                values.set("number", self.canvas.current_page() + 1);
+                values.set("number", self.page_view.current_page() + 1);
                 values.set("count", self.pages.len());
-                ui.label(self.text.get_with("status-page", &values));
+                let page = self.text.get_with("status-page", &values);
+                if ui.add(egui::Button::new(page).frame(false)).clicked() {
+                    self.run(ui.ctx(), Action::GoToPage);
+                }
             });
         });
     }
 
-    fn about(&mut self, ctx: &egui::Context) {
-        let dialog = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
-            ui.heading(NAME);
-            let mut values = FluentArgs::new();
-            values.set("version", env!("CARGO_PKG_VERSION"));
-            ui.label(self.text.get_with("about-version", &values));
-            ui.label(self.text.get("about-licence"));
-            ui.add_space(8.0);
-            ui.button(self.text.get("about-close")).clicked()
-        });
-        if dialog.inner || dialog.should_close() {
-            self.about_open = false;
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(options) = &mut self.proof {
+            options.show(ctx, &self.text);
+        }
+        if let Some(new) = self.preferences_dialog.show(ctx, &self.text) {
+            // A score may have finished opening behind the dialog.
+            let recent = std::mem::take(&mut self.preferences.recent);
+            self.preferences = Preferences { recent, ..new };
+            self.preferences.apply(ctx);
+            self.text = language(&self.preferences, &self.system_languages);
+        }
+        if let Some(prompt) = &mut self.prompt
+            && let Some(answer) = prompt.show(ctx, &self.text)
+        {
+            self.prompt = None;
+            match answer {
+                Some((Question::Zoom, percent)) => self.canvas().zoom_to(from_percent(percent)),
+                Some((Question::Page, number)) => {
+                    self.preferences.scroll_view = false;
+                    self.page_view.go(Move::Page(number as usize - 1));
+                }
+                None => {}
+            }
+        }
+        if let Some(notice) = &self.notice
+            && show_notice(ctx, &self.text, notice)
+        {
+            self.notice = None;
+        }
+        if self.about_open {
+            self.about_open = !dialog::inform(ctx, &self.text, "about", 280.0, |ui| {
+                let mut values = FluentArgs::new();
+                values.set("version", env!("CARGO_PKG_VERSION"));
+                ui.label(self.text.get_with("about-version", &values));
+                ui.label(self.text.get("about-licence"));
+            });
         }
     }
 }
 
-/// Shows menu items in groups, with their shortcuts, and returns the one chosen.
-fn menu_items(ui: &mut Ui, text: &Text, groups: &[&[Action]]) -> Option<Action> {
-    let mut chosen = None;
-    // About is the one item with the name in it.
-    let mut values = FluentArgs::new();
-    values.set("app", NAME);
-    for (index, group) in groups.iter().enumerate() {
-        if index > 0 {
-            ui.separator();
-        }
-        for action in *group {
-            let mut item = egui::Button::new(text.get_with(action.name(), &values));
-            if let Some(shortcut) = action.shortcut() {
-                item = item.shortcut_text(ui.ctx().format_shortcut(&shortcut));
-            }
-            if ui.add(item).clicked() {
-                chosen = Some(*action);
-            }
-        }
+fn show_notice(ctx: &egui::Context, text: &Text, notice: &Notice) -> bool {
+    match notice {
+        Notice::Failed { name, reason } => dialog::inform(ctx, text, "open-failed", 380.0, |ui| {
+            ui.strong(name);
+            ui.label(text.message(reason));
+        }),
+        Notice::Warnings(warnings) => dialog::inform(ctx, text, "open-report", 440.0, |ui| {
+            ui.label(text.get("open-report"));
+            egui::ScrollArea::vertical()
+                .max_height(260.0)
+                .show(ui, |ui| {
+                    for warning in warnings {
+                        ui.label(format!("•  {}", text.message(warning)));
+                    }
+                });
+        }),
     }
-    chosen
+}
+
+fn language(preferences: &Preferences, system: &[String]) -> Text {
+    match &preferences.language {
+        Some(language) => Text::new(std::slice::from_ref(language)),
+        None => Text::new(system),
+    }
+}
+
+fn open_musicxml(contents: &[u8]) -> Result<Opened, Message> {
+    let import = read_musicxml(contents, MusicXmlOptions::default()).map_err(|error| {
+        Message::new(match error {
+            MusicXmlError::NotAScore | MusicXmlError::NoScore => "open-not-a-score",
+            MusicXmlError::TooLarge => "open-too-large",
+            MusicXmlError::Archive(_) | MusicXmlError::Encoding | MusicXmlError::Xml(_) => {
+                "open-damaged"
+            }
+        })
+    })?;
+    let left_out = import.left_out.values().sum();
+    let warnings = if left_out == 0 {
+        Vec::new()
+    } else {
+        vec![Message {
+            key: "open-left-out",
+            count: Some(left_out),
+        }]
+    };
+    Ok(Opened {
+        document: import.document,
+        warnings,
+    })
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the scale is between 0.1 and 16"
+)]
+fn to_percent(scale: f32) -> u32 {
+    (scale * 100.0).round() as u32
+}
+
+fn from_percent(percent: u32) -> f32 {
+    f32::from(u16::try_from(percent).unwrap_or(u16::MAX)) / 100.0
 }

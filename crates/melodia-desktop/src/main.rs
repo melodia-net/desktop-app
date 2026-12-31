@@ -3,10 +3,14 @@
 // Without this, Windows opens a console behind the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod files;
 mod keyboard;
 
 use eframe::egui;
 use winit::event_loop::EventLoop;
+
+/// Where the settings are kept in eframe's storage.
+const SETTINGS: &str = "settings";
 
 struct Desktop(melodia_app::App);
 
@@ -14,11 +18,23 @@ impl eframe::App for Desktop {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.0.ui(ui);
     }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(SETTINGS, self.0.save());
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
 }
 
 fn main() -> eframe::Result {
     // Opens a made-up score to try unfinished parts of the interface with.
-    let proof = std::env::args().any(|argument| argument == "--interface-proof");
+    let proof = std::env::args_os().any(|argument| argument == "--interface-proof");
+    // Double-clicking a score starts Melodia with its path.
+    let score = std::env::args_os()
+        .skip(1)
+        .find(|argument| !argument.to_string_lossy().starts_with("--"));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(melodia_app::NAME)
@@ -34,13 +50,23 @@ fn main() -> eframe::Result {
         melodia_app::NAME,
         options,
         Box::new(move |creation| {
-            let languages: Vec<String> = sys_locale::get_locales().collect();
-            let start = if proof {
-                melodia_app::App::interface_proof
-            } else {
-                melodia_app::App::new
-            };
-            Ok(Box::new(Desktop(start(&creation.egui_ctx, &languages))))
+            let saved = creation
+                .storage
+                .and_then(|storage| storage.get_string(SETTINGS));
+            let app = melodia_app::App::new(
+                &creation.egui_ctx,
+                melodia_app::Setup {
+                    languages: sys_locale::get_locales().collect(),
+                    saved,
+                    files: Box::new(files::DesktopFiles::new(creation)),
+                    readers: Vec::new(),
+                    interface_proof: proof,
+                },
+            );
+            if let Some(score) = &score {
+                app.load(&score.to_string_lossy());
+            }
+            Ok(Box::new(Desktop(app)))
         }),
         &events,
     );
