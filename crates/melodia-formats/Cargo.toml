@@ -10,3 +10,8 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+melodia-model.workspace = true
+roxmltree.workspace = true
+zip.workspace = true
