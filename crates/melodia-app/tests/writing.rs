@@ -429,3 +429,95 @@ fn speedy_entry_goes_where_someone_clicks() {
     let full = "C5+G5:q D5:q E5:e F5:q -:e | G5:h A5:h | ";
     assert_eq!(saved(&mut window, &disk), full);
 }
+
+fn double_click_at(window: &mut Window, at: egui::Pos2) {
+    window.hover_at(at);
+    // The click before this must not count as one of the two.
+    window.run_steps(20);
+    window.run();
+    for pressed in [true, false, true, false] {
+        window.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        window.step();
+    }
+    window.run();
+}
+
+/// Clicks with a key held down.
+fn click_holding(window: &mut Window, key: Key, at: egui::Pos2) {
+    window.key_down(key);
+    window.step();
+    click_at(window, at, Modifiers::NONE);
+    window.key_up(key);
+    window.run();
+}
+
+#[test]
+fn a_new_time_signature_bars_the_music_again() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Time Signature");
+    let first = on_staff(&window, &tune, 0, 0.5, 4);
+    double_click_at(&mut window, first);
+    click(&mut window, "3/4");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    let barred = "C5:q D5:q E5:q | F5:q G5:h | A5:h -:q";
+    assert_eq!(saved(&mut window, &disk), barred);
+
+    // The same with a key and a click, in one measure without a dialog.
+    let now = document(&mut window, &disk);
+    let third = on_staff(&window, &now, 2, 0.5, 4);
+    click_holding(&mut window, Key::Num4, third);
+    let last = document(&mut window, &disk);
+    let time = last.pieces[0].measures[2].time.as_ref().unwrap();
+    assert_eq!(time.length(), melodia_model::Fraction::WHOLE);
+
+    // The hyphen writes the last one again.
+    let first = on_staff(&window, &last, 0, 0.5, 4);
+    click_holding(&mut window, Key::Minus, first);
+    let last = document(&mut window, &disk);
+    let time = last.pieces[0].measures[0].time.as_ref().unwrap();
+    assert_eq!(time.length(), melodia_model::Fraction::WHOLE);
+}
+
+#[test]
+fn keys_and_clefs_come_from_their_dialogs() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Key Signature");
+    let second = on_staff(&window, &tune, 1, 0.5, 4);
+    double_click_at(&mut window, second);
+    for _ in 0..2 {
+        click(&mut window, "One sharp more, or one flat fewer");
+    }
+    click(&mut window, "OK");
+    let raised = "C5:q D5:q E5:q F5:q | A5:h B5:h | ";
+    assert_eq!(saved(&mut window, &disk), raised);
+
+    click(&mut window, "Clef");
+    let now = document(&mut window, &disk);
+    let first = on_staff(&window, &now, 0, 0.5, 4);
+    double_click_at(&mut window, first);
+    click(&mut window, "Alto clef");
+    click(&mut window, "OK");
+    let now = document(&mut window, &disk);
+    assert_eq!(now.pieces[0].staves[0].clef, melodia_model::Clef::ALTO);
+    assert_eq!(music(&now), raised);
+
+    // Shift assigns a clef to a key, which writes it between the notes.
+    press(&mut window, Modifiers::SHIFT, Key::X);
+    click(&mut window, "Tenor clef");
+    click(&mut window, "OK");
+    let third = over_note(&window, &now, 2, 4);
+    click_holding(&mut window, Key::X, third);
+    let now = document(&mut window, &disk);
+    let staff = now.pieces[0].staves[0].id;
+    let clefs = &now.pieces[0].measures[0].music[&staff].clefs;
+    let half = melodia_model::Fraction::new(1, 2);
+    assert_eq!(clefs[0].at, half);
+    assert_eq!(clefs[0].clef, melodia_model::Clef::TENOR);
+}
