@@ -32,6 +32,13 @@ if ($FinaleReader) {
 Copy-Item target/release/melodia.exe $files
 Copy-Item LICENSE "$files/licences/$name.txt"
 Copy-Item crates/melodia-audio/sounds/MuseScore_General_Lite.LICENSE.txt "$files/licences/sounds.txt"
+# The fonts inside the program. Each folder of fonts holds its licence.
+foreach ($folder in Get-ChildItem crates/*/fonts -Recurse -Include *.otf, *.ttf | Select-Object -ExpandProperty Directory -Unique) {
+    $licence = Get-Item "$folder/*OFL.txt"
+    if (-not $licence) { throw "No licence for the fonts in $folder" }
+    $font = $folder.Name -eq 'fonts' ? ($licence.BaseName -replace '-OFL$', '') : $folder.Name
+    Copy-Item $licence "$files/licences/font-$($font.ToLower()).txt"
+}
 cargo about generate --locked --fail --manifest-path crates/melodia-desktop/Cargo.toml --config packaging/about.toml --output-file "$files/licences/libraries.txt" packaging/about.hbs
 
 foreach ($program in Get-ChildItem $files -Filter *.exe) {

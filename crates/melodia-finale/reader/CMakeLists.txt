@@ -15,7 +15,8 @@ set(BUILD_SHARED_LIBS OFF)
 if(MSVC)
     # The program must run on a computer without Visual C++'s libraries.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    add_compile_options(/utf-8 /bigobj /Zc:__cplusplus /Zc:preprocessor)
+    # Without /MP, Visual Studio compiles the files of a library one by one.
+    add_compile_options(/MP /utf-8 /bigobj /Zc:__cplusplus /Zc:preprocessor)
     add_compile_definitions(NOMINMAX)
 endif()
 
