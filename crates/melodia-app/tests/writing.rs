@@ -18,6 +18,8 @@ fn open(language: &str) -> (Window, Disk) {
         ..setup(language, false)
     };
     let builder = Harness::builder().with_size([1200.0, 800.0]);
+    // Quick enough for double-clicks.
+    let builder = builder.with_step_dt(0.02).with_max_steps(100);
     (common::open(builder, setup), disk)
 }
 
@@ -355,4 +357,75 @@ fn some_notes_are_dragged_transposed_and_carried() {
     click(&mut window, "Edit");
     click(&mut window, "Clear All Items Backspace");
     assert_eq!(saved(&mut window, &disk), " | G5:h A5:h | ");
+}
+
+#[test]
+fn speedy_entry_writes_with_numbers() {
+    let (mut window, disk) = open("en");
+    click(&mut window, "Speedy Entry");
+    // The crossbar starts on the middle line.
+    let first = [Key::Num5, Key::ArrowUp, Key::Num5, KEYPAD[6], Key::Num7];
+    keys(&mut window, &first);
+    assert_eq!(saved(&mut window, &disk), "B4:q C5:q C5:h | C5:w | ");
+    keys(&mut window, &[Key::ArrowLeft, Key::ArrowLeft]);
+    keys(
+        &mut window,
+        &[Key::S, Key::ArrowUp, Key::ArrowUp, Key::Enter],
+    );
+    assert_eq!(
+        saved(&mut window, &disk),
+        "B4:q C5:q C5#+E5:h | C5:w | ".replace("C5#", "C#5")
+    );
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    let before = "B4:q C5:q C5:h | C5:w | ";
+    assert_eq!(saved(&mut window, &disk), before);
+
+    // With Caps Lock, letters move the crossbar. The text comes after the key.
+    keys(&mut window, &[Key::CloseBracket, Key::CloseBracket]);
+    for (key, letter) in [(Key::F, "F"), (Key::W, "W")] {
+        // Both arrive in one frame, as from a real window.
+        let events = &mut window.input_mut().events;
+        events.push(egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        events.push(egui::Event::Text(letter.to_owned()));
+        window.run();
+        keys(&mut window, &[Key::Num6]);
+    }
+    let with_letters = format!("{before}F4:h D5:h | ");
+    assert_eq!(saved(&mut window, &disk), with_letters);
+
+    // 0 leaves the frame, so that numbers do nothing until it is back.
+    keys(&mut window, &[Key::Num0, Key::Num5]);
+    assert_eq!(saved(&mut window, &disk), with_letters);
+    keys(&mut window, &[Key::Num0, Key::Num7]);
+    assert_eq!(saved(&mut window, &disk), format!("{with_letters}D5:w | "));
+}
+
+#[test]
+fn speedy_entry_goes_where_someone_clicks() {
+    let (mut window, disk) = with_a_tune();
+    click(&mut window, "Speedy Entry");
+    let tune = document(&mut window, &disk);
+    let on = over_note(&window, &tune, 2, 7);
+    click_at(&mut window, on, Modifiers::NONE);
+    keys(&mut window, &[Key::Num4]);
+    let shorter = "C5:q D5:q E5:e F5:q | G5:h A5:h | ";
+    assert_eq!(saved(&mut window, &disk), shorter);
+    // A second click right after adds a note.
+    let tune = document(&mut window, &disk);
+    let on = over_note(&window, &tune, 0, 9);
+    click_at(&mut window, on, Modifiers::NONE);
+    click_at(&mut window, on, Modifiers::NONE);
+    let chord = "C5+G5:q D5:q E5:e F5:q | G5:h A5:h | ";
+    assert_eq!(saved(&mut window, &disk), chord);
+    // Another tool gets a full measure.
+    click(&mut window, "Selection");
+    let full = "C5+G5:q D5:q E5:e F5:q -:e | G5:h A5:h | ";
+    assert_eq!(saved(&mut window, &disk), full);
 }

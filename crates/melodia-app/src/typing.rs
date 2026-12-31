@@ -2,8 +2,8 @@
 //! tools: a text field lies over the page at the note that is being given words.
 
 use egui::{
-    Align2, Area, Color32, Context, Event, FontId, Id, Key, Margin, Order, Pos2, Rect, TextEdit,
-    Ui, UiBuilder,
+    Align2, Area, Color32, Context, Event, EventFilter, FontId, Id, Key, Margin, Order, Pos2, Rect,
+    Role, TextEdit, Ui, UiBuilder, WidgetInfo,
     text::{CCursor, CCursorRange},
     vec2,
 };
@@ -360,17 +360,17 @@ impl App {
         ui.separator();
         let mut line = self.lyric_line;
         let name = self.text.get_with("lyric-line", &line_values(line));
+        let step = |ui: &mut Ui, sign: &str, name: &str| {
+            let name = self.text.get(name);
+            let button = ui.small_button(sign).on_hover_text(name.clone());
+            button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
+            button.clicked()
+        };
         // From the right.
-        let less = ui
-            .small_button("▾")
-            .on_hover_text(self.text.get("lyric-line-next"));
-        if less.clicked() {
+        if step(ui, "+", "lyric-line-next") {
             line = with_number(line, number(line).saturating_add(1));
         }
-        let more = ui
-            .small_button("▴")
-            .on_hover_text(self.text.get("lyric-line-previous"));
-        if more.clicked() {
+        if step(ui, "−", "lyric-line-previous") {
             line = with_number(line, number(line).saturating_sub(1).max(1));
         }
         ui.menu_button(name, |ui| {
@@ -548,7 +548,12 @@ impl Typing {
             .frame(egui::Frame::NONE)
             .margin(Margin::ZERO)
             .clip_text(false)
-            .lock_focus(true)
+            .event_filter(EventFilter {
+                tab: true,
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+            })
             .desired_width(width);
         let mut output = field.show(&mut over);
         let is_free = ui.memory(|memory| memory.focused().is_none());

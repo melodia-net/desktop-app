@@ -39,6 +39,7 @@ mod place;
 mod region;
 mod rests;
 mod simple;
+mod speedy;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -51,5 +52,6 @@ pub use find::{entry_of, look_up};
 pub use place::{Place, pitch_at};
 pub use region::{Corner, Extend, Region, Selection, Stretch};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};
+pub use speedy::{Frame, SpeedyEntry, SpeedyStroke};
 pub use typing::{ChordTyping, Go, LyricTyping};
 pub use words::{ChordName, ChordSpot, LyricEdit, WordEdit};

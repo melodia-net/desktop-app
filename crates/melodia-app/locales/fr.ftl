@@ -91,6 +91,9 @@ typing-lyric = { $kind ->
     [section] Syllabe, section { $number }
 }
 typing-chord = Accord
+status-voice = Voix { $number }
+status-tuplet = Ensuite : groupe de { $count }
+status-inserts = Insertion
 status-page = { $number } sur { $count }
 status-zoom = { $percent } %
 status-opening = Ouverture de { $name }…
@@ -103,6 +106,7 @@ hint-selection = Sélection : cliquer sur une mesure ou glisser sur des notes, p
 hint-simple-entry = Saisie simple : A à G écrivent les notes, 0 un silence, le pavé numérique choisit la durée. Ou cliquer sur une portée.
 hint-lyrics = Paroles : cliquer sur une note et écrire. L’espace ou un trait d’union passe à la note suivante, Haut et Bas changent de couplet.
 hint-chord = Accords : cliquer au-dessus d’une portée et écrire, par exemple Am7 ou C/E. L’espace passe au temps suivant, Tab à la mesure suivante.
+hint-speedy-entry = Saisie rapide : les flèches déplacent, 1 à 8 écrivent, Entrée complète un accord, 0 quitte
 hint-hand-grabber = Main : glisser pour déplacer la page
 hint-zoom = Zoom : cliquer pour agrandir, Ctrl+clic pour réduire
 

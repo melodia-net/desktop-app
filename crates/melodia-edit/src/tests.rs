@@ -9,6 +9,7 @@ use super::*;
 
 mod clip;
 mod simple;
+mod speedy;
 mod words;
 
 /// A score of one staff with four measures, which starts with some music.

@@ -91,6 +91,9 @@ typing-lyric = { $kind ->
     [section] Syllable, section { $number }
 }
 typing-chord = Chord symbol
+status-voice = Voice { $number }
+status-tuplet = Next: tuplet of { $count }
+status-inserts = Insert
 status-page = { $number } of { $count }
 status-zoom = { $percent }%
 status-opening = Opening { $name }…
@@ -103,6 +106,7 @@ hint-selection = Selection: click a measure or drag over notes, then copy, paste
 hint-simple-entry = Simple Entry: A to G write notes, 0 a rest, the number keypad picks the length. Or click on a staff.
 hint-lyrics = Lyrics: click a note and type. Space or a hyphen goes to the next note, Up and Down change the verse.
 hint-chord = Chord: click over a staff and type, such as Am7 or C/E. Space goes to the next beat, Tab to the next measure.
+hint-speedy-entry = Speedy Entry: the arrows move, 1 to 8 write a note, Enter adds to a chord, 0 leaves
 hint-hand-grabber = Hand Grabber: drag to move the page
 hint-zoom = Zoom: click to zoom in, Ctrl+click to zoom out
 

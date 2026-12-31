@@ -30,6 +30,7 @@ impl Item {
                     | Tool::SimpleEntry
                     | Tool::Lyrics
                     | Tool::Chord
+                    | Tool::SpeedyEntry
                     | Tool::HandGrabber
                     | Tool::Zoom
             ) | Choice::Duration(_)
@@ -113,6 +114,7 @@ impl Tool {
             Self::SimpleEntry => "hint-simple-entry",
             Self::Lyrics => "hint-lyrics",
             Self::Chord => "hint-chord",
+            Self::SpeedyEntry => "hint-speedy-entry",
             Self::HandGrabber => "hint-hand-grabber",
             Self::Zoom => "hint-zoom",
             tool => TOOLS
