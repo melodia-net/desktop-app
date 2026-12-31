@@ -421,7 +421,11 @@ impl Player {
                 ui.label(text.get_with("play-beat", &values));
                 ui.separator();
             }
-            ui.toggle_value(&mut self.mixer.is_open, text.get(Action::Mixer.name()));
+            let mixer =
+                egui::Button::new(text.get(Action::Mixer.name())).selected(self.mixer.is_open);
+            if ui.add(mixer).clicked() {
+                chosen = Some(Action::Mixer);
+            }
             self.metronome(ui, text, document);
             self.swing(ui, text, document);
         });

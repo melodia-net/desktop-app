@@ -1,6 +1,9 @@
 //! The mixer: how loud each instrument is, and where it stands.
 
-use egui::{Context, Response, Role, Slider, Ui, WidgetInfo};
+use std::ops::RangeInclusive;
+
+use egui::emath::Numeric;
+use egui::{Align2, Context, DragValue, Role, Slider, Ui, Vec2, WidgetInfo};
 use fluent_bundle::FluentArgs;
 use melodia_edit::Command;
 use melodia_model::{InstrumentId, Mix, Piece};
@@ -8,6 +11,9 @@ use melodia_model::{InstrumentId, Mix, Piece};
 use crate::text::Text;
 
 const SLIDER: f32 = 90.0;
+/// The space below the window when it opens, for the status bar and a little
+/// more.
+const BELOW: f32 = 60.0;
 
 /// The window with a row for each instrument.
 #[derive(Debug, Default)]
@@ -43,9 +49,12 @@ impl Mixer {
         let before = self.held;
         let mut commands = Vec::new();
         let mut is_open = self.is_open;
+        let place = ctx.content_rect().center_bottom() - Vec2::new(0.0, BELOW);
         egui::Window::new(text.get("mixer"))
             .open(&mut is_open)
             .resizable(false)
+            .pivot(Align2::CENTER_BOTTOM)
+            .default_pos(place)
             .show(ctx, |ui| commands = self.content(ui, text, piece));
         self.is_open = is_open;
         if !is_open {
@@ -125,38 +134,67 @@ fn row(ui: &mut Ui, text: &Text, name: &str, mut mix: Mix) -> Row {
         &text.get("mixer-solo-short"),
         &named("mixer-solo-name"),
     );
-    ui.spacing_mut().slider_width = SLIDER;
-    let volume = Slider::new(&mut mix.volume, 0..=100).step_by(1.0);
-    let volume = slider(ui, volume, &named("mixer-volume-name"));
-    let pan = Slider::new(&mut mix.pan, -100..=100).step_by(1.0);
-    let pan = slider(ui, pan, &named("mixer-pan-name"));
-    let reverb = Slider::new(&mut mix.reverb, 0..=100).step_by(1.0);
-    let reverb = slider(ui, reverb, &named("mixer-reverb-name"));
     let usual = Mix::default();
-    if volume.double_clicked() {
-        mix.volume = usual.volume;
+    let held = [
+        value(
+            ui,
+            &mut mix.volume,
+            0..=100,
+            usual.volume,
+            &named("mixer-volume-name"),
+        ),
+        value(
+            ui,
+            &mut mix.pan,
+            -100..=100,
+            usual.pan,
+            &named("mixer-pan-name"),
+        ),
+        value(
+            ui,
+            &mut mix.reverb,
+            0..=100,
+            usual.reverb,
+            &named("mixer-reverb-name"),
+        ),
+    ];
+    Row {
+        mix,
+        is_held: held.contains(&true),
     }
-    if pan.double_clicked() {
-        mix.pan = usual.pan;
-    }
-    if reverb.double_clicked() {
-        mix.reverb = usual.reverb;
-    }
-    let is_held = [volume, pan, reverb]
-        .iter()
-        .any(Response::is_pointer_button_down_on);
-    Row { mix, is_held }
 }
 
-fn slider(ui: &mut Ui, slider: Slider<'_>, name: &str) -> Response {
-    let slider = ui.add(slider);
-    let node = |node: &mut egui::accesskit::Node| node.set_label(name);
-    ui.ctx().accesskit_node_builder(slider.id, node);
-    slider.on_hover_text(name)
+/// A slider with its number. Returns whether someone still drags one of them.
+fn value<T: Numeric>(
+    ui: &mut Ui,
+    value: &mut T,
+    range: RangeInclusive<T>,
+    usual: T,
+    name: &str,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().slider_width = SLIDER;
+        let slider = Slider::new(value, range.clone()).step_by(1.0);
+        let slider = ui.add(slider.show_value(false));
+        let field = DragValue::new(value).range(range).speed(1.0);
+        let field = ui.add(field.update_while_editing(false));
+        for control in [&slider, &field] {
+            ui.ctx()
+                .accesskit_node_builder(control.id, |node| node.set_label(name));
+        }
+        if slider.double_clicked() {
+            *value = usual;
+        }
+        slider.is_pointer_button_down_on() || field.dragged()
+    })
+    .inner
 }
 
 fn toggle(ui: &mut Ui, is_on: &mut bool, short: &str, name: &str) {
-    let button = ui.toggle_value(is_on, short);
+    let button = ui.add(egui::Button::new(short).selected(*is_on));
+    if button.clicked() {
+        *is_on = !*is_on;
+    }
     let is_on = *is_on;
     button.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
     button.on_hover_text(name);
