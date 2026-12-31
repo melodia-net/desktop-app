@@ -82,6 +82,17 @@ impl Fraction {
         if denominator == 0 {
             return None;
         }
+        // Nearly always the numbers are small, and then this is much quicker.
+        if let (Ok(numerator), Ok(denominator)) =
+            (i32::try_from(numerator), i32::try_from(denominator))
+            && denominator > 0
+        {
+            let divisor = quick_gcd(numerator.unsigned_abs(), denominator.unsigned_abs());
+            return Some(Self {
+                numerator: i64::from(numerator) / i64::from(divisor),
+                denominator: i64::from(denominator) / i64::from(divisor),
+            });
+        }
         let divisor = gcd(numerator, denominator) * denominator.signum();
         Some(Self {
             numerator: i64::try_from(numerator / divisor).ok()?,
@@ -92,6 +103,23 @@ impl Fraction {
     fn exact(numerator: i128, denominator: i128) -> Self {
         Self::reduce(numerator, denominator).expect("musical time out of range")
     }
+}
+
+/// The greatest common divisor by halving, where `b` is not zero.
+fn quick_gcd(mut a: u32, mut b: u32) -> u32 {
+    if a == 0 {
+        return b;
+    }
+    let shared = (a | b).trailing_zeros();
+    a >>= a.trailing_zeros();
+    while b != 0 {
+        b >>= b.trailing_zeros();
+        if a > b {
+            (a, b) = (b, a);
+        }
+        b -= a;
+    }
+    a << shared
 }
 
 fn gcd(a: i128, b: i128) -> i128 {

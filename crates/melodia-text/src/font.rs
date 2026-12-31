@@ -135,6 +135,7 @@ pub struct Font {
     descent: i32,
     glyphs: Mutex<HashMap<char, Option<Glyph>>>,
     bounds: Mutex<HashMap<GlyphId, Bounds>>,
+    texts: Mutex<HashMap<String, (Vec<Shaped>, i32)>>,
     anchors: HashMap<(char, Anchor), (i32, i32)>,
 }
 
@@ -157,6 +158,7 @@ impl Font {
             ascent: whole(metrics.ascent),
             descent: -whole(metrics.descent),
             glyphs: Mutex::default(),
+            texts: Mutex::default(),
             bounds: Mutex::default(),
             anchors: HashMap::new(),
         };
@@ -288,6 +290,24 @@ impl Font {
     /// width of the text.
     #[must_use]
     pub fn shape(&self, text: &str) -> (Vec<Shaped>, i32) {
+        // Scores say the same again and again: names, numbers, "cresc.".
+        let known = |texts: &HashMap<String, _>| texts.get(text).cloned();
+        if let Ok(texts) = self.texts.lock()
+            && let Some(shaped) = known(&texts)
+        {
+            return shaped;
+        }
+        let shaped = self.shape_anew(text);
+        if let Ok(mut texts) = self.texts.lock() {
+            if texts.len() >= KEPT_TEXTS {
+                texts.clear();
+            }
+            texts.insert(text.to_owned(), shaped.clone());
+        }
+        shaped
+    }
+
+    fn shape_anew(&self, text: &str) -> (Vec<Shaped>, i32) {
         let font = ShaperFont::new(&self.shaping).with_scale(self.units_per_em);
         let mut buffer = Buffer::new();
         buffer.push_str(text);
@@ -318,6 +338,9 @@ impl Font {
         FontRef::new(self.data).expect("built-in font")
     }
 }
+
+/// How many shaped texts a font remembers.
+const KEPT_TEXTS: usize = 5000;
 
 /// The noteheads in SMuFL, the standard for music fonts.
 const NOTEHEADS: std::ops::RangeInclusive<u32> = 0xE0A0..=0xE0FF;

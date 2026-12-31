@@ -1,88 +1,44 @@
 //! Puts systems and texts on pages.
 
+use std::ops::Range;
+
 use melodia_model::{
     Document, Handle, Insert, Layout, Length, Margins, Offset, PageFormat, PageHand, PageSide,
-    PageText, Piece, SystemStart, TextLook,
+    PageText, Piece, TextLook,
 };
 use melodia_text::Font;
 
-use crate::bar::Context;
-use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box, with_music_font};
+use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box};
 use crate::system::{Score, System};
 use crate::{
-    Instruction, MeasureArea, Page, Point, StaffArea, crossing, directions, marks, strokes, words,
+    Instruction, MeasureArea, Point, StaffArea, crossing, directions, marks, strokes, words,
 };
 
-/// Lays out the full score of a document.
-#[must_use]
-pub fn layout(document: &Document) -> Vec<Page> {
-    document
-        .score()
-        .map(|score| layout_of(document, score))
-        .unwrap_or_default()
-}
-
-/// Lays out one of the layouts of a document: the score or a linked part.
-#[must_use]
-pub fn layout_of(document: &Document, layout: &Layout) -> Vec<Page> {
-    with_music_font(&document.styles.music_font, || pages_of(document, layout))
-}
-
-fn pages_of(document: &Document, layout: &Layout) -> Vec<Page> {
-    let paper = Paper {
-        format: &layout.page,
-        first_number: layout.first_page_number,
-        footers: if has_places(layout) {
-            (Length::ZERO, Length::ZERO)
-        } else {
-            (
-                texts_height(document, layout, 1, true),
-                texts_height(document, layout, 2, true),
-            )
-        },
-    };
-    let mut blocks = Vec::new();
-    for piece in &document.pieces {
-        let chosen = layout.pieces.get(&piece.id);
-        if chosen.is_some_and(|chosen| chosen.excluded) || piece.measures.is_empty() {
-            continue;
-        }
-        let score = Score::new(Context::new(document, piece, layout));
-        if !score.context.staves.is_empty() {
-            add_piece(&score, &paper, &mut blocks);
-        }
-    }
-    let title_height = texts_height(document, layout, 1, false);
-    let sheets = fill_pages(blocks, &paper, title_height);
-    let count = sheets.len();
-    let mut pages: Vec<Page> = Vec::with_capacity(count);
-    for (index, sheet) in sheets.into_iter().enumerate() {
-        let (mut instructions, measures) = sheet.finish(&paper, index);
-        let mut ink = Ink::default();
-        for text in &layout.texts {
-            draw_page_text(document, layout, text, &paper, (index, count), &mut ink);
-        }
-        instructions.extend(ink.items);
-        pages.push(Page {
-            width: layout.page.width,
-            height: layout.page.height,
-            instructions,
-            measures,
-        });
-    }
-    pages
-}
-
 /// The sizes of the paper.
-struct Paper<'a> {
-    format: &'a PageFormat,
+pub(crate) struct Paper<'a> {
+    pub(crate) format: &'a PageFormat,
     first_number: i32,
     /// How much of the first and of the other pages is taken by texts at the
     /// bottom.
     footers: (Length, Length),
 }
 
-impl Paper<'_> {
+impl<'a> Paper<'a> {
+    pub(crate) fn new(document: &Document, layout: &'a Layout) -> Self {
+        let footer = |page| {
+            if has_places(layout) {
+                Length::ZERO
+            } else {
+                texts_height(document, layout, page, true)
+            }
+        };
+        Self {
+            format: &layout.page,
+            first_number: layout.first_page_number,
+            footers: (footer(1), footer(2)),
+        }
+    }
+
     fn number(&self, index: usize) -> i32 {
         let index = i32::try_from(index).unwrap_or(i32::MAX);
         self.first_number.saturating_add(index)
@@ -101,7 +57,7 @@ impl Paper<'_> {
     }
 
     /// The width between the margins.
-    fn width(&self) -> Length {
+    pub(crate) fn width(&self) -> Length {
         let margins = self.format.margins;
         self.format.width - margins.left - margins.right
     }
@@ -132,7 +88,7 @@ impl Size {
     }
 
     /// A length on the paper as it is in the music.
-    fn in_music(self, length: Length) -> Length {
+    pub(crate) fn in_music(self, length: Length) -> Length {
         length.scale(100, i32::from(self.0.max(1)))
     }
 }
@@ -141,7 +97,7 @@ impl Size {
 pub(crate) struct Block {
     pub(crate) instructions: Vec<Instruction>,
     pub(crate) measures: Vec<MeasureArea>,
-    indent: Length,
+    pub(crate) indent: Length,
     /// How far it reaches above its first staff line.
     pub(crate) rise: Length,
     /// The distance from its first line to its last.
@@ -149,17 +105,18 @@ pub(crate) struct Block {
     /// How far it reaches below its last staff line.
     pub(crate) fall: Length,
     /// The least distance from the last line of the system before.
-    gap: Length,
+    pub(crate) gap: Length,
     /// How much closer it can come where a page is full.
-    slack: Length,
+    pub(crate) slack: Length,
     /// A distance from there, or from the top margin, that was set by hand.
-    fixed: Option<Length>,
-    starts_page: bool,
+    pub(crate) fixed: Option<Length>,
+    pub(crate) starts_page: bool,
 }
 
 /// A page with its systems and the space that is added between them.
-struct Sheet {
-    blocks: Vec<Block>,
+pub(crate) struct Sheet {
+    /// The systems on it.
+    pub(crate) blocks: Range<usize>,
     first: Length,
     extra: Length,
     /// How much of the slack is given up, out of [`SQUEEZED`].
@@ -173,30 +130,29 @@ const SQUEEZED: i32 = 1000;
 const CROWDED: i64 = 20_000;
 
 impl Sheet {
-    fn finish(self, paper: &Paper<'_>, index: usize) -> (Vec<Instruction>, Vec<MeasureArea>) {
+    /// Where each of its systems goes on the page.
+    pub(crate) fn places(&self, blocks: &[&Block], paper: &Paper<'_>, index: usize) -> Vec<Point> {
         let margins = paper.margins(index);
-        let mut instructions = Vec::new();
-        let mut measures = Vec::new();
         let mut y = margins.top;
-        for (number, block) in self.blocks.into_iter().enumerate() {
-            y += match block.fixed {
-                Some(distance) => distance,
-                None if number == 0 => self.first,
-                None => block.gap + self.extra - block.slack.scale(self.squeeze, SQUEEZED),
-            };
-            let x = margins.left + block.indent;
-            let items = block.instructions.into_iter();
-            instructions.extend(items.map(|item| item.moved(x, y)));
-            let areas = block.measures.into_iter();
-            measures.extend(areas.map(|area| area.moved(x, y)));
-            y += block.height;
-        }
-        (instructions, measures)
+        let blocks = blocks[self.blocks.clone()].iter().enumerate();
+        blocks
+            .map(|(number, block)| {
+                y += match block.fixed {
+                    Some(distance) => distance,
+                    None if number == 0 => self.first,
+                    None => block.gap + self.extra - block.slack.scale(self.squeeze, SQUEEZED),
+                };
+                let x = margins.left + block.indent;
+                let at = Point { x, y };
+                y += block.height;
+                at
+            })
+            .collect()
     }
 }
 
 /// Divides systems over pages so that all pages are about as full.
-fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Vec<Sheet> {
+pub(crate) fn fill_pages(blocks: &[&Block], paper: &Paper<'_>, title_height: Length) -> Vec<Sheet> {
     // The title has air below it.
     let below_title = |block: &Block, index: usize| {
         if index == 0 && title_height > Length::ZERO {
@@ -206,7 +162,7 @@ fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Ve
         }
     };
     // What is left on a page, and how many distances share it.
-    let room = |blocks: &[Block], index: usize| {
+    let room = |blocks: &[&Block], index: usize| {
         let mut used = Length::ZERO;
         let mut gaps = 0;
         let mut slack = Length::ZERO;
@@ -270,13 +226,12 @@ fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Ve
         best[start] = choice;
     }
     let mut sheets: Vec<Sheet> = Vec::new();
-    let mut blocks: std::collections::VecDeque<Block> = blocks.into();
     let mut start = 0;
     while start < count {
         let end = best[start].1;
-        let own: Vec<Block> = blocks.drain(..end - start).collect();
+        let own = &blocks[start..end];
         let index = sheets.len();
-        let (left, gaps, slack) = room(&own, index);
+        let (left, gaps, slack) = room(own, index);
         let squeeze = if left < Length::ZERO && slack > Length::ZERO {
             let part = i64::from(-left.units()) * i64::from(SQUEEZED) / i64::from(slack.units());
             i32::try_from(part + 1).map_or(SQUEEZED, |part| part.min(SQUEEZED))
@@ -293,7 +248,7 @@ fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Ve
             .first()
             .map_or(Length::ZERO, |block| below_title(block, index));
         sheets.push(Sheet {
-            blocks: own,
+            blocks: start..end,
             first,
             extra,
             squeeze,
@@ -302,7 +257,7 @@ fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Ve
     }
     if sheets.is_empty() {
         sheets.push(Sheet {
-            blocks: Vec::new(),
+            blocks: 0..0,
             first: Length::ZERO,
             extra: Length::ZERO,
             squeeze: 0,
@@ -311,48 +266,8 @@ fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Ve
     sheets
 }
 
-const fn mm(mm: i32) -> Length {
+pub(crate) const fn mm(mm: i32) -> Length {
     Length::from_mm(mm)
-}
-
-fn add_piece(score: &Score<'_>, paper: &Paper<'_>, blocks: &mut Vec<Block>) {
-    let engraving = score.context.engraving();
-    let size = Size(paper.format.size);
-    let first_indent = score
-        .indent(true)
-        .max(size.in_music(paper.format.first_indent));
-    let indent = score.indent(false);
-    let width = size.in_music(paper.width()).max(sp(1000));
-    let lines = score.lines((width - first_indent, width - indent));
-    let mut before: Option<Profile> = None;
-    for measures in lines {
-        let first = measures.start;
-        let settings = score.settings(first);
-        let own_size = settings.and_then(|own| own.size);
-        let size = own_size.map_or(size, |own| {
-            Size(u16::try_from(u32::from(size.0) * u32::from(own) / 100).unwrap_or(size.0))
-        });
-        let usual = if first == 0 { first_indent } else { indent };
-        let hand_set = |indent: Option<Length>| indent.map(|indent| size.in_music(indent));
-        let left = hand_set(settings.and_then(|own| own.indent_left)).unwrap_or(usual);
-        let right = hand_set(settings.and_then(|own| own.indent_right)).unwrap_or_default();
-        let width = size.in_music(paper.width()) - left - right;
-        let system = score.system(measures, width.max(sp(1000)));
-        let (mut block, above, below) = draw_system(score, system, size);
-        block.indent = size.on_paper(left);
-        let touching = before.map_or(Length::ZERO, |before| Profile::touching(&before, &above));
-        let clear = touching + engraving.clearance * 3;
-        block.gap = size.on_paper(clear.max(engraving.system_gap));
-        let least = size.on_paper((touching + engraving.clearance).max(engraving.system_gap / 2));
-        block.slack = (block.gap - least).max(Length::ZERO);
-        if first == 0 && !blocks.is_empty() {
-            block.gap += mm(12);
-        }
-        block.fixed = settings.and_then(|own| own.distance);
-        block.starts_page = first > 0 && settings.is_some_and(|own| own.start == SystemStart::Page);
-        blocks.push(block);
-        before = Some(below);
-    }
 }
 
 /// Draws everything in a system, from the notes outwards.
@@ -513,7 +428,12 @@ fn has_places(layout: &Layout) -> bool {
     systems.into_iter().any(|own| own.distance.is_some())
 }
 
-fn texts_height(document: &Document, layout: &Layout, page: u32, bottom: bool) -> Length {
+pub(crate) fn texts_height(
+    document: &Document,
+    layout: &Layout,
+    page: u32,
+    bottom: bool,
+) -> Length {
     let texts = layout.texts.iter().filter(|text| {
         let inwards = if bottom {
             -text.offset.y
@@ -543,7 +463,7 @@ fn texts_height(document: &Document, layout: &Layout, page: u32, bottom: bool) -
         .unwrap_or_default()
 }
 
-fn draw_page_text(
+pub(crate) fn draw_page_text(
     document: &Document,
     layout: &Layout,
     text: &PageText,

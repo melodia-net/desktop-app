@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use melodia_model::{Barline, Fraction, Length, SystemStart};
 use melodia_text::smufl;
 
-use crate::bar::{Bar, Context};
 use crate::ink::{Ink, Rect, sp, symbol_advance, y_of};
+use crate::system::Score;
 use crate::{PathStep, Point};
 
 /// What a measure has to do with long rests.
@@ -25,8 +25,10 @@ pub(crate) enum Joined {
 pub(crate) const WIDTH: Length = sp(700);
 
 /// Finds the measures that the layout shows as long rests.
-pub(crate) fn find(context: &Context<'_>, bars: &[Bar<'_>]) -> Vec<Joined> {
-    let mut joined = vec![Joined::No; bars.len()];
+pub(crate) fn find(score: &Score<'_>) -> Vec<Joined> {
+    let context = &score.context;
+    let count = context.piece.measures.len();
+    let mut joined = vec![Joined::No; count];
     let Some(least) = context.layout.join_rests else {
         return joined;
     };
@@ -41,18 +43,18 @@ pub(crate) fn find(context: &Context<'_>, bars: &[Bar<'_>]) -> Vec<Joined> {
     if let Some(chosen) = context.layout.pieces.get(&context.piece.id) {
         let set = chosen.systems.iter();
         let set = set.filter(|(_, own)| own.start != SystemStart::Auto);
-        starts.extend(set.filter_map(|(&id, _)| context.piece.measure_index(id)));
+        starts.extend(set.filter_map(|(&id, _)| context.measure_index(id)));
     }
-    let mut busy = vec![false; bars.len()];
+    let mut busy = vec![false; count];
     for placed in &context.lines {
         let from = context.starts.partition_point(|&at| at <= placed.start);
         let to = context.starts.partition_point(|&at| at <= placed.end);
-        let to = to.min(bars.len());
+        let to = to.min(count);
         busy[from.saturating_sub(1).min(to)..to].fill(true);
     }
     let is_empty = |index: usize| {
         let measure = &measures[index];
-        let staves = &bars[index].staves;
+        let staves = &score.bar(index).staves;
         !busy[index]
             && measure.navigation.is_empty()
             && staves.iter().all(|staff| {
@@ -63,7 +65,7 @@ pub(crate) fn find(context: &Context<'_>, bars: &[Bar<'_>]) -> Vec<Joined> {
     // Whether a measure can only be the first of a long rest.
     let stands_first = |index: usize| {
         let (measure, before) = (&measures[index], &measures[index - 1]);
-        let bar = &bars[index];
+        let bar = score.bar(index);
         starts.contains(&index)
             || bar.time.is_some()
             || bar.new_key
@@ -75,9 +77,9 @@ pub(crate) fn find(context: &Context<'_>, bars: &[Bar<'_>]) -> Vec<Joined> {
             || !measure.texts.is_empty()
     };
     let mut first = 0;
-    while first < bars.len() {
+    while first < count {
         let mut end = first;
-        while end < bars.len() && is_empty(end) && (end == first || !stands_first(end)) {
+        while end < count && is_empty(end) && (end == first || !stands_first(end)) {
             end += 1;
         }
         if end - first >= least {

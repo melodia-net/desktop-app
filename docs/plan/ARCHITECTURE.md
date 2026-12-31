@@ -26,7 +26,7 @@ One Cargo workspace, in the `desktop-app` repository:
 | --- | --- |
 | `melodia-model` | The score: measures, entries, layers, voices, staves, groups, expressions, lyrics, linked parts, document options |
 | `melodia-edit` | Commands, undo and redo, selection, clipboard, filters, transposition |
-| `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions |
+| `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions. `Layouter` lays out only the systems that an edit changed |
 | `melodia-text` | Fonts, shaping and lyric hyphenation (Parley, HarfRust) |
 | `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF and printers. The app draws the same instructions on screen, as triangles that egui can show |
 | `melodia-play` | Turns a score into a performance: tempo, dynamics, swing, repeats, human feel |

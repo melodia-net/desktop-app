@@ -25,9 +25,11 @@ mod curve;
 mod directions;
 mod harmony;
 mod ink;
+mod layouter;
 mod lyrics;
 mod marks;
 mod page;
+mod quick;
 mod rests;
 mod signature;
 mod spacing;
@@ -41,7 +43,7 @@ mod words;
 use melodia_model::{Element, Fraction, Length, MeasureId, PieceId, StaffId};
 pub use melodia_text::{FontId, GlyphId};
 
-pub use page::{layout, layout_of};
+pub use layouter::{Changed, Layouter, layout, layout_of};
 pub use strip::{strips, strips_of};
 
 /// A laid-out page.
