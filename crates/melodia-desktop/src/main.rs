@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod files;
+mod finale;
 mod keyboard;
 
 use eframe::egui;
@@ -62,7 +63,7 @@ fn main() -> eframe::Result {
                     languages: sys_locale::get_locales().collect(),
                     saved,
                     files: Box::new(files::DesktopFiles::new(creation)),
-                    readers: Vec::new(),
+                    readers: vec![finale::reader()],
                     sounds: Some(SOUNDS),
                     interface_proof: proof,
                     // Set by packaging/windows/build.ps1.

@@ -32,6 +32,8 @@ cargo deny check                                 # licences and crate boundaries
 cargo build -p melodia-web --target wasm32-unknown-unknown
 ```
 
+Finale files need a helper program in C++. Its [README](crates/melodia-finale/reader/README.md) says how to build it. Without it, Melodia opens everything else.
+
 To see the interface without opening it, `cargo test -p melodia-app --test pictures -- --ignored` saves pictures in `target/pictures`. To check that it still draws fast enough, run `cargo test --release -p melodia-app --test speed -- --ignored --nocapture`.
 
 `cargo deny` is a separate tool: `cargo install cargo-deny --locked`.

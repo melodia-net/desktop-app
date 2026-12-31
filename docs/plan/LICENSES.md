@@ -85,7 +85,7 @@ The OFL allows bundling with any program, and scores or books made with the font
 | LilyPond | GPL |
 | Verovio, and oxisynth | LGPL. Possible as separate libraries, but not needed |
 | Denigma Online's default data for old `.mus` files | Taken from an installed Finale 27, and outside its MIT licence by its own notice. Melodia does not use it |
-| The Finale 27 settings inside finale-mus-reader | To settle before the first release. It is an empty document that Finale 27 made ("New Document Without Libraries"), used for settings that old files leave out. The project publishes it under MIT. It holds settings and no music, artwork or libraries, but it does come out of Finale. We can replace it with settings of our own |
+| The Finale 27 settings inside finale-mus-reader | An empty document that Finale 27 saved, for settings that old files leave out. The project publishes it under MIT, but it comes out of Finale. Melodia does not use it: `crates/melodia-finale/reader/src/settings.cpp` takes its place |
 | ScoreTail | Not stated to be open source. Ideas only |
 | Finale's code, icons, help text, templates and sounds | Property of MakeMusic or its suppliers |
 
