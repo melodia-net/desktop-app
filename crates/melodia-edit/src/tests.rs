@@ -14,6 +14,7 @@ mod pages;
 mod signatures;
 mod simple;
 mod speedy;
+mod words;
 
 /// A score of one staff with four measures, which starts with some music.
 ///

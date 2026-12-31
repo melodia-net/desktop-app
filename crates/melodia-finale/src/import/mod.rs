@@ -12,8 +12,8 @@ mod text;
 use std::collections::HashMap;
 
 use melodia_model::{
-    Adjustments, Clef, Document, EntryId, Fraction, Ids, Layout, Length, MeasureId, Offset, Piece,
-    StaffId, Styles,
+    Adjustments, Clef, Document, EntryId, Fraction, Ids, Layout, Length, MarkId, MeasureId, Offset,
+    Piece, StaffId, Styles,
 };
 
 use crate::exchange::{self, Score};
@@ -35,6 +35,8 @@ struct Importer<'a> {
     measures: Vec<MeasurePlace>,
     staves: HashMap<i64, StaffId>,
     entries: HashMap<i64, EntryId>,
+    only_in_score: Vec<MarkId>,
+    only_in_parts: Vec<MarkId>,
     usual: music::Usual,
 }
 
@@ -73,6 +75,8 @@ pub(crate) fn import(score: &Score) -> Import {
         measures: Vec::new(),
         staves: HashMap::new(),
         entries: HashMap::new(),
+        only_in_score: Vec::new(),
+        only_in_parts: Vec::new(),
         usual: music::Usual::new(score),
         ids,
     };
@@ -89,6 +93,16 @@ pub(crate) fn import(score: &Score) -> Import {
     importer.staff_styles(&mut piece, &mut styles);
     importer.marks(&mut piece);
     importer.lines(&mut piece);
+    let left_out = &score.left_out;
+    for (loss, count) in [
+        (Loss::Adjustment, left_out.adjustments),
+        (Loss::Picture, left_out.pictures),
+        (Loss::Ossia, left_out.ossias),
+    ] {
+        if count > 0 {
+            importer.report.losses.insert(loss, count);
+        }
+    }
     piece.info = importer.info();
     let layouts = importer.layouts(&mut piece, Layout::new(layout, "Score"));
 

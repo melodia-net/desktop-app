@@ -65,11 +65,13 @@ const fn description(loss: Loss) -> &'static str {
         Loss::Articulation => "finale-articulation",
         Loss::ShapeExpression => "finale-shape-expression",
         Loss::Enclosure => "finale-enclosure",
-        Loss::OnlySomeLayouts => "finale-only-some-layouts",
         Loss::SlurShape => "finale-slur-shape",
         Loss::Line => "finale-line",
         Loss::ChordSymbol => "finale-chord-symbol",
         Loss::Fretboard => "finale-fretboard",
+        Loss::Adjustment => "finale-adjustment",
+        Loss::Picture => "finale-picture",
+        Loss::Ossia => "finale-ossia",
         Loss::TextSymbol => "finale-text-symbol",
     }
 }

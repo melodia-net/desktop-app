@@ -15,6 +15,7 @@ mod file;
 mod icon;
 mod info;
 mod ink;
+mod instruments;
 mod keys;
 mod marking;
 mod measure;
@@ -40,6 +41,9 @@ mod speedy;
 mod text;
 mod theme;
 mod tool;
+mod typing;
+mod wizard;
+mod words;
 mod writing;
 
 use std::sync::{
@@ -62,7 +66,7 @@ use melodia_edit::{
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_midi::{Chords, KeyEvent, Keyboards};
-use melodia_model::{Document, LayoutId};
+use melodia_model::{Document, LayoutId, LyricLine};
 use options::OptionsDialog;
 use palette::Palettes;
 use parts::PartsDialog;
@@ -75,6 +79,8 @@ use sheet::Arrangement;
 use signing::Signing;
 use text::Text;
 use tool::Tool;
+use typing::Typing;
+use wizard::Wizard;
 use writing::{Leaving, Next};
 
 pub use backup::{Backup, Backups};
@@ -169,6 +175,10 @@ pub struct App {
     speedy: SpeedyEntry,
     letters: speedy::Letters,
     selecting: Selecting,
+    /// The words that are being typed into the score.
+    typing: Option<Typing>,
+    /// The verse, chorus or section that is typed.
+    lyric_line: LyricLine,
     /// The open dialog for a clef, key or time signature.
     signing: Option<Signing>,
     marking: Marking,
@@ -186,6 +196,7 @@ pub struct App {
     about_open: bool,
     info_open: bool,
     test_build: Option<&'static str>,
+    wizard: Wizard,
     pictures: PictureDialog,
     word: WordDialog,
     printers: Option<Box<dyn Printers>>,
@@ -268,6 +279,7 @@ impl App {
         ];
         readers.extend(setup.readers);
         let (inbox, deliveries) = Inbox::new(ctx, readers);
+        let wizard = Wizard::new(&setup.languages);
         let proof = setup.interface_proof;
         let document = Document::default();
         let mut player = setup.sounds.and_then(Player::new);
@@ -336,6 +348,8 @@ impl App {
             speedy: SpeedyEntry::default(),
             letters: speedy::Letters::default(),
             selecting: Selecting::default(),
+            typing: None,
+            lyric_line: LyricLine::Verse(1),
             signing: None,
             marking: Marking::default(),
             waits: None,
@@ -349,6 +363,7 @@ impl App {
             about_open: false,
             info_open: false,
             test_build: setup.test_build,
+            wizard,
             pictures: PictureDialog::default(),
             word: WordDialog::default(),
             printers: setup.printers,
@@ -445,6 +460,7 @@ impl App {
         let is_writing = self.is_writing();
         let pointer = match self.tool {
             _ if is_writing || self.is_speedy() => Pointer::Write,
+            _ if self.is_typing_tool() => Pointer::Type,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
             // Without handles, Tab goes on to the buttons as everywhere.
@@ -483,12 +499,16 @@ impl App {
             Pointer::Write => Some(&draw_frame),
             Pointer::Choose | Pointer::Handles if is_marking => Some(&draw_marks),
             Pointer::Choose => Some(&choose),
+            // The field for the words is no drawing.
+            Pointer::Type => Some(&|_: &[Page], _| Vec::new()),
             _ => None,
         };
         if let Some(touch) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
             self.stay();
             if is_writing {
                 self.click(touch);
+            } else if self.is_typing_tool() {
+                self.click_to_type(touch);
             } else if self.is_speedy() {
                 self.click_speedy(touch);
             } else if self.is_signing() {
@@ -501,6 +521,7 @@ impl App {
             // The score is laid out again before it is shown.
             ui.ctx().request_repaint();
         }
+        self.show_typing(ui);
         self.dialogs(ui.ctx());
         self.guard(ui.ctx());
     }
@@ -571,8 +592,13 @@ impl App {
                 | Action::FitWidth
                 | Action::SwitchView
         );
+        // Words count as written before anything happens to the score.
+        if !action.only_looks() {
+            self.store_typed();
+        }
         match action {
             Action::New => self.leave_for(ctx, Next::New),
+            Action::NewEmpty => self.leave_for(ctx, Next::NewEmpty),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::Cut
@@ -769,6 +795,7 @@ impl App {
         self.speedy.forget();
         self.selecting.forget();
         self.marking.forget();
+        self.typing = None;
         self.refusal = None;
         self.start_tool();
         if !opened.warnings.is_empty() {
@@ -807,6 +834,7 @@ impl App {
                 self.run(ui.ctx(), Action::ZoomTo);
             }
             self.layers(ui);
+            self.lyric_lines(ui);
             if !self.in_scroll_view() {
                 ui.separator();
                 let mut values = FluentArgs::new();
@@ -942,6 +970,7 @@ impl App {
                 None => {}
             }
         }
+        self.show_wizard(ctx);
         self.show_signing(ctx);
         self.show_marking(ctx);
         self.export_dialogs(ctx);

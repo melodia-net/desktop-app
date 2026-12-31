@@ -125,6 +125,7 @@ fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
         key: match what {
             LeftOut::Line => "left-out-line",
             LeftOut::Note => "left-out-note",
+            LeftOut::Drawing => "left-out-drawing",
             LeftOut::HiddenMark => "left-out-hidden-mark",
             LeftOut::Mix => "left-out-mix",
             LeftOut::Symbol => "left-out-symbol",

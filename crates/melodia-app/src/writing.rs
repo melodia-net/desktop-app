@@ -26,6 +26,7 @@ use crate::{
 /// What waits until someone decided about unsaved work.
 pub(crate) enum Next {
     New,
+    NewEmpty,
     Show {
         name: String,
         path: Option<String>,
@@ -100,6 +101,7 @@ impl App {
         if self.tool == tool {
             return;
         }
+        self.finish_typing();
         self.tool = tool;
         self.held = None;
         self.waits = None;
@@ -345,6 +347,7 @@ impl App {
         self.refusal = None;
         self.reveals = true;
         self.score_changed(changed);
+        self.refresh_typing();
     }
 
     /// Notes that the pages no longer show the score as it is.
@@ -398,6 +401,8 @@ impl App {
             } else if self.is_speedy() {
                 let frame = self.speedy.frame();
                 frame.and_then(|frame| ink::line_at(document, pages, frame.place()))
+            } else if self.typing.is_some() {
+                self.typed_place()
             } else if self.is_selecting() {
                 let focus = self.selecting.focus();
                 focus.and_then(|focus| {
@@ -428,12 +433,9 @@ impl App {
 
     fn go_on(&mut self, ctx: &Context, next: Next) {
         match next {
-            Next::New => {
-                let document = Document::default();
-                let score = LaidOut::new(document, Vec::new());
-                self.show_score(score);
-                (self.file_name, self.path) = (None, None);
-                ctx.send_viewport_cmd(ViewportCommand::Title(NAME.to_owned()));
+            Next::New => self.wizard.open(),
+            Next::NewEmpty => {
+                self.show_unnamed(ctx, LaidOut::new(Document::default(), Vec::new()));
             }
             Next::Show { name, path, score } => {
                 self.show_score(*score);
@@ -444,6 +446,13 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         }
+    }
+
+    /// Shows a score that belongs to no file yet.
+    pub(crate) fn show_unnamed(&mut self, ctx: &Context, score: LaidOut) {
+        self.show_score(score);
+        (self.file_name, self.path) = (None, None);
+        ctx.send_viewport_cmd(ViewportCommand::Title(NAME.to_owned()));
     }
 
     /// Asks before the window closes on unsaved work.
@@ -514,6 +523,9 @@ impl App {
 
     /// What to tell someone whose key or click did nothing.
     pub(crate) fn refusal(&self) -> Option<&'static str> {
+        if self.is_no_chord() {
+            return Some("refusal-no-chord");
+        }
         Some(match self.refusal? {
             Refusal::Gone => "refusal-gone",
             Refusal::TooLong => "refusal-too-long",

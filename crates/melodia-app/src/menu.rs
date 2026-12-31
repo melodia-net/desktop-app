@@ -17,7 +17,11 @@ impl App {
                 &[Action::Exit]
             };
             ui.menu_button(self.text.get("menu-file"), |ui| {
-                self.items(ui, &[&[Action::New, Action::Open]], &mut chosen);
+                self.items(
+                    ui,
+                    &[&[Action::New, Action::NewEmpty, Action::Open]],
+                    &mut chosen,
+                );
                 self.recent_files(ui);
                 ui.separator();
                 self.items(ui, &[&[Action::Save, Action::SaveAs]], &mut chosen);

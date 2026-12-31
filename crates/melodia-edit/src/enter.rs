@@ -72,6 +72,7 @@ impl Command {
             Self::EditMarks { marks: ids, edit } => marks::edit(change, ids, edit),
             Self::DeleteMarks(ids) => marks::delete(change, ids),
             Self::DeleteMeasures(which) => measures::delete(change, which),
+            Self::Words(edit) => edit.apply(change),
             Self::EditLayout { layout, edit } => pages::edit(change, *layout, edit),
             Self::SetParts(parts) => pages::set_parts(change, parts),
             Self::Mix { instrument, mix } => change.mix(*instrument, *mix).map(|()| (None, None)),

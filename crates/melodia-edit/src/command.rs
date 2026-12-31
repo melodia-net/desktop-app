@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::{
     Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, PartEdit, Place,
-    Region,
+    Region, WordEdit,
 };
 use melodia_model::{
     AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
@@ -113,6 +113,8 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Changes lyrics and chord symbols.
+    Words(WordEdit),
     /// Changes the pages of the score or of a part. The music stays the same.
     EditLayout {
         /// The score or the part.

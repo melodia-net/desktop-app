@@ -5,6 +5,7 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     New,
+    NewEmpty,
     Open,
     Save,
     SaveAs,
@@ -117,10 +118,38 @@ const SHOWN: &[(KeyboardShortcut, Action)] = &[
 ];
 
 impl Action {
+    /// Whether it leaves the score alone, as zooming does.
+    pub(crate) fn only_looks(self) -> bool {
+        matches!(
+            self,
+            Self::SwitchView
+                | Self::PagesSingle
+                | Self::PagesFacing
+                | Self::PagesRows
+                | Self::ZoomIn
+                | Self::ZoomOut
+                | Self::Zoom(_)
+                | Self::ZoomTo
+                | Self::FitPage
+                | Self::FitWidth
+                | Self::NextScreen
+                | Self::PreviousScreen
+                | Self::ScreenLeft
+                | Self::ScreenRight
+                | Self::NextPage
+                | Self::PreviousPage
+                | Self::FirstPage
+                | Self::LastPage
+                | Self::GoToPage
+                | Self::About
+        )
+    }
+
     /// The key of its name in the translation files.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::New => "file-new",
+            Self::NewEmpty => "file-new-empty",
             Self::Open => "file-open",
             Self::Save => "file-save",
             Self::SaveAs => "file-save-as",

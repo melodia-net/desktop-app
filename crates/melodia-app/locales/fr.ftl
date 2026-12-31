@@ -5,7 +5,8 @@ menu-view = Affichage
 menu-window = Fenêtre
 menu-help = Aide
 
-file-new = Nouveau
+file-new = Nouveau…
+file-new-empty = Nouvelle partition vide
 file-open = Ouvrir…
 file-recent = Ouvrir un fichier récent
 file-save = Enregistrer
@@ -80,6 +81,19 @@ key-backspace = Retour arrière
 key-delete = Suppr
 
 status-layer = Calque { $number }
+lyric-line = { $kind ->
+   *[verse] Couplet { $number }
+    [chorus] Refrain { $number }
+    [section] Section { $number }
+}
+lyric-line-previous = Couplet, refrain ou section d’avant
+lyric-line-next = Couplet, refrain ou section d’après
+typing-lyric = { $kind ->
+   *[verse] Syllabe, couplet { $number }
+    [chorus] Syllabe, refrain { $number }
+    [section] Syllabe, section { $number }
+}
+typing-chord = Accord
 status-voice = Voix { $number }
 status-tuplet = Ensuite : groupe de { $count }
 status-inserts = Insertion
@@ -93,6 +107,8 @@ status-printed = { $name } a été envoyé à l’imprimante.
 
 hint-selection = Sélection : cliquer sur une mesure ou glisser sur des notes, puis les copier, coller ou supprimer
 hint-simple-entry = Saisie simple : A à G écrivent les notes, 0 un silence, le pavé numérique choisit la durée. Ou cliquer sur une portée.
+hint-lyrics = Paroles : cliquer sur une note et écrire. L’espace ou un trait d’union passe à la note suivante, Haut et Bas changent de couplet.
+hint-chord = Accords : cliquer au-dessus d’une portée et écrire, par exemple Am7 ou C/E. L’espace passe au temps suivant, Tab à la mesure suivante.
 hint-speedy-entry = Saisie rapide : les flèches déplacent, 1 à 8 écrivent, Entrée complète un accord, 0 quitte
 hint-clef = Clé : double-cliquer sur une mesure ou une sélection. Ou maintenir 1, 2, 3 ou 4 et cliquer entre les notes.
 hint-key-signature = Armure : double-cliquer sur une mesure ou une sélection. Ou maintenir une touche et cliquer : 8 donne do majeur, 1 à 7 donnent les dièses.
@@ -112,6 +128,7 @@ refusal-gone = Cet élément n’est plus dans la partition.
 refusal-too-long = Il n’y a plus de place pour cela dans la mesure.
 refusal-out-of-range = Cette note est trop haute ou trop basse.
 refusal-not-possible = Cela n’est pas possible ici.
+refusal-no-chord = Un accord commence par une lettre de A à G. N.C. signifie « pas d’accord ».
 
 ask-save-title = Enregistrer les modifications ?
 ask-save = Les modifications de « { $name } » ne sont pas encore enregistrées. Sans enregistrement, elles seront perdues.
@@ -203,9 +220,13 @@ left-out-note = { $count ->
     [one] { $count } note sans durée a été laissée de côté.
    *[other] { $count } notes sans durée ont été laissées de côté.
 }
+left-out-drawing = { $count ->
+    [one] { $count } dessin a été laissé de côté.
+   *[other] { $count } dessins ont été laissés de côté.
+}
 left-out-hidden-mark = { $count ->
-    [one] { $count } indication de lecture cachée a été laissée de côté.
-   *[other] { $count } indications de lecture cachées ont été laissées de côté.
+    [one] { $count } indication cachée dans la partition a été laissée de côté.
+   *[other] { $count } indications cachées dans la partition ont été laissées de côté.
 }
 left-out-mix = { $count ->
     [one] La réverbération, le muet ou le solo de { $count } instrument a été laissé de côté.
@@ -244,11 +265,13 @@ finale-cross-staff = Notes affichées sur leur propre portée au lieu de celle d
 finale-articulation = Articulations dessinées ou inconnues, laissées de côté : { $count }
 finale-shape-expression = Expressions dessinées, laissées de côté : { $count }
 finale-enclosure = Cadres autour de textes, laissés de côté : { $count }
-finale-only-some-layouts = Indications réservées à la partition ou aux parties, maintenant dans les deux : { $count }
 finale-slur-shape = Liaisons sur deux systèmes ajustées à la main, maintenant avec une courbe automatique : { $count }
 finale-line = Lignes qui n’ont pas pu être reprises telles quelles : { $count }
 finale-chord-symbol = Chiffrages d’accord incomplets : { $count }
 finale-fretboard = Diagrammes de guitare laissés de côté : { $count }
+finale-adjustment = Hampes, ligatures, altérations, points ou liaisons ajustés à la main, maintenant placés automatiquement : { $count }
+finale-picture = Images laissées de côté : { $count }
+finale-ossia = Ossias (petites portées avec une variante) laissés de côté : { $count }
 finale-text-symbol = Symboles ou valeurs automatiques, comme la date, absents des textes : { $count }
 finale-problem = Problèmes trouvés dans le fichier lui-même : { $count }
 
@@ -317,6 +340,9 @@ dialog-discard = Ne pas enregistrer
 dialog-cancel = Annuler
 dialog-apply = Appliquer
 dialog-close = Fermer
+dialog-back = Précédent
+dialog-next = Suivant
+dialog-create = Créer
 dialog-open = Ouvrir la copie
 dialog-delete = Supprimer la copie
 
@@ -586,3 +612,223 @@ recover-title = Travail non enregistré de la dernière fois
 recover-question = { $app } s’est arrêté avant l’enregistrement de cette partition. Il en a gardé une copie, sans peut-être vos toutes dernières secondes de travail.
 backup-failed-title = Aucune copie de secours de votre travail
 backup-advice = Enregistrez souvent, car un arrêt imprévu ferait perdre ce que vous avez fait depuis.
+
+new-title = Nouvelle partition
+new-step-ensemble = Formation
+new-step-instruments = Instruments
+new-step-titles = Titres
+new-step-music = Tonalité et mesure
+new-paper = Papier
+new-a4 = A4 (210 × 297 mm)
+new-a3 = A3 (297 × 420 mm)
+new-letter = Letter (8,5 × 11 po)
+new-tabloid = Tabloid (11 × 17 po)
+new-landscape = Paysage
+new-with = Avec
+new-library = Tous les instruments
+new-chosen = Dans la partition
+new-add = Ajouter
+new-remove = Retirer
+new-up = Monter
+new-down = Descendre
+new-none = Ajoutez au moins un instrument.
+new-info-title = Titre
+new-info-subtitle = Sous-titre
+new-info-composer = Compositeur
+new-info-arranger = Arrangeur
+new-info-lyricist = Parolier
+new-info-copyright = Copyright
+new-mode = Mode
+new-major = Majeur
+new-minor = Mineur
+new-key = Tonalité
+new-time = Chiffrage de mesure
+new-common = Mesure à quatre temps (C)
+new-cut = Mesure à la brève (C barré)
+new-pickup = Commence par une levée de
+new-dotted-quarter = Noire pointée
+new-measures = Mesures
+new-tempo = Tempo
+new-tempo-example = Allegro
+new-metronome = Indication métronomique
+new-beats = Temps par minute
+
+key-major-flat-7 = Do♭ majeur
+key-minor-flat-7 = La♭ mineur
+key-major-flat-6 = Sol♭ majeur
+key-minor-flat-6 = Mi♭ mineur
+key-major-flat-5 = Ré♭ majeur
+key-minor-flat-5 = Si♭ mineur
+key-major-flat-4 = La♭ majeur
+key-minor-flat-4 = Fa mineur
+key-major-flat-3 = Mi♭ majeur
+key-minor-flat-3 = Do mineur
+key-major-flat-2 = Si♭ majeur
+key-minor-flat-2 = Sol mineur
+key-major-flat-1 = Fa majeur
+key-minor-flat-1 = Ré mineur
+key-major-0 = Do majeur
+key-minor-0 = La mineur
+key-major-sharp-1 = Sol majeur
+key-minor-sharp-1 = Mi mineur
+key-major-sharp-2 = Ré majeur
+key-minor-sharp-2 = Si mineur
+key-major-sharp-3 = La majeur
+key-minor-sharp-3 = Fa♯ mineur
+key-major-sharp-4 = Mi majeur
+key-minor-sharp-4 = Do♯ mineur
+key-major-sharp-5 = Si majeur
+key-minor-sharp-5 = Sol♯ mineur
+key-major-sharp-6 = Fa♯ majeur
+key-minor-sharp-6 = Ré♯ mineur
+key-major-sharp-7 = Do♯ majeur
+key-minor-sharp-7 = La♯ mineur
+
+family-woodwind = Bois
+family-brass = Cuivres
+family-percussion = Percussions
+family-keyboard = Claviers, harpes et guitares
+family-voice = Voix
+family-strings = Cordes
+
+ensembles-solo = Solo et duo
+ensemble-piano = Piano
+ensemble-voice-piano = Chant et piano
+ensemble-violin-piano = Violon et piano
+ensemble-flute-piano = Flûte et piano
+ensemble-guitar = Guitare
+ensemble-organ = Orgue
+ensemble-melody = Une mélodie
+ensembles-chamber = Musique de chambre
+ensemble-string-quartet = Quatuor à cordes
+ensemble-piano-trio = Trio avec piano
+ensemble-piano-quintet = Quintette avec piano
+ensemble-wind-quintet = Quintette à vent
+ensemble-brass-quintet = Quintette de cuivres
+ensemble-saxophone-quartet = Quatuor de saxophones
+ensembles-choir = Chœur
+ensemble-mixed-choir = Chœur mixte
+ensemble-mixed-choir-piano = Chœur mixte et piano
+ensemble-equal-choir = Chœur de femmes ou d’enfants
+ensembles-large = Grands ensembles
+ensemble-string-orchestra = Orchestre à cordes
+ensemble-chamber-orchestra = Orchestre de chambre
+ensemble-orchestra = Orchestre symphonique
+ensemble-concert-band = Orchestre d’harmonie
+ensemble-big-band = Big band
+ensemble-rock-band = Groupe de rock
+
+instrument-piccolo = Petite flûte
+instrument-piccolo-short = P. fl.
+instrument-flute = Flûte
+instrument-flute-short = Fl.
+instrument-recorder = Flûte à bec
+instrument-recorder-short = Fl. b.
+instrument-oboe = Hautbois
+instrument-oboe-short = Htb.
+instrument-english-horn = Cor anglais
+instrument-english-horn-short = C. angl.
+instrument-clarinet-e-flat = Clarinette en mi♭
+instrument-clarinet-e-flat-short = P. cl.
+instrument-clarinet-b-flat = Clarinette en si♭
+instrument-clarinet-b-flat-short = Cl.
+instrument-clarinet-a = Clarinette en la
+instrument-clarinet-a-short = Cl. la
+instrument-bass-clarinet = Clarinette basse
+instrument-bass-clarinet-short = Cl. b.
+instrument-bassoon = Basson
+instrument-bassoon-short = Bsn.
+instrument-contrabassoon = Contrebasson
+instrument-contrabassoon-short = Cbsn.
+instrument-soprano-saxophone = Saxophone soprano
+instrument-soprano-saxophone-short = Sax. s.
+instrument-alto-saxophone = Saxophone alto
+instrument-alto-saxophone-short = Sax. a.
+instrument-tenor-saxophone = Saxophone ténor
+instrument-tenor-saxophone-short = Sax. t.
+instrument-baritone-saxophone = Saxophone baryton
+instrument-baritone-saxophone-short = Sax. b.
+instrument-horn = Cor en fa
+instrument-horn-short = Cor
+instrument-trumpet-b-flat = Trompette en si♭
+instrument-trumpet-b-flat-short = Tpt.
+instrument-trumpet-c = Trompette en ut
+instrument-trumpet-c-short = Tpt. ut
+instrument-cornet = Cornet en si♭
+instrument-cornet-short = Cnt.
+instrument-flugelhorn = Bugle
+instrument-flugelhorn-short = Bgl.
+instrument-trombone = Trombone
+instrument-trombone-short = Tbn.
+instrument-bass-trombone = Trombone basse
+instrument-bass-trombone-short = Tbn. b.
+instrument-euphonium = Euphonium
+instrument-euphonium-short = Euph.
+instrument-tuba = Tuba
+instrument-tuba-short = Tba.
+instrument-timpani = Timbales
+instrument-timpani-short = Timb.
+instrument-snare-drum = Caisse claire
+instrument-snare-drum-short = C. cl.
+instrument-bass-drum = Grosse caisse
+instrument-bass-drum-short = G. c.
+instrument-cymbals = Cymbales
+instrument-cymbals-short = Cymb.
+instrument-triangle = Triangle
+instrument-triangle-short = Trgl.
+instrument-drum-set = Batterie
+instrument-drum-set-short = Batt.
+instrument-glockenspiel = Jeu de timbres
+instrument-glockenspiel-short = J. t.
+instrument-xylophone = Xylophone
+instrument-xylophone-short = Xyl.
+instrument-vibraphone = Vibraphone
+instrument-vibraphone-short = Vib.
+instrument-marimba = Marimba
+instrument-marimba-short = Mar.
+instrument-tubular-bells = Cloches tubulaires
+instrument-tubular-bells-short = Cl. tub.
+instrument-piano = Piano
+instrument-piano-short = Pno.
+instrument-harpsichord = Clavecin
+instrument-harpsichord-short = Clav.
+instrument-organ = Orgue
+instrument-organ-short = Org.
+instrument-celesta = Célesta
+instrument-celesta-short = Cél.
+instrument-accordion = Accordéon
+instrument-accordion-short = Acc.
+instrument-harp = Harpe
+instrument-harp-short = Hp.
+instrument-guitar = Guitare
+instrument-guitar-short = Guit.
+instrument-electric-guitar = Guitare électrique
+instrument-electric-guitar-short = Guit. él.
+instrument-bass-guitar = Guitare basse
+instrument-bass-guitar-short = Guit. b.
+instrument-ukulele = Ukulélé
+instrument-ukulele-short = Uku.
+instrument-mandolin = Mandoline
+instrument-mandolin-short = Mand.
+instrument-voice = Chant
+instrument-voice-short = Ch.
+instrument-soprano = Soprano
+instrument-soprano-short = S.
+instrument-mezzo-soprano = Mezzo-soprano
+instrument-mezzo-soprano-short = Mz.
+instrument-alto = Alto
+instrument-alto-short = A.
+instrument-tenor = Ténor
+instrument-tenor-short = T.
+instrument-baritone = Baryton
+instrument-baritone-short = Bar.
+instrument-bass = Basse
+instrument-bass-short = B.
+instrument-violin = Violon
+instrument-violin-short = Vln.
+instrument-viola = Alto
+instrument-viola-short = Alt.
+instrument-cello = Violoncelle
+instrument-cello-short = Vlc.
+instrument-double-bass = Contrebasse
+instrument-double-bass-short = Cb.

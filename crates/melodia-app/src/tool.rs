@@ -33,6 +33,8 @@ impl Item {
                     | Tool::Articulation
                     | Tool::Expression
                     | Tool::SimpleEntry
+                    | Tool::Lyrics
+                    | Tool::Chord
                     | Tool::SpeedyEntry
                     | Tool::HandGrabber
                     | Tool::Zoom
@@ -120,6 +122,8 @@ impl Tool {
             Self::Articulation => "hint-articulation",
             Self::Expression => "hint-expression",
             Self::SimpleEntry => "hint-simple-entry",
+            Self::Lyrics => "hint-lyrics",
+            Self::Chord => "hint-chord",
             Self::SpeedyEntry => "hint-speedy-entry",
             Self::HandGrabber => "hint-hand-grabber",
             Self::Zoom => "hint-zoom",
