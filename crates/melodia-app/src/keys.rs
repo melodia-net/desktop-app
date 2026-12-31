@@ -8,6 +8,8 @@ use egui::{Context, Event, Key, Modifiers};
 use melodia_edit::Stroke;
 use melodia_model::{Alteration, NoteValue, Step};
 
+use crate::tool::Tool;
+
 /// The characters of the numeric keypad. egui cannot tell its keys from the
 /// ones above the letters, so the desktop program sends them as [`KEYPAD`]
 /// instead, in this order. The character still arrives as text.
@@ -31,6 +33,9 @@ pub const KEYPAD: [Key; 15] = [
     Key::F34,
     Key::F35,
 ];
+
+/// The place of the asterisk among them.
+const STAR: usize = 12;
 
 /// The digits, and the lengths that Finale has on them.
 const DIGITS: [Key; 10] = [
@@ -63,6 +68,8 @@ pub(crate) enum Press {
     Stroke(Stroke),
     /// Writes in another layer, counted from 0.
     Layer(usize),
+    /// The next key is one of a tool, and writes what it has there.
+    Wait(Tool),
     /// Lets go of what is selected, or of the tool.
     Escape,
 }
@@ -139,6 +146,9 @@ fn goes_on(press: Press) -> bool {
 fn meaning(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Press> {
     let (ctrl, alt, shift) = (modifiers.command, modifiers.alt, modifiers.shift);
     if let Some(index) = KEYPAD.iter().position(|own| *own == key) {
+        if index == STAR && !(ctrl || alt || shift) {
+            return Some(Press::Wait(Tool::Articulation));
+        }
         return on_keypad(index, ctrl, alt, shift).map(Press::Stroke);
     }
     // On a French keyboard, AltGr+8 types this one.
@@ -148,6 +158,17 @@ fn meaning(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Pres
     let place = physical.unwrap_or(key);
     if let Some(digit) = digit(key, physical) {
         return on_digit(digit, ctrl, alt, shift);
+    }
+    let waits = match (key, alt) {
+        (Key::A, true) => Some(Tool::Articulation),
+        (Key::X, _) => Some(Tool::Expression),
+        (Key::C, true) => Some(Tool::Clef),
+        (Key::K, true) => Some(Tool::KeySignature),
+        (Key::T, true) => Some(Tool::TimeSignature),
+        _ => None,
+    };
+    if let Some(tool) = waits.filter(|_| !ctrl && !shift) {
+        return Some(Press::Wait(tool));
     }
     let stroke = match (key, ctrl, alt) {
         (Key::Escape, false, false) => return Some(Press::Escape),

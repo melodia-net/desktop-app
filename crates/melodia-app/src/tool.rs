@@ -30,6 +30,8 @@ impl Item {
                     | Tool::KeySignature
                     | Tool::TimeSignature
                     | Tool::Clef
+                    | Tool::Articulation
+                    | Tool::Expression
                     | Tool::SimpleEntry
                     | Tool::SpeedyEntry
                     | Tool::HandGrabber
@@ -115,6 +117,8 @@ impl Tool {
             Self::Clef => "hint-clef",
             Self::KeySignature => "hint-key-signature",
             Self::TimeSignature => "hint-time-signature",
+            Self::Articulation => "hint-articulation",
+            Self::Expression => "hint-expression",
             Self::SimpleEntry => "hint-simple-entry",
             Self::SpeedyEntry => "hint-speedy-entry",
             Self::HandGrabber => "hint-hand-grabber",

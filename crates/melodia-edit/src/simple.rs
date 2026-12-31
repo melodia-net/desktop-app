@@ -252,7 +252,13 @@ impl SimpleEntry {
             self.spot = *spot;
         }
         let document = editor.document();
-        let place_is_gone = |caret: &Caret| find::measure(document, caret.place.measure).is_err();
+        let place_is_gone = |caret: &Caret| {
+            let found = find::measure(document, caret.place.measure);
+            // A new time signature can make a measure shorter.
+            found.map_or(true, |(piece, index)| {
+                caret.place.at > document.pieces[piece].measure_length(index)
+            })
+        };
         if self.spot.caret.as_ref().is_some_and(place_is_gone) {
             self.spot.caret = None;
         }

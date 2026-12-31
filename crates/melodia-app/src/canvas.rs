@@ -58,6 +58,8 @@ pub(crate) enum Pointer {
     Zoom,
     /// Chooses music, and drags it elsewhere.
     Choose,
+    /// The same, where Tab goes from one handle to the next.
+    Handles,
     Write,
 }
 
@@ -461,7 +463,7 @@ impl Canvas {
             score.request_focus();
         }
         // Someone who writes goes on with the keyboard right away.
-        let has_keys = matches!(pointer, Pointer::Write | Pointer::Choose);
+        let has_keys = matches!(pointer, Pointer::Write | Pointer::Choose | Pointer::Handles);
         if has_keys
             && ui.memory(|memory| memory.focused().is_none() && memory.top_modal_layer().is_none())
             && !egui::Popup::is_any_open(ui.ctx())
@@ -470,9 +472,10 @@ impl Canvas {
         }
         self.has_focus = score.has_focus();
         if self.has_focus && has_keys {
-            // The arrows and Escape have work here, and Tab writes a rest.
+            // The arrows and Escape have work here, and Tab writes a rest
+            // or goes to the next handle.
             let keys = egui::EventFilter {
-                tab: pointer == Pointer::Write,
+                tab: matches!(pointer, Pointer::Write | Pointer::Handles),
                 horizontal_arrows: true,
                 vertical_arrows: true,
                 escape: true,
@@ -513,7 +516,7 @@ impl Canvas {
             Pointer::Pan => Some(CursorIcon::Grab),
             Pointer::Zoom if ui.input(|input| input.modifiers.command) => Some(CursorIcon::ZoomOut),
             Pointer::Zoom => Some(CursorIcon::ZoomIn),
-            Pointer::Look | Pointer::Choose | Pointer::Write => None,
+            Pointer::Look | Pointer::Choose | Pointer::Handles | Pointer::Write => None,
         };
         match cursor {
             Some(cursor) => score.on_hover_and_drag_cursor(cursor),
