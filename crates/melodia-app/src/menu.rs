@@ -23,6 +23,7 @@ impl App {
                 ui.menu_button(self.text.get("file-export"), |ui| {
                     let kinds = [
                         Action::ExportPdf,
+                        Action::ExportWord,
                         Action::ExportPictures,
                         Action::ExportMusicXml,
                     ];

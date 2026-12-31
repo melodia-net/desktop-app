@@ -22,30 +22,38 @@ impl Page {
     pub fn cropped(&self, margin: Length) -> Option<Cropped> {
         let drawn = self.instructions.iter().filter_map(Instruction::area);
         let drawn = drawn.reduce(Rect::union)?;
-        let at = Point {
-            x: (drawn.left - margin).max(Length::ZERO),
-            y: (drawn.top - margin).max(Length::ZERO),
-        };
-        let width = (drawn.right + margin).min(self.width) - at.x;
-        let height = (drawn.bottom + margin).min(self.height) - at.y;
-        if width <= Length::ZERO || height <= Length::ZERO {
-            return None;
-        }
-        let items = self.instructions.iter().cloned();
-        let areas = self.measures.iter().cloned();
-        let page = Self {
-            width,
-            height,
-            instructions: items.map(|item| item.moved(-at.x, -at.y)).collect(),
-            measures: areas.map(|area| area.moved(-at.x, -at.y)).collect(),
-        };
-        Some(Cropped { page, at })
+        let area = Rect::new(
+            (drawn.left - margin).max(Length::ZERO),
+            (drawn.top - margin).max(Length::ZERO),
+            (drawn.right + margin).min(self.width),
+            (drawn.bottom + margin).min(self.height),
+        );
+        (area.left < area.right && area.top < area.bottom).then(|| frame(self, area))
     }
+}
+
+/// The part of a page inside an area.
+pub(crate) fn frame(page: &Page, area: Rect) -> Cropped {
+    let items = page.instructions.iter().cloned();
+    let areas = page.measures.iter().cloned();
+    let page = Page {
+        width: area.width(),
+        height: area.bottom - area.top,
+        instructions: items
+            .map(|item| item.moved(-area.left, -area.top))
+            .collect(),
+        measures: areas.map(|own| own.moved(-area.left, -area.top)).collect(),
+    };
+    let at = Point {
+        x: area.left,
+        y: area.top,
+    };
+    Cropped { page, at }
 }
 
 impl Instruction {
     /// The box around what can be seen of it.
-    fn area(&self) -> Option<Rect> {
+    pub(crate) fn area(&self) -> Option<Rect> {
         match &self.shape {
             Shape::Line {
                 from,

@@ -4,21 +4,31 @@ use std::error::Error;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use melodia_engrave::{Cropped, Excerpt, excerpt, lines_of};
 use melodia_formats::{compress_musicxml, write_melodia, write_musicxml};
-use melodia_model::Document;
-use melodia_render::ImageOptions;
+use melodia_model::{Document, Length};
+use melodia_render::{Heading, ImageOptions};
 
 const SOFTWARE: &str = concat!("melodia-cli ", env!("CARGO_PKG_VERSION"));
+
+/// White around lines of music.
+const MARGIN: Length = Length::from_mm(1);
 
 pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
     let mut paths: Vec<&Path> = Vec::new();
     let mut keep_breaks = true;
     let mut music_font = None;
     let mut image = ImageOptions::default();
+    let mut part = None;
     let mut rest = arguments.iter();
     while let Some(&argument) = rest.next() {
         match argument {
             "--music-font" => music_font = Some(rest.next().ok_or("--music-font needs a name")?),
+            "--lines" => part = Some(Part::Lines),
+            "--measures" => {
+                let measures = rest.next().and_then(|typed| read_measures(typed));
+                part = Some(measures.ok_or("--measures needs measures, such as 5-8")?);
+            }
             "--new-breaks" => keep_breaks = false,
             "--dpi" => {
                 let number = rest.next().and_then(|number| number.parse().ok());
@@ -44,7 +54,16 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
         std::fs::write(file, write_melodia(&document, SOFTWARE)?)?;
         return Ok(());
     }
-    let pages = melodia_engrave::layout(&document);
+    let lines = part.map(|part| part.draw(&document)).transpose()?;
+    if let Some(lines) = &lines
+        && kind == "docx"
+    {
+        return word_lines(&document, lines, part == Some(Part::Lines), file, &image);
+    }
+    let pages = match lines {
+        Some(lines) => lines.into_iter().map(|line| line.page).collect(),
+        None => melodia_engrave::layout(&document),
+    };
     let title = document.pieces.first();
     let title = title.map_or("", |piece| piece.info.title.as_str());
     match kind.as_str() {
@@ -83,6 +102,74 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// What to draw instead of whole pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// Each line of music by itself.
+    Lines,
+    /// These measures of the first piece, counted from 1.
+    Measures(usize, usize),
+}
+
+impl Part {
+    fn draw(self, document: &Document) -> Result<Vec<Cropped>, Box<dyn Error>> {
+        let layout = document.score().ok_or("The score is empty")?;
+        let Self::Measures(first, last) = self else {
+            return Ok(lines_of(document, layout, MARGIN));
+        };
+        let piece = document.pieces.first().ok_or("The score is empty")?;
+        let measure = |number: usize| {
+            let measure = piece.measures.get(number - 1);
+            let count = piece.measures.len();
+            measure.ok_or_else(|| format!("The score has only {count} measures"))
+        };
+        let asked = Excerpt {
+            piece: piece.id,
+            first: measure(first)?.id,
+            last: measure(last)?.id,
+            staves: Vec::new(),
+            time: false,
+            barline: false,
+            names: false,
+            numbers: false,
+        };
+        Ok(excerpt(document, layout, &asked, MARGIN))
+    }
+}
+
+/// Reads measures such as "5-8" or "5".
+fn read_measures(typed: &str) -> Option<Part> {
+    let (first, last) = typed.split_once('-').unwrap_or((typed, typed));
+    let (first, last) = (first.trim().parse().ok()?, last.trim().parse().ok()?);
+    (1 <= first && first <= last).then_some(Part::Measures(first, last))
+}
+
+/// Writes lines of music as a Word file, each as a picture. A whole score has
+/// its title and names above them.
+fn word_lines(
+    document: &Document,
+    lines: &[Cropped],
+    is_whole: bool,
+    file: &Path,
+    image: &ImageOptions,
+) -> Result<(), Box<dyn Error>> {
+    let layout = document.score().ok_or("The score is empty")?;
+    let piece = document.pieces.first().ok_or("The score is empty")?;
+    let info = &piece.info;
+    let headings = [
+        Heading::Title(&info.title),
+        Heading::Subtitle(&info.subtitle),
+        Heading::Name(&info.composer),
+    ];
+    let headings: &[Heading<'_>] = if is_whole { &headings } else { &[] };
+    let describe = |index| format!("{} ({})", info.title, index + 1);
+    let title = &info.title;
+    let contents =
+        melodia_render::word_lines(lines, &layout.page, title, headings, describe, image)?;
+    std::fs::write(file, contents)?;
+    Ok(())
+}
+
 /// Writes the first piece of a score as MusicXML.
 fn musicxml(document: &Document, file: &Path, compressed: bool) -> Result<(), Box<dyn Error>> {
     let piece = document.pieces.first().ok_or("The score is empty")?;
@@ -111,6 +198,15 @@ fn numbered(file: &Path, index: usize, count: usize) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_measures_as_people_type_them() {
+        assert_eq!(read_measures("5-8"), Some(Part::Measures(5, 8)));
+        assert_eq!(read_measures("3"), Some(Part::Measures(3, 3)));
+        for wrong in ["", "0", "0-2", "4-2", "a", "3-"] {
+            assert_eq!(read_measures(wrong), None, "{wrong}");
+        }
+    }
 
     #[test]
     fn several_pages_give_numbered_files() {

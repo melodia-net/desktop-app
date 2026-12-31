@@ -24,6 +24,7 @@ mod crop;
 mod crossing;
 mod curve;
 mod directions;
+mod excerpt;
 mod harmony;
 mod ink;
 mod layouter;
@@ -45,6 +46,7 @@ use melodia_model::{Element, Fraction, Length, MeasureId, PieceId, StaffId};
 pub use melodia_text::{FontId, GlyphId};
 
 pub use crop::Cropped;
+pub use excerpt::{Excerpt, excerpt, lines_of, stacked};
 pub use layouter::{Changed, Layouter, layout, layout_of};
 pub use strip::{strips, strips_of};
 

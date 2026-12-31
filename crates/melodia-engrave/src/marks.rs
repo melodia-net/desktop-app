@@ -51,6 +51,7 @@ struct HeadPlace {
 fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
     let engraving = score.context.engraving();
     let end = score.time_range(&system.measures).1;
+    let is_excerpt = score.starts_excerpt(system);
     let staff = &mut system.staves[index];
     let mut heads: HashMap<NoteId, HeadPlace> = HashMap::new();
     for note in &staff.notes {
@@ -104,6 +105,7 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
             // The second half of a tie from the line before.
             if let Some(&source) = score.context.tied.get(&head.note.id)
                 && !heads.contains_key(&source)
+                && !is_excerpt
             {
                 let left = (system.music_start - sp(120)).min(own.left - sp(120));
                 let curve = tie_curve((left, own.left), own.position, above, is_outer, true);
