@@ -109,6 +109,7 @@ impl App {
                     .max_height(below - 16.0)
                     .show(ui, |ui| self.items(ui, view, &mut chosen));
             });
+            self.lyrics_menu(ui, &mut chosen);
             ui.menu_button(self.text.get("menu-window"), |ui| {
                 self.palettes.menu(ui, &self.text);
                 if self.player.is_some() {
@@ -140,7 +141,7 @@ impl App {
     }
 
     /// Shows menu items in groups, with their shortcuts.
-    fn items(&self, ui: &mut Ui, groups: &[&[Action]], chosen: &mut Option<Action>) {
+    pub(crate) fn items(&self, ui: &mut Ui, groups: &[&[Action]], chosen: &mut Option<Action>) {
         let groups = groups.iter().filter(|group| !group.is_empty());
         for (index, group) in groups.enumerate() {
             if index > 0 {
@@ -208,6 +209,14 @@ impl App {
             | Action::Clear
             | Action::DeleteMeasures
             | Action::SelectAll => self.can_edit(action),
+            Action::LyricsLater
+            | Action::LyricsLaterToGap
+            | Action::LyricsEarlier
+            | Action::LyricsEarlierToGap => self.typed_entry().is_some(),
+            Action::LyricNumber
+            | Action::LyricText(_)
+            | Action::LyricNote(_)
+            | Action::LyricUsualPlace => self.has_typed_word(),
             _ => true,
         }
     }
@@ -216,6 +225,11 @@ impl App {
     fn is_on(&self, action: Action) -> Option<bool> {
         let arrangement = match action {
             Action::SwitchView => return Some(self.preferences.scroll_view),
+            Action::LyricsWindow => return Some(self.lyrics.is_open),
+            action if self.is_lyric_choice(action).is_some() => {
+                return self.is_lyric_choice(action);
+            }
+            Action::ClickAssignment => return Some(self.is_assigning()),
             Action::Mixer => return self.player.as_ref().map(|player| player.mixer.is_open),
             Action::PagesSingle => Arrangement::Single,
             Action::PagesFacing => Arrangement::Facing,

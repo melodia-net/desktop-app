@@ -657,9 +657,9 @@ impl<'a> Score<'a> {
         let engraving = self.context.engraving();
         let chords = own.chords.iter().filter(|chord| chord.at == at);
         let mut boxes: Vec<Rect> = chords.flat_map(|chord| chord.boxes(engraving)).collect();
-        let look = &self.context.document.styles.texts.lyrics;
+        let looks = lyrics::Looks::new(&self.context, measure);
         let sung = own.chords.iter().filter(|chord| chord.at == at);
-        let sung: Vec<Rect> = sung.flat_map(|chord| lyrics::boxes(chord, look)).collect();
+        let sung: Vec<Rect> = sung.flat_map(|chord| lyrics::boxes(chord, looks)).collect();
         for change in &own.clefs {
             if change.at == at && at > Fraction::ZERO && !change.hidden {
                 let area = clef_box(change.clef, engraving.small_clef_size);

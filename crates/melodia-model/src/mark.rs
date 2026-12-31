@@ -301,6 +301,61 @@ pub struct Syllable {
     /// What connects it to the next note.
     #[serde(default, skip_serializing_if = "is_default")]
     pub connection: LyricConnection,
+    /// Writes the number of the line before the text, such as "1.".
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub numbered: bool,
+    /// Where it is under its note. Nothing for the usual place.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub place: Option<LyricPlace>,
+}
+
+impl Syllable {
+    /// A syllable in its usual place, without a number.
+    #[must_use]
+    pub const fn new(line: LyricLine, text: Text, connection: LyricConnection) -> Self {
+        Self {
+            line,
+            text,
+            connection,
+            numbered: false,
+            place: None,
+        }
+    }
+}
+
+/// Where a syllable is under its note: one point of the text is under one point
+/// of the notehead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LyricPlace {
+    /// The point of the notehead.
+    pub note: LyricSide,
+    /// The point of the text.
+    pub text: LyricSide,
+}
+
+impl LyricPlace {
+    /// The middle of the text under the middle of the notehead.
+    pub const CENTRED: Self = Self {
+        note: LyricSide::Centre,
+        text: LyricSide::Centre,
+    };
+
+    /// Both start at the left.
+    pub const LEFT: Self = Self {
+        note: LyricSide::Left,
+        text: LyricSide::Left,
+    };
+}
+
+/// A point of a notehead or of a syllable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[expect(missing_docs, reason = "the names say it all")]
+pub enum LyricSide {
+    Left,
+    Centre,
+    Right,
 }
 
 /// One line of lyrics.

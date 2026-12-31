@@ -11,7 +11,7 @@ use melodia_model::{
 
 use crate::chord::{self, Chord, Head};
 use crate::ink::{Rect, sp, symbol_box, y_of};
-use crate::lyrics::{self, Song};
+use crate::lyrics::{self, FirstWords, Song};
 use crate::quick::QuickMap;
 
 /// What does not change while a piece is laid out.
@@ -35,6 +35,7 @@ pub(crate) struct Context<'a> {
     /// The lines whose two ends are in the piece.
     pub(crate) lines: Vec<PlacedLine<'a>>,
     pub(crate) song: Song,
+    pub(crate) first_words: FirstWords,
     octaves: Vec<OctaveLine>,
     /// How each staff is written in each measure.
     written: Vec<Vec<Written<'a>>>,
@@ -76,7 +77,7 @@ impl<'a> Context<'a> {
             .and_then(|chosen| chosen.staves.clone())
             .unwrap_or_else(|| piece.staves.iter().map(|staff| staff.id).collect());
         let starts = piece.measure_starts();
-        let song = lyrics::follow(piece, &starts);
+        let (song, first_words) = lyrics::follow(piece, &starts);
         let mut context = Self {
             document,
             piece,
@@ -93,6 +94,7 @@ impl<'a> Context<'a> {
                 .collect(),
             lines: Vec::new(),
             song,
+            first_words,
             octaves: Vec::new(),
             written: Vec::new(),
         };

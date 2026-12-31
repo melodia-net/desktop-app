@@ -45,6 +45,7 @@ mod speedy;
 #[cfg(test)]
 mod tests;
 mod typing;
+mod verse;
 mod words;
 
 pub use clip::Clip;
@@ -58,4 +59,5 @@ pub use signatures::{Extent, KeyNotes};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};
 pub use speedy::{Frame, SpeedyEntry, SpeedyStroke};
 pub use typing::{ChordTyping, Go, LyricTyping};
+pub use verse::{LyricVoice, verse_text, waiting_words};
 pub use words::{ChordName, ChordSpot, LyricEdit, WordEdit};

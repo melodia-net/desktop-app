@@ -132,11 +132,9 @@ impl LyricTyping {
         if self.holds && go == Go::Stay {
             self.end_line(voice, next, edits);
         }
-        let mut new = old.cloned().unwrap_or(Syllable {
-            line: self.line,
-            text: Text::default(),
-            connection,
-        });
+        let mut new = old
+            .cloned()
+            .unwrap_or_else(|| Syllable::new(self.line, Text::default(), connection));
         new.connection = connection;
         new.text = with_words(&new.text, typed);
         edits.push(self.edit(voice.entries[voice.now], Some(new)));
@@ -192,11 +190,7 @@ impl LyricTyping {
         let Some(at) = at.filter(|&at| syllable(voice.entries[at], self.line).is_none()) else {
             return;
         };
-        let end = Syllable {
-            line: self.line,
-            text: Text::default(),
-            connection: LyricConnection::End,
-        };
+        let end = Syllable::new(self.line, Text::default(), LyricConnection::End);
         edits.push(self.edit(voice.entries[at], Some(end)));
     }
 
@@ -254,7 +248,7 @@ fn other_line(line: LyricLine, down: bool) -> LyricLine {
 }
 
 /// Other words in the look of a text. The same words keep all of their looks.
-fn with_words(old: &Text, words: &str) -> Text {
+pub(crate) fn with_words(old: &Text, words: &str) -> Text {
     if old.to_plain() == words {
         return old.clone();
     }
@@ -267,41 +261,59 @@ fn with_words(old: &Text, words: &str) -> Text {
     new
 }
 
-fn syllable(entry: &Entry, line: LyricLine) -> Option<&Syllable> {
+pub(crate) fn syllable(entry: &Entry, line: LyricLine) -> Option<&Syllable> {
     entry.lyrics.iter().find(|own| own.line == line)
 }
 
 /// All entries of one voice of a staff, from the first measure to the last.
-struct Voice<'a> {
-    entries: Vec<&'a Entry>,
+pub(crate) struct Voice<'a> {
+    pub(crate) entries: Vec<&'a Entry>,
+    /// The measure and the moment that each of them starts at.
+    pub(crate) starts: Vec<(usize, Fraction)>,
     /// The entry that someone is at.
-    now: usize,
+    pub(crate) now: usize,
 }
 
 impl<'a> Voice<'a> {
-    fn of(document: &'a Document, entry: EntryId) -> Option<Self> {
+    pub(crate) fn of(document: &'a Document, entry: EntryId) -> Option<Self> {
         let (own, _) = find::entry(document, entry).ok()?;
-        let measures = &document.pieces[own.piece].measures;
-        let rows = (0..measures.len()).flat_map(|measure| {
+        let mut voice = Self::whole(document, own);
+        voice.now = voice.entries.iter().position(|own| own.id == entry)?;
+        Some(voice)
+    }
+
+    /// The voice that a row of entries belongs to, from its start.
+    pub(crate) fn whole(document: &'a Document, own: Slot) -> Self {
+        let (mut entries, mut starts) = (Vec::new(), Vec::new());
+        for (measure, content) in document.pieces[own.piece].measures.iter().enumerate() {
             let slot = Slot { measure, ..own };
-            let music = measures[measure].music.get(&own.staff);
-            let passages = music.map_or(0, |music| music.layers[own.layer].second.len());
-            let passages: Vec<_> = match own.passage {
+            let music = content.music.get(&own.staff);
+            let passages = match own.passage {
                 None => vec![None],
-                Some(_) => (0..passages).map(Some).collect(),
+                Some(_) => {
+                    let count = music.map_or(0, |music| music.layers[own.layer].second.len());
+                    (0..count).map(Some).collect()
+                }
             };
-            passages.into_iter().flat_map(move |passage| {
-                let (_, entries) = Slot { passage, ..slot }.entries(document);
-                entries
-            })
-        });
-        let entries: Vec<_> = rows.filter(|entry| entry.grace.is_none()).collect();
-        let now = entries.iter().position(|own| own.id == entry)?;
-        Some(Self { entries, now })
+            for passage in passages {
+                let (start, row) = Slot { passage, ..slot }.entries(document);
+                for own in timed(start, row) {
+                    if own.entry.grace.is_none() {
+                        entries.push(own.entry);
+                        starts.push((measure, own.at));
+                    }
+                }
+            }
+        }
+        Self {
+            entries,
+            starts,
+            now: 0,
+        }
     }
 
     /// Whether a syllable can start on an entry.
-    fn is_sung(&self, index: usize) -> bool {
+    pub(crate) fn is_sung(&self, index: usize) -> bool {
         !self.entries[index].is_rest()
             && !index.checked_sub(1).is_some_and(|before| {
                 let notes = &self.entries[before].notes;
@@ -313,12 +325,12 @@ impl<'a> Voice<'a> {
     }
 
     /// Whether an entry goes on in the next one.
-    fn is_tied_on(&self, index: usize) -> bool {
+    pub(crate) fn is_tied_on(&self, index: usize) -> bool {
         let next = self.entries.get(index + 1);
         next.is_some_and(|next| !next.is_rest()) && !self.is_sung(index + 1)
     }
 
-    fn next_sung(&self, from: usize) -> Option<usize> {
+    pub(crate) fn next_sung(&self, from: usize) -> Option<usize> {
         (from + 1..self.entries.len()).find(|&index| self.is_sung(index))
     }
 
@@ -333,7 +345,7 @@ impl<'a> Voice<'a> {
     }
 
     /// Whether no rest is between two entries.
-    fn reaches(&self, from: usize, to: usize) -> bool {
+    pub(crate) fn reaches(&self, from: usize, to: usize) -> bool {
         !self.entries[from..to].iter().any(|entry| entry.is_rest())
     }
 }

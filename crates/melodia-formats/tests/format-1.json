@@ -417,7 +417,12 @@
                                 }
                               ]
                             },
-                            "connection": "hyphen"
+                            "connection": "hyphen",
+                            "numbered": true,
+                            "place": {
+                              "note": "left",
+                              "text": "right"
+                            }
                           }
                         ],
                         "size": 70,
@@ -546,6 +551,17 @@
               "y": -2816
             }
           }
+        ],
+        "waiting_lyrics": [
+          {
+            "staff": 4,
+            "layer": 1,
+            "second": true,
+            "line": {
+              "chorus": 2
+            },
+            "text": "wait-ing"
+          }
         ]
       }
     ],
@@ -631,6 +647,19 @@
         },
         "ending": {
           "size": 2816
+        }
+      },
+      "lyrics": {
+        "number_verses": false,
+        "number_choruses": false,
+        "number_sections": false,
+        "place": {
+          "note": "centre",
+          "text": "centre"
+        },
+        "held_place": {
+          "note": "left",
+          "text": "left"
         }
       },
       "engraving": {

@@ -151,10 +151,10 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | MRK-05 | Category designer: shared font, position and staff list per category | T2 | M | |
 | MRK-06 | Expression designer: text with music symbols, enclosure, position and playback effect | T2 | M | |
 | TXT-02 | Rich text: font, size, style, superscript, baseline, tracking, line spacing, justification, music symbols inside text | T1 | L | |
-| TXT-07 | Lyrics typed directly into the score, with hyphens and extensions | T1 | L | |
-| TXT-08 | Lyrics window with verses, choruses and sections; click-assign to notes | T2 | M | |
-| TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | |
-| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | |
+| TXT-07 | Lyrics typed directly into the score, with hyphens and extensions | T1 | L | working |
+| TXT-08 | Lyrics window with verses, choruses and sections; click-assign to notes | T2 | M | working |
+| TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | started |
+| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | started |
 | ENG-03 | Note, beat and time-signature spacing, for the score, a part or a region | T2 | M | |
 | ENG-10 | **Special Tools:** 18 ways to adjust notes, noteheads, accidentals, stems, beams, ties and dots by hand | T2 | L | |
 | OPT-01 | Accidentals, augmentation dots, stems, flags, notes and rests | T1 | M | |

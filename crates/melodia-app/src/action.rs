@@ -1,6 +1,7 @@
 //! Everything a menu item or a keyboard shortcut can do.
 
 use egui::{Key, KeyboardShortcut, Modifiers};
+use melodia_model::LyricSide;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -56,6 +57,25 @@ pub(crate) enum Action {
     LastPart,
     ManageParts,
     DocumentOptions,
+    LyricsWindow,
+    /// Clicks give notes their words.
+    ClickAssignment,
+    /// Moves words on by a note, all of them or up to a note without one.
+    LyricsLater,
+    LyricsLaterToGap,
+    LyricsEarlier,
+    LyricsEarlierToGap,
+    /// The number of the verse before one syllable.
+    LyricNumber,
+    /// Numbers before the first words of all lines of a kind.
+    NumberVerses,
+    NumberChoruses,
+    NumberSections,
+    /// The point of the syllable that is under its note.
+    LyricText(LyricSide),
+    /// The point of the note that the syllable is under.
+    LyricNote(LyricSide),
+    LyricUsualPlace,
     Mixer,
     About,
 }
@@ -117,6 +137,31 @@ const SHOWN: &[(KeyboardShortcut, Action)] = &[
     (keys(Modifiers::NONE, Key::Delete), Action::DeleteMeasures),
 ];
 
+/// The keys that the Lyrics tool takes from the others while someone types.
+pub(crate) const LYRIC_KEYS: &[(KeyboardShortcut, Action)] = &[
+    (
+        keys(CTRL_SHIFT, Key::OpenBracket),
+        Action::LyricNote(LyricSide::Left),
+    ),
+    (
+        keys(CTRL_SHIFT, Key::Quote),
+        Action::LyricNote(LyricSide::Centre),
+    ),
+    (
+        keys(CTRL_SHIFT, Key::CloseBracket),
+        Action::LyricNote(LyricSide::Right),
+    ),
+    (
+        keys(CTRL, Key::OpenBracket),
+        Action::LyricText(LyricSide::Left),
+    ),
+    (keys(CTRL, Key::Quote), Action::LyricText(LyricSide::Centre)),
+    (
+        keys(CTRL, Key::CloseBracket),
+        Action::LyricText(LyricSide::Right),
+    ),
+];
+
 impl Action {
     /// Whether it leaves the score alone, as zooming does.
     pub(crate) fn only_looks(self) -> bool {
@@ -141,6 +186,7 @@ impl Action {
                 | Self::FirstPage
                 | Self::LastPage
                 | Self::GoToPage
+                | Self::LyricsWindow
                 | Self::About
         )
     }
@@ -198,6 +244,23 @@ impl Action {
             Self::LastPart => "part-last",
             Self::ManageParts => "parts-manage",
             Self::DocumentOptions => "document-options",
+            Self::LyricsWindow => "lyrics-window",
+            Self::ClickAssignment => "lyrics-click",
+            Self::LyricsLater => "lyrics-later",
+            Self::LyricsLaterToGap => "lyrics-later-gap",
+            Self::LyricsEarlier => "lyrics-earlier",
+            Self::LyricsEarlierToGap => "lyrics-earlier-gap",
+            Self::LyricNumber => "lyrics-number",
+            Self::NumberVerses => "lyrics-number-verses",
+            Self::NumberChoruses => "lyrics-number-choruses",
+            Self::NumberSections => "lyrics-number-sections",
+            Self::LyricText(LyricSide::Left) => "lyrics-text-left",
+            Self::LyricText(LyricSide::Centre) => "lyrics-text-centre",
+            Self::LyricText(LyricSide::Right) => "lyrics-text-right",
+            Self::LyricNote(LyricSide::Left) => "lyrics-note-left",
+            Self::LyricNote(LyricSide::Centre) => "lyrics-note-centre",
+            Self::LyricNote(LyricSide::Right) => "lyrics-note-right",
+            Self::LyricUsualPlace => "lyrics-usual-place",
             Self::About => "help-about",
         }
     }
@@ -207,6 +270,7 @@ impl Action {
         SHORTCUTS
             .iter()
             .chain(SHOWN)
+            .chain(LYRIC_KEYS)
             .find_map(|(keys, action)| (*action == self).then_some(*keys))
     }
 }

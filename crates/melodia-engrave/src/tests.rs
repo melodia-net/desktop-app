@@ -4,10 +4,10 @@ use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam, ChordNote,
     ChordSymbol, Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression,
     ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
-    LyricConnection, LyricLine, MeasureId, MeasureText, Note, NoteId, NoteValue, NumberRegion,
-    NumberedStaves, Offset, PageHand, PieceLayout, Pitch, Placement, Position, Scope, Segment,
-    ShowNumbers, StaffGroup, Step, Stroke, Syllable, SystemSettings, SystemStaff, SystemStart,
-    Tempo, Text, Tie, TimeSignature,
+    LyricConnection, LyricLine, LyricPlace, LyricSide, MeasureId, MeasureText, Note, NoteId,
+    NoteValue, NumberRegion, NumberedStaves, Offset, PageHand, PieceLayout, Pitch, Placement,
+    Position, Scope, Segment, ShowNumbers, StaffGroup, Step, Stroke, Syllable, SystemSettings,
+    SystemStaff, SystemStart, Tempo, Text, Tie, TimeSignature,
 };
 
 use std::collections::BTreeSet;
@@ -343,11 +343,11 @@ fn syllables_are_joined_by_hyphens_and_lines() {
         (1, "ria", LyricConnection::Extender),
     ];
     for (index, text, connection) in words {
-        layer.first[index].lyrics.push(Syllable {
-            line: LyricLine::Verse(1),
-            text: Text::plain(text),
+        layer.first[index].lyrics.push(Syllable::new(
+            LyricLine::Verse(1),
+            Text::plain(text),
             connection,
-        });
+        ));
     }
     let last = layer.first[1].id;
     let pages = layout(&document);
@@ -367,16 +367,78 @@ fn syllables_are_joined_by_hyphens_and_lines() {
 }
 
 #[test]
+fn verse_numbers_hang_before_the_first_word() {
+    let mut document = piano(2, &[NoteValue::Quarter; 4]);
+    let staff = document.pieces[0].staves[0].id;
+    let line = LyricLine::Verse(2);
+    let mut sing = |measure: usize, index: usize, text: &str| {
+        let layer = &mut document.pieces[0].measures[measure].staff_mut(staff).layers[0];
+        let syllable = Syllable::new(line, Text::plain(text), LyricConnection::End);
+        layer.first[index].lyrics = vec![syllable];
+    };
+    sing(0, 1, "one");
+    sing(1, 0, "two");
+    let sung = |document: &Document| {
+        texts(&layout(document), |element| {
+            matches!(element, Element::Lyric(..))
+        })
+    };
+    let before = sung(&document);
+    document.styles.lyrics.number_verses = true;
+    let after = sung(&document);
+    let words: Vec<&str> = after.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(words, ["2.", "one", "two"]);
+    // The word itself stays under its note.
+    assert_eq!(before[0].0, after[1].0);
+
+    // Without its first word, the verse starts with the next one.
+    let mut layouter = Layouter::new(&document, &document.layouts[0]);
+    let first = document.pieces[0].measures[0].id;
+    let layer = &mut document.pieces[0].measures[0].staff_mut(staff).layers[0];
+    layer.first[1].lyrics.clear();
+    let changed = BTreeSet::from([first]);
+    layouter.update(&document, &document.layouts[0], Changed::Measures(&changed));
+    assert_eq!(layouter.pages(), layout(&document));
+    let after = sung(&document);
+    let words: Vec<&str> = after.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(words, ["2.", "two"]);
+}
+
+#[test]
+fn syllables_go_to_a_side_of_their_note() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let staff = document.pieces[0].staves[0].id;
+    let sides = [LyricSide::Left, LyricSide::Centre, LyricSide::Right];
+    let mut left = sides.map(|text| {
+        let layer = &mut document.pieces[0].measures[0].staff_mut(staff).layers[0];
+        let place = LyricPlace {
+            note: LyricSide::Left,
+            text,
+        };
+        layer.first[1].lyrics = vec![Syllable {
+            place: Some(place),
+            ..Syllable::new(LyricLine::Verse(1), "through".into(), LyricConnection::End)
+        }];
+        texts(&layout(&document), |element| {
+            matches!(element, Element::Lyric(..))
+        })[0]
+            .0
+    });
+    left.reverse();
+    assert!(left.is_sorted_by(|one, other| one < other));
+}
+
+#[test]
 fn wide_syllables_push_notes_apart() {
     let mut document = piano(1, &[NoteValue::N16th; 16]);
     let staff = document.pieces[0].staves[0].id;
     let layer = &mut document.pieces[0].measures[0].staff_mut(staff).layers[0];
     for entry in &mut layer.first {
-        entry.lyrics.push(Syllable {
-            line: LyricLine::Verse(1),
-            text: Text::plain("through"),
-            connection: LyricConnection::End,
-        });
+        entry.lyrics.push(Syllable::new(
+            LyricLine::Verse(1),
+            Text::plain("through"),
+            LyricConnection::End,
+        ));
     }
     let pages = layout(&document);
     let sung = texts(&pages, |element| matches!(element, Element::Lyric(..)));
@@ -823,11 +885,11 @@ fn change_something(document: &mut Document, dice: &mut Dice) -> BTreeSet<Measur
         }
         5 => {
             let line = LyricLine::Verse(1);
-            entries[entry].lyrics = vec![Syllable {
+            entries[entry].lyrics = vec![Syllable::new(
                 line,
-                text: Text::from("la"),
-                connection: LyricConnection::Hyphen,
-            }];
+                Text::from("la"),
+                LyricConnection::Hyphen,
+            )];
         }
         6 if !piece.lines.is_empty() => {
             piece.lines.remove(dice.roll(piece.lines.len()));
