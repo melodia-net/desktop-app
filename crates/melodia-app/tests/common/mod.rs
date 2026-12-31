@@ -43,6 +43,12 @@ impl Files for Disk {
         let result = write(ending).map(|written| {
             let mut files = self.0.borrow_mut();
             files.retain(|(name, _)| name != path);
+            if let Some(more) = &written.more {
+                let (stem, ending) = path.rsplit_once('.').expect("an ending");
+                for (name, contents) in more.names(stem) {
+                    files.push((format!("{name}.{ending}"), contents.to_vec()));
+                }
+            }
             files.push((path.to_owned(), written.contents));
             written.warnings
         });
@@ -55,6 +61,7 @@ pub fn setup(language: &str, interface_proof: bool) -> Setup {
         languages: vec![language.to_owned()],
         saved: None,
         files: Box::new(Disk::default()),
+        printers: None,
         readers: Vec::new(),
         sounds: None,
         keyboards: None,
