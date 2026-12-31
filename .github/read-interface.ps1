@@ -51,10 +51,22 @@ function Find-Control([string] $Name, [string] $Type = 'Button') {
     throw "No $Type called '$Name'"
 }
 
-# Waits for one of Windows' own dialogs in front of Melodia.
+# Waits until no control has a name any more.
+function Wait-Gone([string] $Name) {
+    $condition = [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $Name)
+    foreach ($try in 1..40) {
+        if (-not $window.FindFirst($scope, $condition)) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    Show-All $window
+    throw "'$Name' is still there"
+}
+
+# Waits for one of Windows' own dialogs in front of Melodia. The first one can
+# take long on a busy machine.
 function Find-Dialog([string] $Keys) {
     $condition = [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, '#32770')
-    foreach ($try in 1..40) {
+    foreach ($try in 1..120) {
         $found = $window.FindFirst($scope, $condition)
         if ($found) { return $found }
         Start-Sleep -Milliseconds 250
@@ -175,7 +187,7 @@ try {
 <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
 '@
     Send-Key 0x1B
-    Start-Sleep -Seconds 1
+    Wait-Gone 'Lyrics: font'
     Send-Key 0x11, 0x4F
     $open = Find-Dialog 'Ctrl+O'
     Start-Sleep -Seconds 1
