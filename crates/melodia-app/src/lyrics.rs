@@ -14,6 +14,7 @@ use crate::{
     App,
     action::Action,
     canvas::{Gesture, Touch},
+    feature::{Feature, OwnAction},
     text::Text,
     tool::Tool,
     typing::{line_values, number, with_number},
@@ -39,6 +40,18 @@ pub(crate) struct LyricsWindow {
 fn field_id() -> Id {
     Id::unique("lyrics window text")
 }
+
+pub(crate) const LYRICS_WINDOW: OwnAction = OwnAction {
+    only_looks: true,
+    is_on: |app| Some(app.lyrics.is_open),
+    ..OwnAction::new("lyrics-window", |app, _| app.open_or_close_lyrics())
+};
+
+pub(crate) const FEATURE: Feature = Feature {
+    actions: &[&LYRICS_WINDOW],
+    show: |app, ui| app.show_lyrics_window(ui.ctx()),
+    ..Feature::NONE
+};
 
 impl App {
     /// Whether clicks give notes the words of the Lyrics window.
@@ -75,21 +88,23 @@ impl App {
         }
     }
 
-    /// Does what the Lyrics menu asks for.
+    fn open_or_close_lyrics(&mut self) {
+        if self.tool == Tool::Lyrics {
+            self.lyrics.is_open = !self.lyrics.is_open;
+        } else {
+            // Someone may have given it a key that works with every tool.
+            self.pick_tool(Tool::Lyrics);
+            self.lyrics.is_open = true;
+        }
+    }
+
+    /// Does what the rest of the Lyrics menu asks for.
     pub(crate) fn run_lyrics(&mut self, action: Action) {
         if self.tool != Tool::Lyrics {
             // Someone may have given it a key that works with every tool.
             self.pick_tool(Tool::Lyrics);
-            self.lyrics.is_open |= action == Action::LyricsWindow;
-            if action == Action::LyricsWindow {
-                return;
-            }
         }
         let (later, to_gap) = match action {
-            Action::LyricsWindow => {
-                self.lyrics.is_open = !self.lyrics.is_open;
-                return;
-            }
             Action::ClickAssignment => {
                 let is_on = self.is_assigning();
                 self.finish_typing();
@@ -218,7 +233,7 @@ impl App {
         }
         let mut copy_to = None;
         ui.menu_button(self.text.get("menu-lyrics"), |ui| {
-            let modes = [Action::LyricsWindow, Action::ClickAssignment];
+            let modes = [Action::Own(&LYRICS_WINDOW), Action::ClickAssignment];
             let moves: [&[Action]; 2] = [
                 &[Action::LyricsLater, Action::LyricsLaterToGap],
                 &[Action::LyricsEarlier, Action::LyricsEarlierToGap],
@@ -307,7 +322,7 @@ impl App {
     }
 
     /// Shows the window over the score.
-    pub(crate) fn show_lyrics_window(&mut self, ctx: &Context) {
+    fn show_lyrics_window(&mut self, ctx: &Context) {
         if self.tool != Tool::Lyrics || self.proof.is_some() || !self.lyrics.is_open {
             return;
         }

@@ -11,6 +11,7 @@ use crate::{
     App, News,
     choice::Choice,
     dialog::{self, Button},
+    feature::Feature,
     file::Inbox,
     parts,
     recipe::lay_out,
@@ -290,6 +291,12 @@ impl PrintDialog {
     }
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    show: |app, ui| app.show_print_dialog(ui.ctx()),
+    forget: |app| app.print_dialog.forget_parts(),
+    ..Feature::NONE
+};
+
 impl App {
     pub(crate) fn open_print_dialog(&mut self) {
         if let Some(printers) = &self.printers {
@@ -297,7 +304,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_print_dialog(&mut self, ctx: &Context) {
+    fn show_print_dialog(&mut self, ctx: &Context) {
         let Some(printers) = &self.printers else {
             return;
         };

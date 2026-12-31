@@ -8,9 +8,10 @@ use melodia_model::{Document, Layout, LayoutId, Length, MeasureId, PageFormat, P
 
 use crate::{
     App,
-    canvas::{Gesture, Spot, Touch},
+    canvas::{Gesture, Pointer, Spot, Touch},
     cursor::Line,
     dialog::{self, Button},
+    feature::{Feature, Hands},
     ink::Ink,
     measure::Unit,
     options::length_field,
@@ -325,6 +326,41 @@ impl SystemDialog {
     }
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    hands: Some(Hands {
+        tools: &[Tool::PageLayout, Tool::Resize],
+        knows_keypad: false,
+        // Scroll View has no pages to arrange.
+        pointer: |app| {
+            if app.is_placing() {
+                Pointer::Choose
+            } else {
+                Pointer::Look
+            }
+        },
+        press: |app, ctx| {
+            if app.is_placing() {
+                app.press_system(ctx);
+            }
+        },
+        touch: |app, touch| {
+            if app.is_placing() {
+                app.touch_system(touch);
+            }
+        },
+        draw: |app, pages, _| {
+            if app.is_placing() {
+                draw(app.editor.document(), app.layout, &app.placing, pages)
+            } else {
+                Vec::new()
+            }
+        },
+    }),
+    show: |app, ui| app.show_system_dialog(ui.ctx()),
+    forget: |app| app.placing.forget(),
+    ..Feature::NONE
+};
+
 impl App {
     /// Whether the tool takes hold of whole systems.
     pub(crate) fn is_placing(&self) -> bool {
@@ -367,7 +403,7 @@ impl App {
         }
     }
 
-    pub(crate) fn touch_system(&mut self, touch: Touch) {
+    fn touch_system(&mut self, touch: Touch) {
         match touch.gesture {
             Gesture::Menu => {}
             Gesture::Click | Gesture::DoubleClick | Gesture::Start => {
@@ -485,7 +521,7 @@ impl App {
         });
     }
 
-    pub(crate) fn show_system_dialog(&mut self, ctx: &Context) {
+    fn show_system_dialog(&mut self, ctx: &Context) {
         let Some(dialog) = &mut self.placing.dialog else {
             return;
         };
@@ -532,7 +568,7 @@ impl App {
     }
 
     /// Takes the keys that work on the chosen system.
-    pub(crate) fn press_system(&mut self, ctx: &Context) {
+    fn press_system(&mut self, ctx: &Context) {
         let mut pressed = Vec::new();
         ctx.input_mut(|input| {
             input.events.retain(|event| {

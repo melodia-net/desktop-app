@@ -10,6 +10,7 @@ use melodia_model::{
 use crate::{
     App,
     dialog::{self, Button, choose},
+    feature::Feature,
     file::LaidOut,
     instruments::{self, ENSEMBLES, Ensemble, FAMILIES, INSTRUMENTS, Known},
     text::Text,
@@ -550,8 +551,13 @@ fn size(staves: usize, height: Length, usual: PageFormat) -> u16 {
         .clamp(20, usual.size)
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    show: |app, ui| app.show_wizard(ui.ctx()),
+    ..Feature::NONE
+};
+
 impl App {
-    pub(crate) fn show_wizard(&mut self, ctx: &Context) {
+    fn show_wizard(&mut self, ctx: &Context) {
         if let Some(document) = self.wizard.show(ctx, &self.text) {
             self.show_unnamed(ctx, LaidOut::new(document, Vec::new()));
         }

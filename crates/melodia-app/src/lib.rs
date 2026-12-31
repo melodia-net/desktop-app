@@ -14,6 +14,7 @@ mod cursor;
 mod dialog;
 mod export;
 mod expression;
+mod feature;
 mod file;
 mod format;
 mod icon;
@@ -72,6 +73,7 @@ use canvas::{Canvas, Gesture, Move, Pointer};
 use context::ContextMenu;
 use egui::Ui;
 use export::{PictureDialog, Round, WordDialog};
+use feature::Features;
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use format::PageDialog;
@@ -98,7 +100,6 @@ use score_manager::ScoreManager;
 use selecting::Selecting;
 use sheet::Arrangement;
 use shortcut_editor::ShortcutEditor;
-use signing::Signing;
 use text::Text;
 use tool::{Choice, Look, Shape, Tool};
 use typing::Typing;
@@ -205,8 +206,7 @@ pub struct App {
     /// The verse, chorus or section that is typed.
     lyric_line: LyricLine,
     lyrics: LyricsWindow,
-    /// The open dialog for a clef, key or time signature.
-    signing: Option<Signing>,
+    features: Features,
     placing: Placing,
     marking: Marking,
     /// What the Smart Shape tool draws while no key is held.
@@ -393,7 +393,7 @@ impl App {
             typing: None,
             lyric_line: LyricLine::Verse(1),
             lyrics: LyricsWindow::default(),
-            signing: None,
+            features: Features::default(),
             placing: Placing::default(),
             marking: Marking::default(),
             shape: Shape::Slur,
@@ -475,32 +475,10 @@ impl App {
         let score_has_focus = self.canvas().has_focus();
         let has_menu = egui::Popup::is_any_open(ui.ctx());
         let has_score = has_keys && !has_menu && score_has_focus;
-        let writes = has_score && self.is_writing();
-        if has_score && self.is_speedy() {
-            self.press_speedy(ui.ctx());
-        }
-        if writes && self.waits.is_some() {
-            self.press_waiting(ui.ctx());
-        }
-        for press in keys::pressed(ui.ctx(), writes, &self.preferences.shortcuts) {
-            self.stay();
-            self.press(press);
-        }
-        if has_score && self.is_placing() {
-            self.press_system(ui.ctx());
-        }
-        if has_score && self.is_signing() {
-            self.press_signature(ui.ctx());
-        }
-        if has_score && self.is_marking() {
-            self.press_marks(ui.ctx());
-        }
-        if has_score && self.is_selecting() {
-            for press in selecting::pressed(ui.ctx(), &self.preferences.shortcuts) {
-                self.stay();
-                self.press_selected(ui.ctx(), press);
-            }
-        }
+        self.press_tool(ui.ctx(), has_score, true);
+        // The other tools get plain digits from the keypad.
+        keys::pressed(ui.ctx(), false, &self.preferences.shortcuts);
+        self.press_tool(ui.ctx(), has_score, false);
         if has_score && context::pressed(ui.ctx()) {
             self.open_menu_with_keys(ui.ctx());
         }
@@ -515,107 +493,69 @@ impl App {
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
         self.show_palettes(ui);
         self.lay_out();
-        self.find_marks();
+        for feature in feature::all() {
+            (feature.prepare)(self);
+        }
+        self.show_pages(ui);
+        for feature in feature::all() {
+            (feature.show)(self, ui);
+        }
+        self.dialogs(ui.ctx());
+        self.guard(ui.ctx());
+    }
 
-        let is_writing = self.is_writing();
-        let pointer = match self.tool {
-            _ if is_writing || self.is_speedy() => Pointer::Write,
-            _ if self.is_typing_tool() => Pointer::Type,
-            Tool::HandGrabber => Pointer::Pan,
-            Tool::Zoom => Pointer::Zoom,
-            // Without handles, Tab goes on to the buttons as everywhere.
-            _ if self.is_marking() && self.marking.has_handles() => Pointer::Handles,
-            _ if self.is_selecting() || self.is_marking() || self.is_placing() => Pointer::Choose,
-            _ => Pointer::Look,
+    /// Gives the tool in hand its keys, if it is one that knows the keypad or
+    /// one that does not.
+    fn press_tool(&mut self, ctx: &egui::Context, has_score: bool, knows_keypad: bool) {
+        let hands = self.hands().filter(|_| has_score);
+        if let Some(hands) = hands.filter(|hands| hands.knows_keypad == knows_keypad) {
+            (hands.press)(self, ctx);
+        }
+    }
+
+    /// Shows the score, and does what the mouse does there.
+    fn show_pages(&mut self, ui: &mut Ui) {
+        let hands = self.hands();
+        let pointer = match (hands, self.tool) {
+            (Some(hands), _) => (hands.pointer)(self),
+            (None, Tool::HandGrabber) => Pointer::Pan,
+            (None, Tool::Zoom) => Pointer::Zoom,
+            (None, _) => Pointer::Look,
         };
-        let is_marking = self.is_marking();
-        let drags = self.drags();
-        let is_placing = self.is_placing();
+        // The tool looks at the whole app while the pages are drawn.
+        let mut canvas = std::mem::replace(self.canvas(), Canvas::new(Arrangement::Single));
+        let player = self.player.as_ref();
+        let heard = player.and_then(|player| player.heard(self.editor.document()));
         // What a part has in another place than the score.
         let moved = if self.is_part() {
             melodia_edit::moved(self.editor.document(), self.layout, None)
         } else {
             BTreeSet::new()
         };
-        let (canvas, pages) = if self.in_scroll_view() {
-            (&mut self.scroll_view, self.strips.all())
-        } else {
-            (&mut self.page_view, self.pages.all())
-        };
-        let player = self.player.as_ref();
-        let heard = player.and_then(|player| player.heard(self.editor.document()));
-        let (document, simple, erases) = (self.editor.document(), &self.simple, self.erases);
         let draw = |pages: &[Page], hovered| {
-            ink::of_simple_entry(document, pages, simple, erases, hovered)
-        };
-        let frame = self.speedy.frame();
-        let draw_frame = |pages: &[Page], _: Option<canvas::Spot>| {
-            let ink = frame.map(|frame| ink::of_speedy_entry(document, pages, &frame));
-            ink.unwrap_or_default()
-        };
-        let (editor, selecting) = (&self.editor, &self.selecting);
-        let region = selecting.region(editor);
-        let choose = |pages: &[Page], hovered: Option<canvas::Spot>| {
-            let corner = hovered.and_then(|spot| ink::corner(document, pages, spot));
-            let target = selecting.target(editor, corner);
-            ink::of_selection(document, pages, region.as_ref(), target.as_ref())
-        };
-        let (placing, layout) = (&self.placing, self.layout);
-        let place = |pages: &[Page], _: Option<canvas::Spot>| {
-            placing::draw(document, layout, placing, pages)
-        };
-        let marking = &self.marking;
-        let draw_marks =
-            |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages, &drags);
-        let draw: Option<&canvas::Draw<'_>> = match pointer {
-            Pointer::Write if is_writing => Some(&draw),
-            Pointer::Write => Some(&draw_frame),
-            Pointer::Choose if is_placing => Some(&place),
-            Pointer::Choose | Pointer::Handles if is_marking => Some(&draw_marks),
-            Pointer::Choose => Some(&choose),
-            // The field for the words is no drawing.
-            Pointer::Type => Some(&|_: &[Page], _| Vec::new()),
-            _ => None,
-        };
-        let with_moves = |pages: &[Page], hovered: Option<canvas::Spot>| {
-            let mut all = ink::of_elements(pages, &moved);
-            all.extend(draw.into_iter().flat_map(|draw| draw(pages, hovered)));
+            let mut all = if moved.is_empty() {
+                Vec::new()
+            } else {
+                ink::of_elements(pages, &moved)
+            };
+            if let Some(hands) = hands {
+                all.extend((hands.draw)(self, pages, hovered));
+            }
             all
         };
-        let draw = if moved.is_empty() {
-            draw
-        } else {
-            Some(&with_moves as &canvas::Draw<'_>)
-        };
-        if let Some(touch) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
+        let draw = (hands.is_some() || !moved.is_empty()).then_some(&draw as &canvas::Draw<'_>);
+        let touch = canvas.show(ui, &self.text, self.shown(), pointer, heard, draw);
+        *self.canvas() = canvas;
+        if let Some(touch) = touch {
             self.stay();
             if touch.gesture == Gesture::Menu {
                 self.open_menu(ui.ctx(), touch);
-            } else if is_writing {
-                self.click(touch);
-            } else if self.is_assigning() {
-                self.assign_words(touch);
-            } else if self.is_typing_tool() {
-                self.click_to_type(touch);
-            } else if self.is_speedy() {
-                self.click_speedy(touch);
-            } else if is_placing {
-                self.touch_system(touch);
-            } else if self.is_signing() {
-                self.touch_signature(touch);
-            } else if self.is_marking() {
-                self.touch_marks(touch);
-            } else {
-                self.touch_selection(touch);
+            } else if let Some(hands) = hands {
+                (hands.touch)(self, touch);
             }
             // The score is laid out again before it is shown.
             ui.ctx().request_repaint();
         }
-        self.show_typing(ui);
-        self.show_context_menu(ui);
-        self.show_lyrics_window(ui.ctx());
-        self.dialogs(ui.ctx());
-        self.guard(ui.ctx());
     }
 
     fn show_palettes(&mut self, ui: &mut Ui) {
@@ -725,9 +665,6 @@ impl App {
                     self.show_layout(last);
                 }
             }
-            Action::LinkAgain => self.link_again(),
-            Action::ManageParts if self.proof.is_none() => self.open_parts_dialog(),
-            Action::ManageParts => {}
             Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
             Action::ExportMusicXml => self.export_whole(Format::MusicXml),
@@ -792,8 +729,6 @@ impl App {
                 let now = u32::try_from(self.page_view.current_page() + 1).unwrap_or(1);
                 self.prompt = Some(Prompt::new(Question::Page, now, count));
             }
-            Action::PageFormat if self.proof.is_none() => self.open_page_dialog(),
-            Action::PageFormat => {}
             Action::FitMeasures
             | Action::LockSystems
             | Action::UnlockSystems
@@ -808,7 +743,6 @@ impl App {
                     options.open();
                 }
             }
-            Action::ScoreManager => self.score_manager.is_open = !self.score_manager.is_open,
             Action::AddMeasure
             | Action::InsertMeasure
             | Action::ChangeClef
@@ -826,8 +760,7 @@ impl App {
                 }
             }
             Action::FileInfo => self.info_open = true,
-            Action::LyricsWindow
-            | Action::ClickAssignment
+            Action::ClickAssignment
             | Action::LyricsLater
             | Action::LyricsLaterToGap
             | Action::LyricsEarlier
@@ -841,6 +774,7 @@ impl App {
             | Action::LyricUsualPlace => self.run_lyrics(action),
             Action::Print => self.open_print_dialog(),
             Action::About => self.about_open = true,
+            Action::Own(own) => (own.run)(self, ctx),
         }
     }
 
@@ -927,21 +861,12 @@ impl App {
         self.scroll_view.show_new_score();
         (self.edited, self.strips_edited) = (None, None);
         self.layout = file::score_of(&opened.document);
-        (self.last_layout, self.parts_dialog, self.page_dialog) = (None, None, None);
-        self.print_dialog.forget_parts();
-        self.placing.forget();
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
-        self.simple.forget();
-        self.chords = Chords::default();
-        self.speedy.forget();
-        self.selecting.forget();
-        self.marking.forget();
-        self.typing = None;
-        self.score_manager.forget();
+        for feature in feature::all() {
+            (feature.forget)(self);
+        }
         self.refusal = None;
-        self.exported.clear();
-        self.again = None;
         self.start_tool();
         if !opened.warnings.is_empty() {
             self.notice = Some(Notice::Warnings(opened.warnings));
@@ -980,7 +905,9 @@ impl App {
                 self.run(ui.ctx(), Action::ZoomTo);
             }
             self.layers(ui);
-            self.lyric_lines(ui);
+            for feature in feature::all() {
+                (feature.status)(self, ui);
+            }
             if !self.in_scroll_view() {
                 ui.separator();
                 let mut values = FluentArgs::new();
@@ -1037,10 +964,13 @@ impl App {
             self.text.get_with(news.key, &values)
         } else {
             let hint = match self.waits {
-                Some(_) => "hint-waits",
-                None => self.refusal().unwrap_or(self.tool.hint()),
+                Some(_) => "hint-waits".to_owned(),
+                None => match self.refusal() {
+                    Some(refusal) => refusal.to_owned(),
+                    None => self.tool.hint(),
+                },
             };
-            self.text.get(hint)
+            self.text.get(&hint)
         };
         ui.add(egui::Label::new(hint).truncate());
     }
@@ -1093,7 +1023,6 @@ impl App {
         if let Some(options) = &mut self.proof {
             options.show(ctx, &self.text);
         }
-        self.show_shortcuts(ctx);
         if let Some(new) = self.preferences_dialog.show(ctx, &self.text) {
             // A score may have finished opening behind the dialog.
             let recent = std::mem::take(&mut self.preferences.recent);
@@ -1123,15 +1052,6 @@ impl App {
                 None => {}
             }
         }
-        self.show_score_manager(ctx);
-        self.show_wizard(ctx);
-        self.show_signing(ctx);
-        self.show_marking(ctx);
-        self.export_dialogs(ctx);
-        self.show_parts_dialog(ctx);
-        self.show_page_dialog(ctx);
-        self.show_system_dialog(ctx);
-        self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
         self.ask_about_recovery(ctx);
         if let Some(notice) = &self.notice

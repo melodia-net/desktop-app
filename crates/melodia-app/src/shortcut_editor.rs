@@ -8,6 +8,7 @@ use crate::{
     action::Action,
     commands::Does,
     dialog::{self, Button},
+    feature::Feature,
     file::{Kind, Message, Written},
     keys,
     menu::name_of_keys,
@@ -320,8 +321,13 @@ impl ShortcutEditor {
     }
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    show: |app, ui| app.show_shortcuts(ui.ctx()),
+    ..Feature::NONE
+};
+
 impl App {
-    pub(crate) fn show_shortcuts(&mut self, ctx: &Context) {
+    fn show_shortcuts(&mut self, ctx: &Context) {
         let Some(draft) = &mut self.shortcut_editor.0 else {
             return;
         };

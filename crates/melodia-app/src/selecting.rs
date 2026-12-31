@@ -5,13 +5,15 @@ use std::sync::Arc;
 
 use egui::{Context, Event, Key};
 use melodia_edit::{Clip, Command, Corner, Editor, Extend, Refusal, Region, Selection, Stretch};
+use melodia_engrave::Page;
 use melodia_model::StaffId;
 
 use crate::{
     App, NAME,
     action::Action,
-    canvas::{Gesture, Spot, Touch},
-    ink,
+    canvas::{Gesture, Pointer, Spot, Touch},
+    feature::{Feature, Hands},
+    ink::{self, Ink},
     keys::digit,
     shortcuts::Shortcuts,
     tool::Tool,
@@ -182,6 +184,19 @@ pub(crate) fn meaning(
     Some(Press::Extend(extend))
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    hands: Some(Hands {
+        tools: &[Tool::Selection],
+        knows_keypad: false,
+        pointer: |_| Pointer::Choose,
+        press: App::press_selecting,
+        touch: App::touch_selection,
+        draw: App::draw_selection,
+    }),
+    forget: |app| app.selecting.forget(),
+    ..Feature::NONE
+};
+
 impl App {
     /// Whether keys and clicks select.
     pub(crate) fn is_selecting(&self) -> bool {
@@ -193,7 +208,23 @@ impl App {
         self.refusal = None;
     }
 
-    pub(crate) fn press_selected(&mut self, ctx: &Context, press: Press) {
+    /// Takes the keys of this frame.
+    pub(crate) fn press_selecting(&mut self, ctx: &Context) {
+        for press in pressed(ctx, &self.preferences.shortcuts) {
+            self.stay();
+            self.press_selected(ctx, press);
+        }
+    }
+
+    pub(crate) fn draw_selection(&self, pages: &[Page], hovered: Option<Spot>) -> Vec<Ink> {
+        let (document, selecting) = (self.editor.document(), &self.selecting);
+        let region = selecting.region(&self.editor);
+        let corner = hovered.and_then(|spot| ink::corner(document, pages, spot));
+        let target = selecting.target(&self.editor, corner);
+        ink::of_selection(document, pages, region.as_ref(), target.as_ref())
+    }
+
+    fn press_selected(&mut self, ctx: &Context, press: Press) {
         match press {
             Press::Escape => self.select(None),
             // Someone who deletes in these tools means the clef, not the music.

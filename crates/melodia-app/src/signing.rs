@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     App,
-    canvas::{Gesture, Touch},
+    canvas::{Gesture, Pointer, Touch},
     dialog::{self, Button},
+    feature::{Feature, Hands},
     ink,
     metatool::{AGAIN, Meaning, Press, pressed},
     page,
@@ -690,6 +691,22 @@ pub(crate) fn key_name(text: &Text, key: KeySignature) -> String {
     text.get_with(name, &values)
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    hands: Some(Hands {
+        tools: &[Tool::Clef, Tool::KeySignature, Tool::TimeSignature],
+        knows_keypad: false,
+        pointer: |_| Pointer::Choose,
+        press: |app, ctx| {
+            app.press_signature(ctx);
+            app.press_selecting(ctx);
+        },
+        touch: App::touch_signature,
+        draw: App::draw_selection,
+    }),
+    show: |app, ui| app.show_signing(ui.ctx()),
+    ..Feature::NONE
+};
+
 impl App {
     /// Whether one of these tools is in hand.
     pub(crate) fn is_signing(&self) -> bool {
@@ -700,7 +717,7 @@ impl App {
         is_own && self.proof.is_none()
     }
 
-    pub(crate) fn press_signature(&mut self, ctx: &Context) {
+    fn press_signature(&mut self, ctx: &Context) {
         for press in pressed(ctx, &mut self.held) {
             self.stay();
             match press {
@@ -713,14 +730,14 @@ impl App {
                     };
                     if let Some(draft) = draft {
                         self.held = None;
-                        self.signing = Some(Signing::new(Purpose::Assign(key), draft, 0));
+                        self.features.signing = Some(Signing::new(Purpose::Assign(key), draft, 0));
                     }
                 }
             }
         }
     }
 
-    pub(crate) fn touch_signature(&mut self, touch: Touch) {
+    fn touch_signature(&mut self, touch: Touch) {
         let is_click = matches!(touch.gesture, Gesture::Click | Gesture::DoubleClick);
         if let Some(key) = self.held
             && is_click
@@ -827,7 +844,7 @@ impl App {
         let target = self.target_of(region);
         if let Some(draft) = self.current_signature(self.tool, Some(&target)) {
             let purpose = Purpose::Change(target);
-            self.signing = Some(Signing::new(purpose, draft, last.unwrap_or(0)));
+            self.features.signing = Some(Signing::new(purpose, draft, last.unwrap_or(0)));
         }
     }
 
@@ -921,12 +938,12 @@ impl App {
         let last = piece.and_then(|piece| piece.measure_index(place.measure));
         if let Some(draft) = self.current_signature(tool, Some(&target)) {
             let purpose = Purpose::Change(target);
-            self.signing = Some(Signing::new(purpose, draft, last.unwrap_or(0)));
+            self.features.signing = Some(Signing::new(purpose, draft, last.unwrap_or(0)));
         }
     }
 
-    pub(crate) fn show_signing(&mut self, ctx: &Context) {
-        let Some(mut signing) = self.signing.take() else {
+    fn show_signing(&mut self, ctx: &Context) {
+        let Some(mut signing) = self.features.signing.take() else {
             return;
         };
         let piece = match &signing.purpose {
@@ -940,7 +957,7 @@ impl App {
             Purpose::Assign(_) => None,
         };
         let Some(is_kept) = signing.show(ctx, &self.text, piece) else {
-            self.signing = Some(signing);
+            self.features.signing = Some(signing);
             return;
         };
         if !is_kept {

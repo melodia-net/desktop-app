@@ -14,8 +14,9 @@ use melodia_model::{
 
 use crate::{
     App,
-    canvas::{Gesture, Spot, Touch},
+    canvas::{Gesture, Pointer, Spot, Touch},
     expression,
+    feature::{Feature, Hands},
     ink::{self, Drawn, MarkDrag},
     metatool::{self, AGAIN, Meaning},
     on_note::{self, OnNote},
@@ -133,6 +134,28 @@ fn is_for(tool: Tool, mark: &Mark<'_>) -> bool {
     }
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    hands: Some(Hands {
+        tools: &[Tool::Articulation, Tool::Expression, Tool::SmartShape],
+        knows_keypad: false,
+        // Without handles, Tab goes on to the buttons as everywhere.
+        pointer: |app| {
+            if app.marking.has_handles() {
+                Pointer::Handles
+            } else {
+                Pointer::Choose
+            }
+        },
+        press: App::press_marks,
+        touch: App::touch_marks,
+        draw: |app, pages, _| app.marking.ink(app.editor.document(), pages, &app.drags()),
+    }),
+    prepare: App::find_marks,
+    show: |app, ui| app.show_marking(ui.ctx()),
+    forget: |app| app.marking.forget(),
+    ..Feature::NONE
+};
+
 impl App {
     /// Whether one of these tools is in hand.
     pub(crate) fn is_marking(&self) -> bool {
@@ -144,7 +167,7 @@ impl App {
     }
 
     /// Finds the marks of the tool on the pages.
-    pub(crate) fn find_marks(&mut self) {
+    fn find_marks(&mut self) {
         let wanted = (self.tool, self.in_scroll_view());
         if !self.is_marking() || self.marking.drawn_for == Some(wanted) {
             return;
@@ -180,7 +203,7 @@ impl App {
     }
 
     /// Takes the keys of this frame.
-    pub(crate) fn press_marks(&mut self, ctx: &Context) {
+    fn press_marks(&mut self, ctx: &Context) {
         self.marking.now = ctx.input(|input| input.time);
         let has_chosen = !self.marking.chosen.is_empty();
         let copies = self.tool == Tool::Expression && has_chosen;
@@ -430,7 +453,7 @@ impl App {
         hit.or_else(|| ink::entry_above_or_below(document, pages, spot, 0))
     }
 
-    pub(crate) fn touch_marks(&mut self, touch: Touch) {
+    fn touch_marks(&mut self, touch: Touch) {
         let held = self
             .held
             .and_then(|key| self.preferences.metatools.get(self.tool, key));
@@ -611,7 +634,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_marking(&mut self, ctx: &Context) {
+    fn show_marking(&mut self, ctx: &Context) {
         if let Some(mut chooser) = self.marking.on_note.take() {
             match chooser.show(ctx, &self.text) {
                 None => self.marking.on_note = Some(chooser),

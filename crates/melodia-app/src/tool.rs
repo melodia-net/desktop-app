@@ -4,6 +4,7 @@ use melodia_model::NoteValue;
 
 use crate::{
     action::Action,
+    feature,
     icon::{self, Icon},
 };
 
@@ -40,30 +41,15 @@ pub(crate) struct Item {
 impl Item {
     /// Whether it does something in a real score yet.
     pub(crate) fn is_ready(&self) -> bool {
-        matches!(
-            self.choice,
-            Choice::Tool(
-                Tool::Selection
-                    | Tool::KeySignature
-                    | Tool::TimeSignature
-                    | Tool::Clef
-                    | Tool::SmartShape
-                    | Tool::Articulation
-                    | Tool::Expression
-                    | Tool::SimpleEntry
-                    | Tool::Lyrics
-                    | Tool::Chord
-                    | Tool::SpeedyEntry
-                    | Tool::Resize
-                    | Tool::PageLayout
-                    | Tool::HandGrabber
-                    | Tool::Zoom
-            ) | Choice::Duration(_)
-                | Choice::Modifier(_)
-                | Choice::Rest(_)
-                | Choice::Action(_)
-                | Choice::Shape(_)
-        )
+        match self.choice {
+            Choice::Tool(Tool::HandGrabber | Tool::Zoom)
+            | Choice::Shape(_)
+            | Choice::Duration(_)
+            | Choice::Modifier(_)
+            | Choice::Rest(_)
+            | Choice::Action(_) => true,
+            Choice::Tool(tool) => feature::hands(tool).is_some(),
+        }
     }
 }
 
@@ -210,27 +196,14 @@ choices! {
 
 impl Tool {
     /// The key of the text that says what the tool does, or its name.
-    pub(crate) fn hint(self) -> &'static str {
-        match self {
-            Self::Selection => "hint-selection",
-            Self::Clef => "hint-clef",
-            Self::KeySignature => "hint-key-signature",
-            Self::TimeSignature => "hint-time-signature",
-            Self::SmartShape => "hint-smart-shape",
-            Self::Articulation => "hint-articulation",
-            Self::Expression => "hint-expression",
-            Self::SimpleEntry => "hint-simple-entry",
-            Self::Lyrics => "hint-lyrics",
-            Self::Chord => "hint-chord",
-            Self::SpeedyEntry => "hint-speedy-entry",
-            Self::Resize => "hint-resize",
-            Self::PageLayout => "hint-page-layout",
-            Self::HandGrabber => "hint-hand-grabber",
-            Self::Zoom => "hint-zoom",
-            tool => TOOLS
-                .iter()
-                .find(|item| item.choice == Choice::Tool(tool))
-                .map_or("tool-selection", |item| item.name),
+    pub(crate) fn hint(self) -> String {
+        let mut items = TOOLS.iter();
+        let item = items.find(|item| item.choice == Choice::Tool(self));
+        let item = item.expect("the palette has every tool");
+        if item.is_ready() {
+            item.name.replacen("tool", "hint", 1)
+        } else {
+            item.name.to_owned()
         }
     }
 }
