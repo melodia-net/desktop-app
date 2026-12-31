@@ -4,13 +4,14 @@ use std::collections::HashMap;
 
 use melodia_model::{
     AccidentalDisplay, Alteration, Beam, Document, Duration, EntryId, Fraction, Grace, MeasureId,
-    Note, NoteId, NoteValue, Pitch, Sound, StaffId, StemDirection, Step, Tie, Tuplet, timed,
+    Note, NoteId, NoteValue, Pitch, StaffId, StemDirection, Step, Tie, Tuplet, timed,
 };
 
 use crate::find::{self, Slot};
 use crate::nodes::Group;
 use crate::{
     Changed, Command, Editor, EntryEdit, NewEntry, NoteEdit, Place, Refusal, State, pitch_at,
+    spell_at,
 };
 
 /// Something that a key, a menu or a MIDI keyboard asks for.
@@ -545,24 +546,10 @@ impl SimpleEntry {
         if self.extras.rest {
             return self.enter_rest(editor, duration);
         }
-        let document = editor.document();
-        let (piece, index) = find::measure(document, place.measure)?;
-        let piece = &document.pieces[piece];
-        let instrument = piece.instrument_of(place.staff);
-        if instrument.is_some_and(|instrument| instrument.sound == Sound::Percussion) {
-            // Its keys are drums, which have no pitch to write.
-            return Err(Refusal::NotPossible);
-        }
-        // It is spelled as it is read, which can be another key.
-        let interval = find::written(document, piece, index, place);
-        let key = piece.key_at(place.staff, index).transposed(interval);
         let mut keys = keys.to_vec();
         keys.sort_unstable();
-        let pitches = keys.into_iter().map(|played| {
-            let read = i32::from(played) + interval.semitones;
-            let read = u8::try_from(read).map_err(|_| Refusal::OutOfRange)?;
-            Ok(key.spell(read).transposed(interval.inverted()))
-        });
+        let pitches = keys.into_iter();
+        let pitches = pitches.map(|key| spell_at(editor.document(), place, key));
         let pitches = pitches.collect::<Result<Vec<Pitch>, Refusal>>()?;
         if pitches.is_empty() {
             return Err(Refusal::NothingToDo);
@@ -1126,6 +1113,19 @@ impl SimpleEntry {
         self.remember(editor);
         Ok(reaction)
     }
+}
+
+/// Does to an entry what a stroke says, without a caret.
+pub(crate) fn decorate(
+    editor: &mut Editor,
+    entry: EntryId,
+    note: Option<NoteId>,
+    stroke: Stroke,
+) -> Result<Reaction, Refusal> {
+    let mut hand = SimpleEntry::default();
+    hand.spot.entry = Some(entry);
+    hand.spot.note = note;
+    hand.decorate(editor, stroke)
 }
 
 fn is_same_voice(one: Place, other: Place) -> bool {
