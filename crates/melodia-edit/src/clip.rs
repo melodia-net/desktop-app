@@ -62,16 +62,29 @@ struct ClipLine {
 }
 
 /// The times of a piece from its start.
-struct Timeline {
-    starts: Vec<Fraction>,
-    lengths: Vec<Fraction>,
+pub(crate) struct Timeline {
+    pub(crate) starts: Vec<Fraction>,
+    pub(crate) lengths: Vec<Fraction>,
 }
 
 impl Timeline {
-    fn new(piece: &Piece) -> Self {
-        let lengths: Vec<_> = (0..piece.measures.len())
-            .map(|index| piece.measure_length(index))
-            .collect();
+    pub(crate) fn new(piece: &Piece) -> Self {
+        Self::of((0..piece.measures.len()).map(|index| piece.measure_length(index)))
+    }
+
+    /// With measures that hold too much music as long as that music.
+    pub(crate) fn with_all_music(piece: &Piece) -> Self {
+        let measures = piece.measures.iter().enumerate();
+        Self::of(measures.map(|(index, measure)| {
+            let layers = measure.music.values().flat_map(|music| &music.layers);
+            let passages = layers.flat_map(|layer| layer.passages());
+            let ends = passages.map(|(at, entries)| at + Group::read(entries.to_vec()).length());
+            ends.fold(piece.measure_length(index), Ord::max)
+        }))
+    }
+
+    fn of(lengths: impl Iterator<Item = Fraction>) -> Self {
+        let lengths: Vec<_> = lengths.collect();
         let mut at = Fraction::ZERO;
         let starts = lengths.iter().map(|length| {
             let start = at;
@@ -90,14 +103,14 @@ impl Timeline {
     }
 
     /// The measure that a moment is in, and the time in it.
-    fn find(&self, at: Fraction) -> (usize, Fraction) {
+    pub(crate) fn find(&self, at: Fraction) -> (usize, Fraction) {
         let index = self.starts.partition_point(|start| *start <= at);
         let index = index.saturating_sub(1);
         (index, at - self.starts[index])
     }
 
     /// The same for the end of something, which can be the end of a measure.
-    fn find_end(&self, at: Fraction) -> (usize, Fraction) {
+    pub(crate) fn find_end(&self, at: Fraction) -> (usize, Fraction) {
         let index = self.starts.partition_point(|start| *start < at);
         let index = index.saturating_sub(1);
         (index, at - self.starts[index])
@@ -108,12 +121,13 @@ impl Clip {
     /// Copies a region. Nothing if it is no longer in the score.
     #[must_use]
     pub fn copy(document: &Document, region: &Region) -> Option<Self> {
-        Some(Self::of(document, &region.find(document).ok()?))
+        let span = region.find(document).ok()?;
+        let times = Timeline::new(&document.pieces[span.piece]);
+        Some(Self::of(document, &span, &times))
     }
 
-    fn of(document: &Document, span: &Span) -> Self {
+    pub(crate) fn of(document: &Document, span: &Span, times: &Timeline) -> Self {
         let piece = &document.pieces[span.piece];
-        let times = Timeline::new(piece);
         let start = times.starts[span.from.0] + span.from.1;
         let end = times.starts[span.to.0] + span.to.1;
         let is_stack = span.is_whole_measures(document) && span.has_all_staves(document);
@@ -121,6 +135,11 @@ impl Clip {
         for (row, staff) in span.staves.iter().enumerate() {
             let mut own = Row::default();
             for (index, from, to) in span.measures(document) {
+                let to = if index < span.to.0 {
+                    times.lengths[index]
+                } else {
+                    to
+                };
                 let measure = &piece.measures[index];
                 // The time in the clip of a time in the measure.
                 let offset = times.starts[index] - start;
@@ -179,7 +198,7 @@ impl Clip {
             length: end - start,
             rows,
         };
-        clip.add_lines(piece, &times, span, start);
+        clip.add_lines(piece, times, span, start);
         clip
     }
 
@@ -241,7 +260,7 @@ impl Clip {
     }
 
     pub(crate) fn paste(&self, change: &mut Change<'_>, at: Corner) -> Result<Written, Refusal> {
-        let (piece, index) = find::measure(change.document(), at.measure)?;
+        let (piece, index) = find::moment(change.document(), at.measure, at.at)?;
         let start = Timeline::new(&change.document().pieces[piece]).starts[index] + at.at;
         self.write(change, (piece, at.staff), start, false)?;
         Ok((None, None))
@@ -249,7 +268,7 @@ impl Clip {
 
     pub(crate) fn insert(&self, change: &mut Change<'_>, at: Corner) -> Result<Written, Refusal> {
         let document = change.document();
-        let (piece, index) = find::measure(document, at.measure)?;
+        let (piece, index) = find::moment(document, at.measure, at.at)?;
         if let Some(meters) = &self.stack {
             measures::insert(change, at.measure, meters.len())?;
             set_meters(change, piece, index, meters);
@@ -277,7 +296,7 @@ impl Clip {
             to: (last, times.lengths[last]),
         };
         let start = times.starts[index] + at.at;
-        let mut following = Self::of(document, &following);
+        let mut following = Self::of(document, &following, &times);
         following.trim();
         self.write(change, (piece, at.staff), start, false)?;
         if following.length > Fraction::ZERO {
@@ -288,7 +307,7 @@ impl Clip {
     }
 
     /// Takes the silence off its end.
-    fn trim(&mut self) {
+    pub(crate) fn trim(&mut self) {
         for row in &mut self.rows {
             while row.items.pop_if(|item| item.node.is_plain_rest()).is_some() {}
         }
@@ -311,7 +330,7 @@ impl Clip {
 
     /// Writes it over what is there. Music that only moves stays itself, so that
     /// lines hold on to it.
-    fn write(
+    pub(crate) fn write(
         &self,
         change: &mut Change<'_>,
         (piece, staff): (usize, StaffId),
@@ -418,7 +437,7 @@ impl Clip {
 }
 
 /// The time signature of the whole score at a measure.
-fn signature_at(piece: &Piece, index: usize) -> TimeSignature {
+pub(crate) fn signature_at(piece: &Piece, index: usize) -> TimeSignature {
     let before = piece.measures[..=index].iter().rev();
     let latest = before.filter_map(|measure| measure.time.clone()).next();
     latest.unwrap_or_default()
@@ -589,7 +608,12 @@ impl Item {
             let beats = change.document().pieces[piece]
                 .time_at(staff, index)
                 .beats();
-            let durations = rests::fill(at, to, &beats).ok_or(Refusal::NotPossible)?;
+            let durations = if is_rest {
+                rests::fill(at, to, &beats)
+            } else {
+                rests::fill_note(at, to, &beats)
+            };
+            let durations = durations.ok_or(Refusal::NotPossible)?;
             left -= to - at;
             for duration in durations {
                 parts.push((place(index, at), duration));
@@ -639,7 +663,7 @@ pub(crate) fn clear(change: &mut Change<'_>, region: &Region) -> Result<Written,
 
 /// Takes the music and the marks out of a span. Rests keep the time of a measure
 /// that is only partly covered.
-fn empty(change: &mut Change<'_>, span: &Span, is_stack: bool) -> Result<(), Refusal> {
+pub(crate) fn empty(change: &mut Change<'_>, span: &Span, is_stack: bool) -> Result<(), Refusal> {
     let measures: Vec<_> = span.measures(change.document()).collect();
     let mut covered = BTreeMap::new();
     for (index, from, to) in measures {

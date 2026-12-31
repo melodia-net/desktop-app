@@ -34,6 +34,25 @@ pub(crate) fn fill(from: Fraction, to: Fraction, beats: &[Fraction]) -> Option<V
     Some(result)
 }
 
+/// The same for a note, which is written as one where that is usual: a half note
+/// on the second beat of 3/4, but not one over the middle of 4/4.
+pub(crate) fn fill_note(from: Fraction, to: Fraction, beats: &[Fraction]) -> Option<Vec<Duration>> {
+    let mut starts = vec![Fraction::ZERO];
+    for beat in beats {
+        starts.push(starts[starts.len() - 1] + *beat);
+    }
+    let is_compound = beats.iter().any(|beat| is_dotted(*beat));
+    let ends_well = !is_compound || starts.contains(&to);
+    let middle = starts[starts.len() - 1] / Fraction::from(2);
+    let hides_middle =
+        !is_compound && beats.len() == 4 && from > Fraction::ZERO && from < middle && to > middle;
+    let one = Duration::from_length(to - from).filter(|one| one.dots <= 1);
+    match one {
+        Some(one) if starts.contains(&from) && ends_well && !hides_middle => Some(vec![one]),
+        _ => fill(from, to, beats),
+    }
+}
+
 /// The beats inside a tuplet, or anywhere without a time signature.
 pub(crate) fn no_beats() -> &'static [Fraction] {
     &[]
@@ -89,6 +108,23 @@ mod tests {
         check(6, Eighth, (1, 8), &[plain(Eighth), plain(Eighth), dotted]);
         check(5, Quarter, (3, 4), &[plain(Quarter); 2]);
         check(6, Eighth, (1, 4), &[plain(Eighth), dotted]);
+    }
+
+    #[test]
+    fn notes_are_written_as_one_where_that_is_usual() {
+        let check = |count, unit, from: (i64, i64), to: (i64, i64), expected: usize| {
+            let beats = TimeSignature::new(count, unit).beats();
+            let (from, to) = (Fraction::new(from.0, from.1), Fraction::new(to.0, to.1));
+            let filled = fill_note(from, to, &beats).unwrap();
+            assert_eq!(filled.len(), expected, "{from} to {to} of {count}/{unit:?}");
+        };
+        check(3, Quarter, (1, 4), (3, 4), 1);
+        check(3, Quarter, (0, 1), (3, 4), 1);
+        check(4, Quarter, (1, 4), (1, 1), 2);
+        check(4, Quarter, (0, 1), (3, 4), 1);
+        check(4, Quarter, (5, 8), (1, 1), 2);
+        check(6, Eighth, (0, 1), (3, 4), 1);
+        check(6, Eighth, (0, 1), (1, 2), 2);
     }
 
     #[test]

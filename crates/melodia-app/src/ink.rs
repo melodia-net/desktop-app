@@ -454,6 +454,29 @@ pub(crate) fn corner(document: &Document, pages: &[Page], spot: Spot) -> Option<
     })
 }
 
+/// The start of the first note that is not before a point, which can be that of
+/// the next measure.
+pub(crate) fn between(
+    document: &Document,
+    pages: &[Page],
+    spot: Spot,
+) -> Option<(MeasureId, Fraction)> {
+    let room = Room::at(document, pages, spot)?;
+    // A click on a note means the place before it.
+    let x = spot.at.x - room.space;
+    let after = room.area.moments.iter().find(|(_, at)| *at >= x);
+    if let Some((at, _)) = after {
+        return Some((room.area.measure, *at));
+    }
+    if room.area.moments.is_empty() {
+        return Some((room.area.measure, Fraction::ZERO));
+    }
+    let mut pieces = document.pieces.iter();
+    let piece = pieces.find(|piece| piece.id == room.area.piece)?;
+    let next = piece.measures.get(room.area.index + 1)?;
+    Some((next.id, Fraction::ZERO))
+}
+
 /// The staff that starts to the right of a point.
 pub(crate) fn staff_right_of(
     document: &Document,
