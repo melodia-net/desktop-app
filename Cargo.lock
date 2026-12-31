@@ -2033,6 +2033,7 @@ version = "0.0.0"
 dependencies = [
  "eframe",
  "melodia-app",
+ "melodia-finale",
  "pollster 0.4.0",
  "rfd",
  "sys-locale",
