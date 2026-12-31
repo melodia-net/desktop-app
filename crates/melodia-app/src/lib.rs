@@ -62,6 +62,8 @@ pub struct Setup {
     /// Opens a made-up 100-page score, with the palettes and the dialog that
     /// still wait for editing. They change no music.
     pub interface_proof: bool,
+    /// The number of a test build, to show in the window.
+    pub test_build: Option<&'static str>,
 }
 
 /// The whole Melodia window.
@@ -87,6 +89,7 @@ pub struct App {
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
+    test_build: Option<&'static str>,
     proof: Option<OptionsDialog>,
 }
 
@@ -152,6 +155,7 @@ impl App {
             prompt: None,
             notice: None,
             about_open: false,
+            test_build: setup.test_build,
             proof: proof.then(OptionsDialog::new),
         }
     }
@@ -416,6 +420,9 @@ impl App {
                 let mut values = FluentArgs::new();
                 values.set("version", env!("CARGO_PKG_VERSION"));
                 ui.label(self.text.get_with("about-version", &values));
+                if let Some(name) = self.test_build_name() {
+                    ui.label(name);
+                }
                 ui.label(self.text.get("about-licence"));
             });
         }

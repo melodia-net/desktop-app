@@ -184,6 +184,8 @@ Pages accepts SHA-256 repositories, so the website is published straight from `w
 
 **CI.** Required before merging: formatting, Clippy, tests on Windows and Linux, the web build, and licence checks with cargo-deny. macOS builds and tests run on every change in a separate, non-required workflow. A failure on `main` opens or updates one issue, which we fix afterwards. Standard GitHub runners are free for public repositories.
 
+**Windows test build.** Every change on `main` becomes an unsigned installer, tried on a Windows machine and published as the `test-build` pre-release, always at the same address. It is made with Inno Setup from `packaging/windows`, which needs nothing inside the program. Velopack adds automatic updates, but version 1.2.161 depends on a `zip` release with published vulnerabilities, so it is to be looked at again for 1.0.
+
 **Installers.** A signed Windows installer with automatic updates. Unsigned apps get a strong Windows warning. The options are the Microsoft Store (free, no warning) and SignPath Foundation (free for open-source projects, by application). Microsoft's own signing service accepts individuals only in the USA and Canada. New signatures outside the Store still see warnings until they build a reputation. macOS will need a paid Apple developer account.
 
 **AGENTS.md** covers the structure, commands, quality rules, the clean-code rule on GPL projects, and the rule against copying Finale's artwork or text.

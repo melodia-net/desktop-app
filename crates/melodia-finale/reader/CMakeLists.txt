@@ -55,3 +55,14 @@ target_link_libraries(melodia-finale-reader PRIVATE
     smufl_mapping
     pugixml::pugixml)
 target_compile_definitions(melodia-finale-reader PRIVATE MUSX_USE_PUGIXML)
+
+# The installer takes the program and the licence texts it must come with.
+install(TARGETS melodia-finale-reader RUNTIME DESTINATION . COMPONENT reader)
+foreach(library musxdom finale_mus_reader smufl_mapping zlib)
+    install(FILES ${${library}_SOURCE_DIR}/LICENSE
+        DESTINATION licences RENAME ${library}.txt COMPONENT reader)
+endforeach()
+install(FILES ${smufl_mapping_SOURCE_DIR}/NOTICE.md
+    DESTINATION licences RENAME smufl_mapping-notice.txt COMPONENT reader)
+install(FILES ${pugixml_SOURCE_DIR}/LICENSE.md
+    DESTINATION licences RENAME pugixml.txt COMPONENT reader)

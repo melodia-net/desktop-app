@@ -238,6 +238,15 @@ fn asks_for_a_zoom() {
     window.get_by_label("130%");
 }
 
+#[test]
+fn a_test_build_shows_its_number() {
+    let window = open_with(Setup {
+        test_build: Some("42"),
+        ..setup("en", false)
+    });
+    window.get_by_label("Test build 42");
+}
+
 fn open_with_sounds(language: &str, measures: usize) -> Window {
     static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
     let disk = Disk::default();

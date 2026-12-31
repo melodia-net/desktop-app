@@ -65,6 +65,8 @@ fn main() -> eframe::Result {
                     readers: Vec::new(),
                     sounds: Some(SOUNDS),
                     interface_proof: proof,
+                    // Set by packaging/windows/build.ps1.
+                    test_build: option_env!("MELODIA_TEST_BUILD"),
                 },
             );
             if let Some(score) = &score {
