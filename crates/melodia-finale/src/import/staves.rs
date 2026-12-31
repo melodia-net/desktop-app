@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use melodia_model::{
     Alteration, Clef, ClefSign, Fraction, GroupSymbol, Instrument, InstrumentId, Interval,
-    MeasureId, Notation, Piece, Pitch, Sound, Staff, StaffAttributeChanges, StaffGroup, StaffId,
-    StaffStyle, StaffStyleId, Step, StyleRegion, Styles, Text, TextContent, TextRun,
+    MeasureId, Mix, Notation, Piece, Pitch, Sound, Staff, StaffAttributeChanges, StaffGroup,
+    StaffId, StaffStyle, StaffStyleId, Step, StyleRegion, Styles, Text, TextContent, TextRun,
 };
 
 use super::{ImportedClef, Importer, small};
@@ -114,6 +114,7 @@ impl Importer<'_> {
                 } else {
                     Sound::Unset
                 },
+                mix: Mix::default(),
                 staves: vec![staff],
             };
             piece.instruments.push(instrument);

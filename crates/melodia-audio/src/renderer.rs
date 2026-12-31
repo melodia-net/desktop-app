@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use melodia_play::{CLICK, CLICK_KEYS, Event, Performance, Sound};
+use melodia_play::{CLICK, CLICK_KEYS, Event, Level, Performance, Sound};
 
 use crate::bank::{BankError, Keys, SoundBank};
 use crate::limiter::Limiter;
@@ -34,6 +34,13 @@ impl Renderer {
             player,
             limiter: Limiter::new(rate),
         })
+    }
+
+    /// Mixes the parts, in their order. Parts without a level stay as they are.
+    pub fn set_levels(&mut self, levels: &[Level]) {
+        for (part, level) in levels.iter().enumerate() {
+            self.player.mix(part, *level);
+        }
     }
 
     /// Whether the performance is over. The last note can still ring after that.

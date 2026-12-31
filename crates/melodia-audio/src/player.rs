@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use melodia_play::{Event, Performance};
+use melodia_play::{Event, Level, Performance};
 
 use crate::synth::Synth;
 
@@ -81,6 +81,11 @@ impl Player {
     /// Lets someone play along with the first part.
     pub(crate) fn touch(&mut self, event: Event) {
         self.synth.send(0, event);
+    }
+
+    /// Mixes a part in another way.
+    pub(crate) fn mix(&mut self, part: usize, level: Level) {
+        self.synth.mix(part, level);
     }
 
     pub(crate) fn is_playing(&self) -> bool {

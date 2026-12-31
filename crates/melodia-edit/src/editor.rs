@@ -20,6 +20,12 @@ pub enum Changed {
 }
 
 impl Changed {
+    /// Whether the score still looks the same, as after a change of the mixer.
+    #[must_use]
+    pub fn is_unseen(&self) -> bool {
+        matches!(self, Self::Measures(measures) if measures.is_empty())
+    }
+
     /// Two changes as one.
     #[must_use]
     pub fn and(self, other: Self) -> Self {

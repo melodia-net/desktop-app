@@ -46,6 +46,7 @@ impl Command {
             Self::Paste { clip, at } => clip.paste(change, *at),
             Self::InsertClip { clip, at } => clip.insert(change, *at),
             Self::DeleteMeasures(which) => measures::delete(change, which),
+            Self::Mix { instrument, mix } => change.mix(*instrument, *mix).map(|()| (None, None)),
         }
     }
 }

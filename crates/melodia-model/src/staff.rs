@@ -23,6 +23,9 @@ pub struct Instrument {
     /// What it sounds like.
     #[serde(default, skip_serializing_if = "is_default")]
     pub sound: Sound,
+    /// How it is mixed with the others.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub mix: Mix,
     /// Its staves, from top to bottom. They are next to each other in
     /// [`Piece::staves`](crate::Piece::staves).
     #[serde(default, skip_serializing_if = "is_default")]
@@ -40,6 +43,41 @@ pub enum Sound {
     /// No sound chosen, which plays as a piano.
     #[default]
     Unset,
+}
+
+/// How loud an instrument is among the others, and where it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Mix {
+    /// From 0 to 100. [`Self::VOLUME`] is as loud as the music says.
+    pub volume: u8,
+    /// From -100 at the left to 100 at the right.
+    pub pan: i8,
+    /// How much the room gives back, from 0 to 100. [`Self::REVERB`] is usual.
+    pub reverb: u8,
+    /// Whether it stays silent.
+    pub muted: bool,
+    /// Whether only this one and others like it are heard.
+    pub solo: bool,
+}
+
+impl Mix {
+    /// The usual volume. It leaves room for a soloist.
+    pub const VOLUME: u8 = 80;
+    /// The usual reverb.
+    pub const REVERB: u8 = 50;
+}
+
+impl Default for Mix {
+    fn default() -> Self {
+        Self {
+            volume: Self::VOLUME,
+            pan: 0,
+            reverb: Self::REVERB,
+            muted: false,
+            solo: false,
+        }
+    }
 }
 
 /// One staff of the score.

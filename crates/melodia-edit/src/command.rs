@@ -2,8 +2,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use melodia_model::{
-    AccidentalDisplay, Alteration, Beam, Duration, EntryId, Grace, MeasureId, NoteId, Pitch,
-    StemDirection, Tie, Tuplet,
+    AccidentalDisplay, Alteration, Beam, Duration, EntryId, Grace, InstrumentId, MeasureId, Mix,
+    NoteId, Pitch, StemDirection, Tie, Tuplet,
 };
 
 use crate::{Changed, Clip, Corner, Place, Region};
@@ -110,6 +110,14 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Mixes an instrument in another way with the others. Nothing looks
+    /// different after that.
+    Mix {
+        /// Which one.
+        instrument: InstrumentId,
+        /// How.
+        mix: Mix,
+    },
 }
 
 /// An entry that is about to be written.

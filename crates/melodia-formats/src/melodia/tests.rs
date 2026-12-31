@@ -45,6 +45,13 @@ fn sample() -> Document {
             semitones: 2,
         },
         sound: Sound::Program(0),
+        mix: Mix {
+            volume: 70,
+            pan: -20,
+            reverb: 30,
+            muted: true,
+            solo: true,
+        },
         staves: vec![upper, lower],
     };
     let style = ids.next();

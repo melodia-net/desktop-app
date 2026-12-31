@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use melodia_play::Performance;
+use melodia_play::{Level, Performance};
 use web_time::Instant;
 
 use crate::bank::{BankError, Font, SoundBank};
@@ -60,6 +60,8 @@ pub struct Playback {
     unpacker: Unpacker,
     clock: Arc<Clock>,
     performance: Arc<Performance>,
+    /// How each of its parts is mixed.
+    levels: Vec<Level>,
     /// Its sounds, once they are unpacked.
     font: Option<Result<Arc<Font>, BankError>>,
     output: Option<Output>,
@@ -84,6 +86,7 @@ impl Playback {
             unpacker: Unpacker::new(bank),
             clock: Arc::new(Clock::new()),
             performance: Arc::default(),
+            levels: Vec::new(),
             font: None,
             output: None,
             loaded: false,
@@ -104,6 +107,19 @@ impl Playback {
         self.performance = performance;
         self.font = None;
         self.loaded = false;
+    }
+
+    /// Mixes the parts of the performance, in their order. Parts without a level
+    /// are heard as they are. The music goes on.
+    pub fn set_levels(&mut self, levels: Vec<Level>) {
+        if let Some(output) = self.output.as_mut().filter(|_| self.loaded) {
+            for (part, level) in levels.iter().enumerate() {
+                if self.levels.get(part) != Some(level) {
+                    output.send(Command::Mix(part, *level));
+                }
+            }
+        }
+        self.levels = levels;
     }
 
     /// What is played.
@@ -186,7 +202,11 @@ impl Playback {
             let count_in = self.count_in.take();
             if !self.loaded || count_in.is_some() {
                 let synth = Synth::new(font.clone(), &self.performance, output.rate);
-                let player = Player::new(synth, self.performance.clone(), count_in, output.rate);
+                let mut player =
+                    Player::new(synth, self.performance.clone(), count_in, output.rate);
+                for (part, level) in self.levels.iter().enumerate() {
+                    player.mix(part, *level);
+                }
                 output.send(Command::Load(Box::new(player)));
                 self.loaded = true;
             }

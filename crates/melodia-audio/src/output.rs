@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, OutputCallbackInfo, SampleFormat, SizedSample};
-use melodia_play::Event;
+use melodia_play::{Event, Level};
 
 use crate::clock::Clock;
 use crate::limiter::Limiter;
@@ -12,8 +12,9 @@ use crate::player::Player;
 
 /// The most frames made at a time.
 const FRAMES: usize = 1024;
-/// More commands than anyone gives between two moments of sound.
-const COMMANDS: usize = 32;
+/// More commands than anyone gives between two moments of sound. All players of
+/// an orchestra can be mixed anew at once.
+const COMMANDS: usize = 1024;
 /// More keys than two hands press and release in that time.
 const TOUCHES: usize = 256;
 /// Seconds over which a replaced performance fades away.
@@ -26,6 +27,15 @@ pub(crate) enum Command {
     Load(Box<Player>),
     Play(Duration),
     Stop,
+    /// Mixes a part of the player in another way.
+    Mix(usize, Level),
+}
+
+impl Command {
+    /// Whether the clock shows something else after it.
+    fn moves(&self) -> bool {
+        !matches!(self, Self::Mix(..))
+    }
 }
 
 /// What the sound thread reports about its connection.
@@ -100,8 +110,9 @@ impl Output {
     /// sound, which [`Self::is_lost`] reports.
     pub(crate) fn send(&mut self, command: Command) {
         while self.bin.pop().is_ok() {}
+        let moves = command.moves();
         if self.commands.push(command).is_ok() {
-            self.sent = self.sent.wrapping_add(1);
+            self.sent = self.sent.wrapping_add(u32::from(moves));
         } else {
             self.health.lost.store(true, Ordering::Relaxed);
         }
@@ -225,9 +236,12 @@ impl Source {
     ) {
         let mut changed = false;
         while let Ok(command) = self.commands.pop() {
+            if command.moves() {
+                self.ending = None;
+                self.handled = self.handled.wrapping_add(1);
+                changed = true;
+            }
             self.handle(command);
-            self.handled = self.handled.wrapping_add(1);
-            changed = true;
         }
         // Without a player yet, the keys wait for it.
         if let Some(player) = &mut self.player {
@@ -277,7 +291,6 @@ impl Source {
     }
 
     fn handle(&mut self, command: Command) {
-        self.ending = None;
         match command {
             Command::Load(player) => {
                 let old = self.player.replace(player);
@@ -293,6 +306,11 @@ impl Source {
             Command::Stop => {
                 if let Some(player) = &mut self.player {
                     player.stop();
+                }
+            }
+            Command::Mix(part, level) => {
+                if let Some(player) = &mut self.player {
+                    player.mix(part, level);
                 }
             }
         }

@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write as _};
 
 use melodia_model::{
-    Document, GroupSymbol, Instrument, Length, Margins, NoteValue, PageFormat, Piece, Placement,
-    Sound, StaffId, Text, TextContent,
+    Document, GroupSymbol, Instrument, Length, Margins, Mix, NoteValue, PageFormat, Piece,
+    Placement, Sound, StaffId, Text, TextContent,
 };
 use zip::write::SimpleFileOptions;
 
@@ -275,6 +275,14 @@ impl Writer<'_> {
                 xml.text("midi-channel", &[], channel);
                 if let Sound::Program(program) = instrument.sound {
                     xml.text("midi-program", &[], i32::from(program) + 1);
+                }
+                let mix = instrument.mix;
+                if mix.volume != Mix::VOLUME {
+                    xml.text("volume", &[], mix.volume);
+                }
+                if mix.pan != 0 {
+                    let side = f64::from(mix.pan) / 100.0;
+                    xml.text("pan", &[], format!("{:.1}", side.asin().to_degrees()));
                 }
             });
             for &key in &drums {

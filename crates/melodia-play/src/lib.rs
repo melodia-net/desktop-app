@@ -7,6 +7,7 @@
 mod dynamics;
 mod index;
 mod metronome;
+mod mix;
 mod perform;
 mod performance;
 mod route;
@@ -15,6 +16,7 @@ mod tempo;
 mod timeline;
 
 pub use metronome::{CLICK, CLICK_KEYS, count_in};
+pub use mix::{Level, levels};
 pub use perform::{Rendition, perform, perform_with, sound_of, try_notes};
 pub use performance::{Event, Note, Part, Performance, Sound, TimedEvent, Volume};
 pub use swing::Swing;
