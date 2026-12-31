@@ -43,6 +43,20 @@ set(FINALE_MUS_READER_BUILD_REPORTING_TESTING OFF CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(pugixml musxdom finale_mus_reader smufl_mapping)
 
+# finale-mus-reader fills in what old files leave out from an empty document
+# that Finale 27 saved. Melodia does not pass that on: src/settings.cpp takes the
+# place of both files that hold and read it.
+get_target_property(reader_sources finale_mus_reader SOURCES)
+list(LENGTH reader_sources all_sources)
+list(FILTER reader_sources EXCLUDE REGEX "src/defaults/")
+list(LENGTH reader_sources kept_sources)
+math(EXPR replaced_sources "${all_sources} - ${kept_sources}")
+if(NOT replaced_sources EQUAL 2)
+    message(FATAL_ERROR "finale-mus-reader keeps its Finale 27 settings somewhere else now. Update src/settings.cpp and the lines above.")
+endif()
+set_target_properties(finale_mus_reader PROPERTIES SOURCES "${reader_sources}")
+target_sources(finale_mus_reader PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/settings.cpp")
+
 add_executable(melodia-finale-reader
     src/main.cpp
     src/limits.cpp
