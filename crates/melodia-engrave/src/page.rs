@@ -9,7 +9,7 @@ use melodia_text::Font;
 use crate::bar::Context;
 use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box};
 use crate::system::{Score, System};
-use crate::{Instruction, MeasureArea, Page, Point, directions, marks, strokes, words};
+use crate::{Instruction, MeasureArea, Page, Point, crossing, directions, marks, strokes, words};
 
 /// Lays out the full score of a document.
 #[must_use]
@@ -113,11 +113,11 @@ impl Paper<'_> {
 /// The size of the music in a system. Music is laid out at full size, so its
 /// room is larger than the page by as much as the music is smaller.
 #[derive(Clone, Copy)]
-struct Size(u16);
+pub(crate) struct Size(pub(crate) u16);
 
 impl Size {
     /// A length in the music as it is on the paper.
-    fn on_paper(self, length: Length) -> Length {
+    pub(crate) fn on_paper(self, length: Length) -> Length {
         length.scale(i32::from(self.0), 100)
     }
 
@@ -128,16 +128,16 @@ impl Size {
 }
 
 /// A system that is ready to be put on a page. All lengths are on the paper.
-struct Block {
-    instructions: Vec<Instruction>,
-    measures: Vec<MeasureArea>,
+pub(crate) struct Block {
+    pub(crate) instructions: Vec<Instruction>,
+    pub(crate) measures: Vec<MeasureArea>,
     indent: Length,
     /// How far it reaches above its first staff line.
-    rise: Length,
+    pub(crate) rise: Length,
     /// The distance from its first line to its last.
-    height: Length,
+    pub(crate) height: Length,
     /// How far it reaches below its last staff line.
-    fall: Length,
+    pub(crate) fall: Length,
     /// The least distance from the last line of the system before.
     gap: Length,
     /// How much closer it can come where a page is full.
@@ -330,16 +330,8 @@ fn add_piece(score: &Score<'_>, paper: &Paper<'_>, blocks: &mut Vec<Block>) {
         let left = hand_set(settings.and_then(|own| own.indent_left)).unwrap_or(usual);
         let right = hand_set(settings.and_then(|own| own.indent_right)).unwrap_or_default();
         let width = size.in_music(paper.width()) - left - right;
-        let mut system = score.system(measures, width.max(sp(1000)));
-        marks::draw(score, &mut system);
-        let floating = directions::draw_on_staves(score, &mut system);
-        directions::draw_above_system(score, &mut system);
-        place_staves(score, &mut system, size);
-        directions::draw_floating(&mut system, floating);
-        strokes::draw_rolls(score, &mut system);
-        score.draw_frame(&mut system);
-
-        let (mut block, above, below) = finish_system(score, system, size);
+        let system = score.system(measures, width.max(sp(1000)));
+        let (mut block, above, below) = draw_system(score, system, size);
         block.indent = size.on_paper(left);
         let touching = before.map_or(Length::ZERO, |before| Profile::touching(&before, &above));
         let clear = touching + engraving.clearance * 3;
@@ -354,6 +346,23 @@ fn add_piece(score: &Score<'_>, paper: &Paper<'_>, blocks: &mut Vec<Block>) {
         blocks.push(block);
         before = Some(below);
     }
+}
+
+/// Draws everything in a system, from the notes outwards.
+pub(crate) fn draw_system<'a>(
+    score: &Score<'a>,
+    mut system: System<'a>,
+    size: Size,
+) -> (Block, Profile, Profile) {
+    marks::draw(score, &mut system);
+    let floating = directions::draw_on_staves(score, &mut system);
+    directions::draw_above_system(score, &mut system);
+    place_staves(score, &mut system, size);
+    crossing::draw(score, &mut system);
+    directions::draw_floating(&mut system, floating);
+    strokes::draw_rolls(score, &mut system);
+    score.draw_frame(&mut system);
+    finish_system(score, system, size)
 }
 
 /// Gives each staff its height: the usual distance, or more where notes would
@@ -375,7 +384,8 @@ fn place_staves(score: &Score<'_>, system: &mut System<'_>, size: Size) {
             engraving.instrument_distance
         };
         let touching = Profile::touching(&before.below, &own.above) + engraving.clearance;
-        let automatic = before.top + usual.max(touching);
+        let shared = crossing::room(score, system, index);
+        let automatic = before.top + usual.max(touching).max(shared);
         let wanted = settings.and_then(|settings| settings.staves.get(&own.id)?.distance);
         system.staves[index].top = wanted.map_or(automatic, |wanted| size.in_music(wanted));
     }

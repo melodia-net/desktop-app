@@ -2,13 +2,13 @@
 
 use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, ChordNote, ChordSymbol,
-    Clef, Document, Element, Entry, EntryId, Expression, ExpressionKind, Fraction, Interval,
-    Length, Line, LineKind, LineStyle, LyricConnection, LyricLine, Note, NoteId, NoteValue,
-    PieceLayout, Pitch, Placement, Scope, Segment, Step, Syllable, SystemSettings, SystemStaff,
-    SystemStart, Text, Tie,
+    Clef, Document, Element, Entry, EntryId, Expression, ExpressionKind, Fraction, Handle,
+    Interval, Length, Line, LineKind, LineStyle, LyricConnection, LyricLine, Note, NoteId,
+    NoteValue, Offset, PieceLayout, Pitch, Placement, Scope, Segment, Step, Syllable,
+    SystemSettings, SystemStaff, SystemStart, Text, Tie,
 };
 
-use crate::{Instruction, Page, Shape, layout};
+use crate::{Instruction, Page, PathStep, Point, Shape, layout, strips};
 
 const fn pitch(step: Step, octave: i8) -> Pitch {
     Pitch::new(step, Alteration::NATURAL, octave)
@@ -356,4 +356,138 @@ fn a_chord_rolled_over_two_staves_has_one_line() {
     let pages = layout(&document);
     let count = |id| of(&pages, Element::Mark(id)).len();
     assert_eq!(marks.into_iter().map(count).sum::<usize>(), 1);
+}
+
+#[test]
+fn strips_hold_the_whole_piece_on_one_line() {
+    let document = piano(40, &[NoteValue::Eighth; 8]);
+    let strips = strips(&document);
+    assert!(strips.len() > 3);
+    assert!(strips.iter().all(|strip| strip.height == strips[0].height));
+    let measures = strips.iter().flat_map(|strip| &strip.measures);
+    let measures: Vec<_> = measures.map(|area| area.index).collect();
+    assert_eq!(measures, (0..40).collect::<Vec<_>>());
+    for (_, note) in first_entries(&document, 0) {
+        assert!(!of(&strips, Element::Note(note)).is_empty());
+    }
+
+    // The staff lines of neighbours touch at every cut.
+    for strip in &strips[1..strips.len() - 1] {
+        let lines = strip.instructions.iter().filter(|item| match item.shape {
+            Shape::Line { from, to, .. } => (from.x, to.x) == (Length::ZERO, strip.width),
+            _ => false,
+        });
+        assert_eq!(lines.count(), 10);
+        let area = &strip.measures[0];
+        assert!(area.top_left.x >= Length::ZERO && area.moments[0].1 > area.top_left.x);
+    }
+}
+
+#[test]
+fn slurs_keep_the_shape_that_was_made_by_hand() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    // Moves are measured at full size.
+    document.layouts[0].page.size = 100;
+    let entries = first_entries(&document, 0);
+    let slur = document.ids.next();
+    document.pieces[0].lines.push(Line {
+        id: slur,
+        kind: LineKind::Slur(LineStyle::Solid),
+        start: Anchor::Entry(entries[0].0),
+        end: Anchor::Entry(entries[3].0),
+        placement: Placement::Below,
+    });
+    let element = Element::Line(slur, Segment(0));
+    // The outer edge of the curve, from its start.
+    let edge = |document: &Document| {
+        let pages = layout(document);
+        let Shape::Fill(steps) = &of(&pages, element)[0].shape else {
+            panic!("a slur is filled");
+        };
+        let (PathStep::Move(start), PathStep::Curve(first, second, end)) = (steps[0], steps[1])
+        else {
+            panic!("a slur starts with a curve");
+        };
+        [start, first, second, end]
+    };
+    let automatic = edge(&document);
+    let by = |x, y| Offset {
+        x: Length::from_evpu(x),
+        y: Length::from_evpu(y),
+    };
+    let moves = &mut document.layouts[0].adjustments;
+    moves.set(element, Handle::Start, by(0, 24));
+    moves.set(element, Handle::ControlStart, by(50, 200));
+    moves.set(element, Handle::ControlEnd, by(-90, 240));
+    let [start, first, second, end] = edge(&document);
+    let near = |a: Point, b: Point| {
+        // The ends and the middle of the line have a thickness.
+        let most = Length::from_evpu(8);
+        assert!(
+            (a.x - b.x).abs() < most && (a.y - b.y).abs() < most,
+            "{a:?} {b:?}"
+        );
+    };
+    near(start, automatic[0].moved(by(0, 24)));
+    near(end, automatic[3]);
+    near(first, start.moved(by(50, 200)));
+    near(second, end.moved(by(-90, 240)));
+}
+
+#[test]
+fn a_beam_goes_between_the_staves_when_its_notes_are_on_both() {
+    let mut document = piano(1, &[NoteValue::Eighth; 8]);
+    let (upper, lower) = {
+        let staves = &document.pieces[0].staves;
+        (staves[0].id, staves[1].id)
+    };
+    let measure = &mut document.pieces[0].measures[0];
+    measure.staff_mut(upper).layers[0].first.clear();
+    let entries = &mut measure.staff_mut(lower).layers[0].first;
+    let first: Vec<_> = entries[..4].iter().map(|entry| entry.id).collect();
+    for entry in &mut entries[2..4] {
+        entry.notes[0].pitch.octave += 2;
+        entry.notes[0].cross_staff = Some(upper);
+    }
+    // A chord on both staves.
+    let high = Note {
+        cross_staff: Some(upper),
+        ..Note::new(document.ids.next(), pitch(Step::G, 5))
+    };
+    let low = entries[5].notes[0].id;
+    let split = entries[5].id;
+    entries[5].notes.push(high.clone());
+
+    let pages = layout(&document);
+    let height = |element| match &of(&pages, element)[0].shape {
+        Shape::Glyphs(run) => run.glyphs[0].at.y,
+        Shape::Fill(steps) => match steps[0] {
+            PathStep::Move(to) => to.y,
+            _ => panic!("a shape starts with a move"),
+        },
+        Shape::Line { from, .. } => from.y,
+    };
+    let beam = height(Element::Beam(first[0]));
+    let notes = &document.pieces[0].measures[0].music[&lower].layers[0].first;
+    for (index, entry) in notes[..4].iter().enumerate() {
+        let note = height(Element::Note(entry.notes[0].id));
+        assert_eq!(note > beam, index < 2, "note {index}");
+        assert_eq!(of(&pages, Element::Stem(entry.id)).len(), 1);
+    }
+    assert!(height(Element::Note(high.id)) < height(Element::Note(low)));
+    // Its stem has one part between the staves and one to the beam.
+    assert_eq!(of(&pages, Element::Stem(split)).len(), 2);
+
+    // Without the lower staff, the notes on the upper one keep their stems.
+    let mut settings = SystemSettings::default();
+    let hidden = settings.staves.entry(lower).or_default();
+    hidden.visible = Some(false);
+    let mut own = PieceLayout::default();
+    let start = document.pieces[0].measures[0].id;
+    own.systems.insert(start, settings);
+    let piece = document.pieces[0].id;
+    document.layouts[0].pieces.insert(piece, own);
+    let pages = layout(&document);
+    assert_eq!(of(&pages, Element::Stem(first[2])).len(), 1);
+    assert_eq!(of(&pages, Element::Stem(first[0])).len(), 0);
 }

@@ -20,6 +20,7 @@
 mod bar;
 mod beam;
 mod chord;
+mod crossing;
 mod curve;
 mod directions;
 mod harmony;
@@ -29,6 +30,7 @@ mod marks;
 mod page;
 mod signature;
 mod spacing;
+mod strip;
 mod strokes;
 mod system;
 #[cfg(test)]
@@ -39,6 +41,7 @@ use melodia_model::{Element, Fraction, Length, MeasureId, PieceId};
 pub use melodia_text::{FontId, GlyphId};
 
 pub use page::{layout, layout_of};
+pub use strip::{strips, strips_of};
 
 /// A laid-out page.
 #[derive(Clone, Debug, PartialEq, Eq)]
