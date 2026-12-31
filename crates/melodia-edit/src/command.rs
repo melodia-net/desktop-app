@@ -9,7 +9,7 @@ use melodia_model::{
 
 use crate::{
     Changed, Clip, Corner, Extent, InstrumentEdit, KeyNotes, LayoutEdit, PartEdit, Place, Region,
-    StaffEdit,
+    StaffEdit, WordEdit,
 };
 
 /// A change to a score.
@@ -149,6 +149,8 @@ pub enum Command {
         /// What to change.
         edit: StaffEdit,
     },
+    /// Changes lyrics and chord symbols.
+    Words(WordEdit),
     /// Changes the pages of the score or of a part. The music stays the same.
     EditLayout {
         /// The score or the part.

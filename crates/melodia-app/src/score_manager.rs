@@ -537,6 +537,7 @@ impl App {
         if commands.is_empty() {
             return false;
         }
+        self.store_typed();
         let result = self.editor.run_all(commands);
         self.refusal = result.as_ref().err().copied();
         // Nothing to do is no failure, as when a name stays the same.
@@ -548,6 +549,7 @@ impl App {
         self.simple.refresh(&self.editor);
         self.speedy.refresh(&self.editor);
         self.score_changed(done.changed);
+        self.refresh_typing();
         true
     }
 }

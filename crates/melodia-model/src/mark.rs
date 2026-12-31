@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Alteration, Duration, EntryId, Fraction, GroupId, InstrumentId, MarkId, MeasureId, NoteId,
-    Placement, StaffId, Step, Text, is_default,
+    Alteration, Duration, EntryId, Fraction, GroupId, InstrumentId, Length, MarkId, MeasureId,
+    NoteId, Offset, Placement, StaffId, Step, Text, is_default,
 };
 
 /// A mark on a single note, chord or rest.
@@ -358,7 +358,7 @@ pub struct ChordNote {
     pub alteration: Alteration,
 }
 
-/// Text that belongs to a measure.
+/// Text or a small drawing that belongs to a measure.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MeasureText {
@@ -374,6 +374,22 @@ pub struct MeasureText {
     /// The side of the staff that it is on.
     #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
+    /// Lines that are drawn with the text or instead of it, such as the strokes
+    /// that divide two systems. They are measured from the start of the text.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub strokes: Vec<Stroke>,
+}
+
+/// A straight line of a drawing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stroke {
+    /// Where it starts.
+    pub from: Offset,
+    /// Where it ends.
+    pub to: Offset,
+    /// How thick it is.
+    pub thickness: Length,
 }
 
 /// Anything on the page that can be moved by hand.

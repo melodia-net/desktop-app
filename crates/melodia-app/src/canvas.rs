@@ -9,6 +9,7 @@ use egui::{
 };
 use fluent_bundle::FluentArgs;
 use melodia_engrave::{Page, Point};
+use melodia_model::Length;
 
 use crate::{
     cursor::{self, Heard, Line},
@@ -59,6 +60,8 @@ pub(crate) enum Pointer {
     /// Chooses music, and drags it elsewhere.
     Choose,
     Write,
+    /// Chooses where to type.
+    Type,
 }
 
 /// A point on a page.
@@ -114,6 +117,9 @@ pub(crate) struct Canvas {
     /// The last frame's cursor.
     last_cursor: Option<Cursor>,
     drawings: HashMap<usize, Drawing>,
+    /// Where the score is in the window, and the pages that can be seen.
+    area: Rect,
+    papers: Vec<(usize, Rect)>,
     /// The scale in the frame before.
     drawn_scale: f32,
 }
@@ -151,6 +157,8 @@ impl Canvas {
             revealed: None,
             last_cursor: None,
             drawings: HashMap::new(),
+            area: Rect::NOTHING,
+            papers: Vec::new(),
             drawn_scale: 0.0,
         }
     }
@@ -162,6 +170,21 @@ impl Canvas {
 
     pub(crate) fn scale(&self) -> f32 {
         self.scale
+    }
+
+    /// Where the score was shown last in the window.
+    pub(crate) fn area(&self) -> Rect {
+        self.area
+    }
+
+    /// Where a point of a page is in the window, if the page can be seen.
+    pub(crate) fn on_screen(&self, page: usize, x: Length, y: Length) -> Option<Pos2> {
+        let (_, paper) = self.papers.iter().find(|(index, _)| *index == page)?;
+        let from_corner = vec2(
+            page::inches(x.to_inches(), self.scale),
+            page::inches(y.to_inches(), self.scale),
+        );
+        Some(paper.min + from_corner)
     }
 
     /// The page that someone is looking at, counted from 0.
@@ -256,6 +279,7 @@ impl Canvas {
         let mut click = None;
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let area = ui.max_rect();
+            self.area = area;
             let desk = if self.arrangement == Arrangement::Strips {
                 Color32::WHITE
             } else {
@@ -520,6 +544,7 @@ impl Canvas {
             Pointer::Pan => Some(CursorIcon::Grab),
             Pointer::Zoom if ui.input(|input| input.modifiers.command) => Some(CursorIcon::ZoomOut),
             Pointer::Zoom => Some(CursorIcon::ZoomIn),
+            Pointer::Type => Some(CursorIcon::Text),
             Pointer::Look | Pointer::Choose | Pointer::Write => None,
         };
         match cursor {
@@ -623,11 +648,13 @@ impl Canvas {
         if is_zooming {
             ui.ctx().request_repaint();
         }
+        self.papers.clear();
         for &index in &visible {
             let paper = sheet.pages[index].translate(origin.to_vec2());
             // The drawing was made for whole pixels, so keep it on them.
             let corner = paper.min.round_to_pixels(ui.pixels_per_point());
             let paper = Rect::from_min_size(corner, paper.size());
+            self.papers.push((index, paper));
 
             let response = ui.interact(paper, ui.scope_id().with(("page", index)), Sense::hover());
             response.widget_info(|| {
