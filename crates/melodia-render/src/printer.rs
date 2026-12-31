@@ -632,6 +632,8 @@ mod tests {
         let names = printers.list();
         println!("Printers: {names:?}");
         let Some(printer) = names.iter().find(|name| *name == "Microsoft Print to PDF") else {
+            // GitHub's computers have it, so there this must not pass by itself.
+            assert!(std::env::var_os("CI").is_none(), "no PDF printer");
             println!("This computer has no PDF printer, so nothing was printed.");
             return;
         };

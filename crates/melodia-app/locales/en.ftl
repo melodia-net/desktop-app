@@ -78,6 +78,9 @@ key-backspace = Backspace
 key-delete = Delete
 
 status-layer = Layer { $number }
+status-voice = Voice { $number }
+status-tuplet = Next: tuplet of { $count }
+status-inserts = Insert
 status-page = { $number } of { $count }
 status-zoom = { $percent }%
 status-opening = Opening { $name }…
@@ -88,6 +91,7 @@ status-printed = { $name } went to the printer.
 
 hint-selection = Selection: click a measure or drag over notes, then copy, paste or delete them
 hint-simple-entry = Simple Entry: A to G write notes, 0 a rest, the number keypad picks the length. Or click on a staff.
+hint-speedy-entry = Speedy Entry: the arrows move, 1 to 8 write a note, Enter adds to a chord, 0 leaves
 hint-hand-grabber = Hand Grabber: drag to move the page
 hint-zoom = Zoom: click to zoom in, Ctrl+click to zoom out
 
@@ -285,6 +289,8 @@ dialog-discard = Don’t save
 dialog-cancel = Cancel
 dialog-apply = Apply
 dialog-close = Close
+dialog-open = Open the copy
+dialog-delete = Delete the copy
 
 document-options = Document Options…
 document-options-title = Document Options
@@ -375,3 +381,8 @@ play-failed-title = There is no sound
 play-no-output = { $app } could not open the sound card. Check that loudspeakers or headphones are connected, and that no other program keeps them to itself.
 play-output-lost = The loudspeakers or headphones were disconnected. Press Play to go on.
 play-damaged-sounds = The instrument sounds are damaged. Installing { $app } again repairs them.
+
+recover-title = Unsaved work from last time
+recover-question = { $app } ended before this score was saved. It kept a copy, with all but perhaps the last few seconds of your changes.
+backup-failed-title = No safety copy of your work
+backup-advice = Save often, because a crash would lose what you did since you last saved.

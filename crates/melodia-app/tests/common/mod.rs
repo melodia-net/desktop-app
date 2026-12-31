@@ -61,6 +61,7 @@ pub fn setup(language: &str, interface_proof: bool) -> Setup {
         languages: vec![language.to_owned()],
         saved: None,
         files: Box::new(Disk::default()),
+        backups: None,
         printers: None,
         readers: Vec::new(),
         sounds: None,

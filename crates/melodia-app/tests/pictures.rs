@@ -22,6 +22,23 @@ impl melodia_app::Printers for Office {
     fn print(&self, _job: melodia_app::PrintJob, _inbox: melodia_app::Inbox) {}
 }
 
+/// A program that ended while someone wrote the quartet.
+struct Crashed;
+
+impl melodia_app::Backups for Crashed {
+    fn find(&self, inbox: melodia_app::Inbox) {
+        let score = common::quartet(60).into_bytes();
+        let options = melodia_formats::MusicXmlOptions::default();
+        let score = melodia_formats::read_musicxml(&score, options).expect("a score");
+        let score = melodia_formats::write_melodia(&score.document, "").expect("a file");
+        assert!(inbox.recover("", &score));
+    }
+
+    fn keep(&self, _backup: melodia_app::Backup, _inbox: melodia_app::Inbox) {}
+
+    fn discard(&self) {}
+}
+
 type Window = Harness<'static, Option<melodia_app::App>>;
 
 struct Picture {
@@ -45,6 +62,7 @@ fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     let setup = melodia_app::Setup {
         files: Box::new(disk),
         printers: Some(Box::new(Office)),
+        backups: (picture.name == "recover").then(|| Box::new(Crashed) as _),
         sounds: Some(include_bytes!(
             "../../melodia-audio/sounds/MuseScore_General_Lite.sf3"
         )),
@@ -137,6 +155,24 @@ fn pictures() {
         window.run();
         window.get_by_label("Edit").click();
     });
+    let speedy = Picture {
+        name: "speedy-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&speedy, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
+        window.run();
+        window.get_by_label("Saisie rapide").click();
+        window.run();
+        for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowUp] {
+            window.key_press(key);
+            window.run();
+        }
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Num3);
+    });
     let unsaved = Picture {
         name: "unsaved-french",
         language: "fr",
@@ -149,6 +185,11 @@ fn pictures() {
         window.run();
         window.key_press_modifiers(Modifiers::COMMAND, Key::N);
     });
+    let recover = Picture {
+        name: "recover",
+        ..quartet
+    };
+    take(&recover, |_| {});
     let strip = Picture {
         name: "quartet-scroll-view",
         theme: Theme::Dark,
