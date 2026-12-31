@@ -28,7 +28,6 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | serde, serde_json (settings) | 1.0 | MIT or Apache-2.0 | Yes |
 | cpal (sound) | 0.18.2 | Apache-2.0 | Yes, with its notice. ASIO stays off |
 | midir (MIDI devices) | 0.11.2 | MIT | Yes |
-| midly (MIDI files) | 0.5.3 | Unlicense | Yes. No release since January 2023, so we may replace it |
 | lewton (unpacks compressed sounds) | 0.10.2 | MIT or Apache-2.0 | Yes. Its `ogg` part is BSD-3-Clause. No release since 2021 |
 | rtrb (passes commands to the sound thread) | 0.4.1 | MIT or Apache-2.0 | Yes |
 | vst3 (bindings) | 0.3.0 | MIT or Apache-2.0 | Yes. Low-level bindings only, so the host is our work |

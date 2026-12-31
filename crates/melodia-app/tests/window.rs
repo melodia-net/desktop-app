@@ -279,6 +279,43 @@ fn saves_in_its_own_format_and_exports() {
 }
 
 #[test]
+fn midi_files_are_exported_and_opened() {
+    let (mut window, disk) = open_disk("en", &[("song.musicxml", score(4))]);
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    click(&mut window, "File");
+    click(&mut window, "Export");
+    window.get_by_label_contains("MIDI").click();
+    window.run();
+    let midi = disk.0.borrow().last().cloned().expect("a file");
+    assert_eq!(midi.0, "song.mid");
+
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    window.get_by_label("Shortest note:");
+    window.get_by_label("Look for triplets");
+    window.get_by_label("OK").click();
+    // It is read on another thread.
+    for _ in 0..500 {
+        window.step();
+        if window.query_by_label("Shortest note:").is_none()
+            && window.query_by_label_contains("Opening").is_none()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    window.run();
+    // Saving does not touch the MIDI file.
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let saved = disk.0.borrow().last().cloned().expect("a file");
+    assert_eq!(saved.0, "song.melodia");
+    let document = melodia_formats::read_melodia(&saved.1).expect("a score");
+    let piece = &document.pieces[0];
+    assert_eq!(piece.measures.len(), 4);
+    assert_eq!(piece.instruments[0].name.to_plain(), "Flute");
+    assert_eq!(disk.0.borrow()[1], midi);
+}
+
+#[test]
 fn file_info_shows_what_the_score_says() {
     let named = score(4).replace(
         "<part-list>",

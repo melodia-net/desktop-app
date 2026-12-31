@@ -66,7 +66,7 @@ pub(crate) struct Player {
     pub(crate) mixer: Mixer,
     pub(crate) metronome: Metronome,
     /// How the piece swings, unless the score decides.
-    swing: Option<Swing>,
+    pub(crate) swing: Option<Swing>,
     /// Where the last count-in leads.
     counts_to: Option<Duration>,
     /// The measure in the field while someone changes it.

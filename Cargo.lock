@@ -2163,6 +2163,7 @@ dependencies = [
  "melodia-engrave",
  "melodia-finale",
  "melodia-formats",
+ "melodia-midi",
  "melodia-model",
  "melodia-play",
  "melodia-render",
@@ -2233,6 +2234,8 @@ dependencies = [
 name = "melodia-midi"
 version = "0.0.0"
 dependencies = [
+ "melodia-model",
+ "melodia-play",
  "midir",
  "web-time",
 ]

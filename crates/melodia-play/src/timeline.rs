@@ -99,6 +99,26 @@ impl Timeline {
     }
 
     /// The index of the step that is heard at a moment, and the musical time.
+    /// The measures in the order in which they are played, repeats included. Each
+    /// has its index, its start and its length in written time.
+    pub fn measures(&self) -> impl Iterator<Item = (usize, Fraction, Fraction)> {
+        let steps = self.steps.iter();
+        steps.map(|step| (step.measure, step.start, step.length))
+    }
+
+    /// Each change of tempo: when it happens, in written time with repeats, and
+    /// how many nanoseconds a whole note takes from then on.
+    pub fn tempo(&self) -> impl Iterator<Item = (Fraction, u64)> {
+        let stretches = self.tempo.iter();
+        stretches.map(|stretch| (stretch.start, stretch.pace))
+    }
+
+    /// The written time, repeats included, that a moment comes after.
+    #[must_use]
+    pub fn played(&self, time: Duration) -> Fraction {
+        self.step(time).map_or(Fraction::ZERO, |(_, played)| played)
+    }
+
     pub(crate) fn step(&self, time: Duration) -> Option<(usize, Fraction)> {
         let next = self.tempo.partition_point(|stretch| stretch.time <= time);
         let stretch = self.tempo[..next].last()?;

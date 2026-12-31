@@ -47,6 +47,12 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
     }
     let kind = file.extension().and_then(OsStr::to_str).unwrap_or_default();
     let kind = kind.to_ascii_lowercase();
+    if ["mid", "midi"].contains(&kind.as_str()) {
+        let piece = document.pieces.first().ok_or("The score is empty")?;
+        let rendition = melodia_play::perform(piece, |_| true);
+        std::fs::write(file, melodia_midi::write_midi(piece, &rendition))?;
+        return Ok(());
+    }
     if ["musicxml", "mxl"].contains(&kind.as_str()) {
         return musicxml(&document, file, kind == "mxl");
     }
@@ -94,7 +100,7 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "The file must end in .pdf, .docx, .svg, .png, .webp, .musicxml, .mxl or .melodia"
+                "The file must end in .pdf, .docx, .svg, .png, .webp, .musicxml, .mxl, .mid or .melodia"
                     .into(),
             );
         }

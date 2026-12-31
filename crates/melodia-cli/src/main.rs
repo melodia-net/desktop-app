@@ -11,12 +11,14 @@ use std::sync::Arc;
 use melodia_audio::{Renderer, SoundBank};
 use melodia_finale::{Import, Reader};
 use melodia_formats::{MusicXmlOptions, read_melodia, read_musicxml};
+use melodia_midi::{MidiOptions, read_midi};
 use melodia_model::Document;
 
 const HELP: &str = "\
 Usage:
   melodia-cli convert SCORE FILE     Turn a score into .pdf, .docx, .svg,
-                                     .png, .webp, .musicxml, .mxl or .melodia
+                                     .png, .webp, .musicxml, .mxl, .mid or
+                                     .melodia
       --dpi NUMBER                   Pixels in an inch for .png, .webp and
                                      .docx, 300 if left out
       --music-font NAME              'Finale Maestro' or 'Bravura', instead of the
@@ -30,7 +32,7 @@ Usage:
   melodia-cli sound SCORE FILE.wav   Play a score into a sound file
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
-A score is a Melodia, MusicXML or Finale file. A .svg, .png or .webp file
+A score is a Melodia, MusicXML, MIDI or Finale file. A .svg, .png or .webp file
 holds one page or line, so a longer score gives numbered files.";
 
 /// The instruments that come with Melodia.
@@ -70,6 +72,14 @@ fn main() -> ExitCode {
 fn read(score: &Path, keep_breaks: bool) -> Result<Document, Box<dyn Error>> {
     let extension = score.extension().unwrap_or_default();
     let is = |kind| extension.eq_ignore_ascii_case(kind);
+    if ["mid", "midi"].into_iter().any(is) {
+        let contents = std::fs::read(score)?;
+        let import = read_midi(&contents, MidiOptions::default())?;
+        if import.is_damaged {
+            eprintln!("Some of the MIDI file could not be read, so music may be missing");
+        }
+        return Ok(import.document);
+    }
     if !["mus", "musx", "melodia"].into_iter().any(is) {
         let options = MusicXmlOptions { keep_breaks };
         let import = read_musicxml(&std::fs::read(score)?, options)?;

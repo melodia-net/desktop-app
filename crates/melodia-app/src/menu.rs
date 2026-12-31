@@ -32,6 +32,7 @@ impl App {
                         Action::ExportWord,
                         Action::ExportPictures,
                         Action::ExportMusicXml,
+                        Action::ExportMidi,
                     ];
                     self.items(ui, &[&kinds], &mut chosen);
                 });
