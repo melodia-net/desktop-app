@@ -19,6 +19,7 @@ pub(crate) enum Button {
     Back,
     Next,
     Create,
+    Stop,
 }
 
 /// Shows a dialog with OK and Cancel, and returns the one pressed. Its title
@@ -115,6 +116,7 @@ pub(crate) fn buttons(ui: &mut Ui, text: &Text, all: &[Button]) -> Option<Button
             Button::Back => "dialog-back",
             Button::Next => "dialog-next",
             Button::Create => "dialog-create",
+            Button::Stop => "dialog-stop",
         };
         if button(ui, text, name) {
             pressed = Some(*which);

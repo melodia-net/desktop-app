@@ -1,5 +1,6 @@
 use melodia_model::{
-    Element, Handle, Layout, LayoutId, Length, MeasureId, Offset, SystemSettings, SystemStart, Text,
+    Element, Handle, Layout, LayoutId, Length, MeasureId, NumberStyle, Offset, PageSide,
+    SystemSettings, SystemStart, Text,
 };
 
 use super::*;
@@ -304,6 +305,47 @@ fn a_set_width_goes_when_the_notes_change() {
     assert_eq!(editor.document().layouts, before.layouts);
     editor.redo();
     assert_eq!(**editor.document(), after);
+}
+
+#[test]
+fn page_numbers_move_and_change_their_figures() {
+    let mut document = Document::clone(duo().document());
+    document.add_usual_texts();
+    let before = document.clone();
+    let mut editor = Editor::new(document);
+    let now = |editor: &Editor| numbering(&editor.document().layouts[0]);
+    let usual = NumberPlace::At {
+        side: PageSide::Outside,
+        bottom: false,
+        without: 1,
+    };
+    assert_eq!(now(&editor).place, usual);
+    let texts = |editor: &Editor| editor.document().layouts[0].texts.clone();
+
+    let roman = Numbering {
+        first: 5,
+        style: NumberStyle::Roman,
+        place: usual,
+    };
+    run(&mut editor, LayoutEdit::Numbering(roman)).unwrap();
+    assert_eq!(now(&editor), roman);
+    assert_eq!(texts(&editor), before.layouts[0].texts);
+
+    for place in [
+        NumberPlace::At {
+            side: PageSide::Centre,
+            bottom: true,
+            without: 0,
+        },
+        NumberPlace::None,
+        usual,
+    ] {
+        let new = Numbering { place, ..roman };
+        run(&mut editor, LayoutEdit::Numbering(new)).unwrap();
+        assert_eq!(now(&editor), new);
+    }
+    assert_eq!(texts(&editor).len(), before.layouts[0].texts.len());
+    goes_both_ways(&mut editor, &before);
 }
 
 #[test]

@@ -279,6 +279,34 @@ fn speaks_french() {
 }
 
 #[test]
+fn page_numbers_come_from_a_dialog() {
+    let (mut window, disk, _) = open("en");
+    click(&mut window, "Document");
+    click(&mut window, "Page Numbers…");
+    for choice in ["Bottom, in the middle", "i, ii, iii"] {
+        let open = if choice.starts_with('B') {
+            "Place"
+        } else {
+            "Figures"
+        };
+        window
+            .get_by_role_and_label(egui::Role::ComboBox, open)
+            .click();
+        window.run();
+        click(&mut window, choice);
+    }
+    click(&mut window, "OK");
+    let document = saved(&mut window, &disk);
+    let score = document.score().expect("a score");
+    assert_eq!(score.number_style, melodia_model::NumberStyle::Roman);
+    let is_number =
+        |text: &&melodia_model::PageText| text.kind == melodia_model::PageTextKind::PageNumber;
+    let numbers: Vec<_> = score.texts.iter().filter(is_number).collect();
+    assert_eq!(numbers.len(), 1);
+    assert!(numbers[0].bottom && numbers[0].side == melodia_model::PageSide::Centre);
+}
+
+#[test]
 fn moved_items_of_a_part_follow_the_score_again() {
     let (mut window, disk, _) = with_parts();
     let mut document = saved(&mut window, &disk);

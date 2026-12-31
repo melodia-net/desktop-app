@@ -729,6 +729,7 @@
           "first_indent": 0
         },
         "first_page_number": -1,
+        "number_style": "roman",
         "concert_pitch": true,
         "join_rests": 3,
         "pieces": {

@@ -24,6 +24,9 @@ winit.workspace = true
 [target.'cfg(windows)'.dependencies]
 melodia-render.workspace = true
 
+[dev-dependencies]
+egui_kittest.workspace = true
+
 [[bin]]
 name = "melodia"
 path = "src/main.rs"

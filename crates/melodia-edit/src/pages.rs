@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use melodia_model::{
-    Document, Element, Handle, Ids, Insert, Layout, LayoutId, Length, MeasureId, Offset,
-    PageFormat, PageSide, PageText, PageTextKind, PieceId, PieceLayout, StaffId, SystemSettings,
-    SystemStaff, SystemStart, Text,
+    Document, Element, Handle, Ids, Insert, Layout, LayoutId, Length, MeasureId, NumberStyle,
+    Offset, PageFormat, PageSide, PageText, PageTextKind, PieceId, PieceLayout, StaffId,
+    SystemSettings, SystemStaff, SystemStart, Text, TextContent, TextRun,
 };
 
 use crate::Refusal;
@@ -55,6 +55,8 @@ pub enum LayoutEdit {
     Page(PageFormat),
     /// The number of the first page.
     FirstPageNumber(i32),
+    /// The numbers on the pages.
+    Numbering(Numbering),
     /// Shows at least this many empty measures as one long rest, or none so.
     JoinRests(Option<u16>),
     /// Puts exactly the measures between these starts on systems, and locks
@@ -101,6 +103,125 @@ pub enum LayoutEdit {
     /// Puts things back that were moved here: in a part to their place in the
     /// score, which it then follows again.
     PutBack(Vec<Element>),
+}
+
+/// The numbers on the pages of the score or a part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Numbering {
+    /// That of the first page.
+    pub first: i32,
+    /// How they are written.
+    pub style: NumberStyle,
+    /// Where they are.
+    pub place: NumberPlace,
+}
+
+/// Where page numbers are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumberPlace {
+    /// Where they are now, which can be anywhere.
+    Kept,
+    /// Nowhere.
+    None,
+    /// In one place on all pages, or mirrored on left pages.
+    At {
+        /// The side of the page.
+        side: PageSide,
+        /// At the bottom instead of the top.
+        bottom: bool,
+        /// How many pages at the start have none.
+        without: u32,
+    },
+}
+
+/// How far page numbers are from the music, in the margin.
+const NUMBER_DISTANCE: Length = Length::from_mm(8);
+
+/// The page numbers as they are, to change and give back to
+/// [`LayoutEdit::Numbering`].
+#[must_use]
+pub fn numbering(layout: &Layout) -> Numbering {
+    let mut texts = layout.texts.iter().filter(|text| is_number(text));
+    let place = match (texts.next(), texts.next()) {
+        (None, _) => NumberPlace::None,
+        (Some(text), None)
+            if !text.from_edge && text.last_page.is_none() && text.only_on.is_none() =>
+        {
+            NumberPlace::At {
+                side: text.side,
+                bottom: text.bottom,
+                without: text.first_page.saturating_sub(1),
+            }
+        }
+        _ => NumberPlace::Kept,
+    };
+    Numbering {
+        first: layout.first_page_number,
+        style: layout.number_style,
+        place,
+    }
+}
+
+fn is_number(text: &PageText) -> bool {
+    let is = |run: &TextRun| matches!(run.content, TextContent::Insert(Insert::PageNumber));
+    text.text.runs.iter().any(is)
+}
+
+/// A place that is there already keeps its text and its exact distance.
+fn set_numbering(change: &mut Change<'_>, index: usize, new: Numbering) -> Result<(), Refusal> {
+    let old = numbering(&change.document().layouts[index]);
+    let id = change.ids().next();
+    let layout = change.layout(index);
+    layout.first_page_number = new.first;
+    layout.number_style = new.style;
+    if new.place == old.place {
+        return Ok(());
+    }
+    let NumberPlace::At {
+        side,
+        bottom,
+        without,
+    } = new.place
+    else {
+        if new.place == NumberPlace::None {
+            layout.texts.retain(|text| !is_number(text));
+        }
+        return Ok(());
+    };
+    let first_page = without.checked_add(1).ok_or(Refusal::NotPossible)?;
+    if let NumberPlace::At {
+        side: old_side,
+        bottom: old_bottom,
+        ..
+    } = old.place
+        && (old_side, old_bottom) == (side, bottom)
+        && let Some(text) = layout.texts.iter_mut().find(|text| is_number(text))
+    {
+        text.first_page = first_page;
+        return Ok(());
+    }
+    // The words around a number stay, such as in "Page 3".
+    let found = layout.texts.iter().find(|text| is_number(text));
+    let text = found.map_or_else(|| Text::insert(Insert::PageNumber), |old| old.text.clone());
+    layout.texts.retain(|text| !is_number(text));
+    let y = if bottom {
+        NUMBER_DISTANCE
+    } else {
+        -NUMBER_DISTANCE
+    };
+    layout.texts.push(PageText {
+        id,
+        text,
+        kind: PageTextKind::PageNumber,
+        first_page,
+        last_page: None,
+        only_on: None,
+        side,
+        bottom,
+        from_edge: false,
+        offset: Offset { x: Length::ZERO, y },
+    });
+    Ok(())
 }
 
 /// A change to a system. Nothing means automatic.
@@ -323,6 +444,7 @@ pub(crate) fn edit(
             change.layout(index).page = *page;
         }
         LayoutEdit::FirstPageNumber(number) => change.layout(index).first_page_number = *number,
+        LayoutEdit::Numbering(numbering) => set_numbering(change, index, *numbering)?,
         LayoutEdit::JoinRests(least) => change.layout(index).join_rests = *least,
         LayoutEdit::Systems { starts, until } => set_systems(change, index, starts, *until)?,
         LayoutEdit::FitMeasures { from, to, count } => {

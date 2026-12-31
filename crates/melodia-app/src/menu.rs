@@ -37,6 +37,9 @@ impl App {
                     self.items(ui, &[&kinds, &[Action::ExportAgain]], &mut chosen);
                 });
                 ui.separator();
+                if self.files.has_folders() {
+                    self.items(ui, &[&[Action::ConvertFolder]], &mut chosen);
+                }
                 self.items(ui, &[&[Action::FileInfo]], &mut chosen);
                 if self.printers.is_some() {
                     ui.separator();
@@ -84,7 +87,7 @@ impl App {
                 self.items(
                     ui,
                     &[
-                        &[Action::PageFormat],
+                        &[Action::PageFormat, Action::PageNumbers],
                         &step,
                         &[Action::ManageParts, Action::LinkAgain],
                     ],
