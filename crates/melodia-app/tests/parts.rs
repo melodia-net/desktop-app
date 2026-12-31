@@ -227,7 +227,7 @@ fn score_and_parts_are_printed_and_exported() {
     // Only the open part.
     press(&mut window, CTRL_ALT, Key::Period);
     press(&mut window, Modifiers::COMMAND, Key::P);
-    click(&mut window, "Only Violin 1");
+    click(&mut window, "What is open: Violin 1");
     click(&mut window, "OK");
     let one = paper.0.borrow_mut().pop().expect("a print");
     assert_eq!(one, ("song-Violin 1".to_owned(), 1, printed[1].2));
