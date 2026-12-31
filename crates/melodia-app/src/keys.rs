@@ -8,6 +8,8 @@ use egui::{Context, Event, Key, Modifiers};
 use melodia_edit::Stroke;
 use melodia_model::{Alteration, NoteValue, Step};
 
+use crate::shortcuts::Shortcuts;
+
 /// The characters of the numeric keypad. egui cannot tell its keys from the
 /// ones above the letters, so the desktop program sends them as [`KEYPAD`]
 /// instead, in this order. The character still arrives as text.
@@ -33,7 +35,7 @@ pub const KEYPAD: [Key; 15] = [
 ];
 
 /// The digits, and the lengths that Finale has on them.
-const DIGITS: [Key; 10] = [
+pub(crate) const DIGITS: [Key; 10] = [
     Key::Num0,
     Key::Num1,
     Key::Num2,
@@ -69,7 +71,7 @@ pub(crate) enum Press {
 
 /// Takes the keys that write music, if someone `writes`. After that, the keypad
 /// types ordinary digits again.
-pub(crate) fn pressed(ctx: &Context, writes: bool) -> Vec<Press> {
+pub(crate) fn pressed(ctx: &Context, writes: bool, shortcuts: &Shortcuts) -> Vec<Press> {
     ctx.input_mut(|input| {
         let mut all = Vec::new();
         input.events.retain_mut(|event| {
@@ -85,7 +87,7 @@ pub(crate) fn pressed(ctx: &Context, writes: bool) -> Vec<Press> {
             };
             if writes
                 && *pressed
-                && let Some(press) = meaning(*key, *physical_key, *modifiers)
+                && let Some(press) = shortcuts.meaning(*key, *physical_key, *modifiers)
             {
                 // Only walking and moving go on while a key is held.
                 if !*repeat || goes_on(press) {
@@ -136,7 +138,7 @@ fn goes_on(press: Press) -> bool {
     )
 }
 
-fn meaning(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Press> {
+pub(crate) fn meaning(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Press> {
     let (ctrl, alt, shift) = (modifiers.command, modifiers.alt, modifiers.shift);
     if let Some(index) = KEYPAD.iter().position(|own| *own == key) {
         return on_keypad(index, ctrl, alt, shift).map(Press::Stroke);

@@ -32,6 +32,7 @@ edit-delete-measures = Delete Measures
 edit-add-measure = Add a measure at the end
 edit-insert-measure = Insert a measure before
 edit-select-all = Select All
+edit-shortcuts = Keyboard Shortcuts…
 edit-preferences = Preferences…
 
 view-scroll = Scroll View
@@ -81,6 +82,16 @@ key-home = Home
 key-end = End
 key-backspace = Backspace
 key-delete = Delete
+key-shift = Shift
+key-insert = Insert
+key-enter = Enter
+key-space = Space
+key-tab = Tab
+key-arrow-up = ↑
+key-arrow-down = ↓
+key-arrow-left = ←
+key-arrow-right = →
+key-keypad = Keypad { $key }
 
 status-layer = Layer { $number }
 status-voice = Voice { $number }
@@ -93,6 +104,7 @@ status-exporting = Exporting { $name }…
 status-exported = { $name } is exported.
 status-printing = Printing { $name }…
 status-printed = { $name } went to the printer.
+status-tool-key = Assigned: { $name }
 
 hint-selection = Selection: click a measure or drag over notes, then copy, paste or delete them
 hint-simple-entry = Simple Entry: A to G write notes, 0 a rest, the number keypad picks the length. Or click on a staff.
@@ -305,6 +317,7 @@ note-eighth = Eighth note
 note-sixteenth = 16th note
 note-thirty-second = 32nd note
 note-sixty-fourth = 64th note
+note-hundred-twenty-eighth = 128th note
 note-dot = Dot
 note-rest = Rest
 note-sharp = Sharp
@@ -957,3 +970,114 @@ rest-eighth = Eighth rest
 rest-sixteenth = 16th rest
 rest-thirty-second = 32nd rest
 rest-sixty-fourth = 64th rest
+
+shortcuts-title = Keyboard Shortcuts
+shortcuts-set = Set
+shortcuts-finale = Finale
+shortcuts-laptop = Finale, laptop
+shortcuts-own = My shortcuts
+shortcuts-name = Name
+shortcuts-copy = Copy
+shortcuts-reset = Reset
+shortcuts-remove = Remove
+shortcuts-import = Import…
+shortcuts-export = Export…
+shortcuts-file = Keyboard shortcuts
+shortcuts-program = Everywhere
+shortcuts-search = Search names or keys
+shortcuts-none = Nothing has this name or these keys.
+shortcuts-hint = Finale’s sets stay as they are. The first change makes a copy.
+shortcuts-press = Press the keys, or Esc
+shortcuts-add = Add keys: { $name }
+shortcuts-take = Take { $keys } away: { $name }
+shortcuts-moved = { $keys } did this until now: { $name }
+shortcuts-fixed = These keys always cut, copy or paste.
+shortcuts-not-read = { $name } holds no keyboard shortcuts that { $app } can read.
+shortcuts-zoom = Zoom { $number } from the preferences
+shortcuts-layer = Go to layer { $number }
+shortcuts-assign-tool = Assign the open tool to this key
+
+extend-left = Extend by a note to the left
+extend-right = Extend by a note to the right
+extend-measure-left = Extend by a measure to the left
+extend-measure-right = Extend by a measure to the right
+extend-start = Extend to the first measure
+extend-end = Extend to the last measure
+extend-up = Extend to the staff above
+extend-down = Extend to the staff below
+extend-top = Extend to the top staff
+extend-bottom = Extend to the bottom staff
+
+stroke-enter = Enter the note at the caret
+stroke-add-caret = Add the note at the caret to the chord
+stroke-rest = Enter a rest
+stroke-tuplet = Tuplet
+stroke-length = Choose length: { $note }
+stroke-change-length = Change the note to: { $note }
+stroke-rest-of = Enter a rest as long as: { $note }
+stroke-letter = Enter { $note }
+stroke-add-letter = Add { $note } to the chord
+stroke-interval-above = { $number ->
+    [1] Add a unison
+    [2] Add a second above
+    [3] Add a third above
+    [4] Add a fourth above
+    [5] Add a fifth above
+    [6] Add a sixth above
+    [7] Add a seventh above
+    [8] Add an octave above
+   *[9] Add a ninth above
+}
+stroke-interval-below = { $number ->
+    [2] Add a second below
+    [3] Add a third below
+    [4] Add a fourth below
+    [5] Add a fifth below
+    [6] Add a sixth below
+    [7] Add a seventh below
+    [8] Add an octave below
+   *[9] Add a ninth below
+}
+stroke-double-sharp = Double sharp
+stroke-double-flat = Double flat
+stroke-raise = Raise by a half step
+stroke-lower = Lower by a half step
+stroke-courtesy = Show or hide a courtesy accidental
+stroke-parentheses = Parentheses around the accidental
+stroke-tie = Tie to the next note
+stroke-tie-back = Tie to the previous note
+stroke-auto-stem = Automatic stem
+stroke-auto-beam = Automatic beam
+stroke-caret-up = Move the caret up
+stroke-caret-down = Move the caret down
+stroke-caret-octave-up = Move the caret up an octave
+stroke-caret-octave-down = Move the caret down an octave
+stroke-note-up = Move the note up
+stroke-note-down = Move the note down
+stroke-note-octave-up = Move the note up an octave
+stroke-note-octave-down = Move the note down an octave
+stroke-previous = Previous note
+stroke-next = Next note
+stroke-previous-measure = Previous measure
+stroke-next-measure = Next measure
+stroke-above = Next note up in the chord, or staff above
+stroke-below = Next note down in the chord, or staff below
+stroke-delete = Delete the note
+stroke-leave = Let go of the note and the caret
+
+speedy-length = Write or change to: { $note }
+speedy-add-note = Add the crossbar’s note to the chord
+speedy-remove-note = Take the crossbar’s note away
+speedy-delete = Delete the note or chord
+speedy-insert = Insert mode
+speedy-slashed-grace = Slashed grace note
+speedy-tuplet = Start a tuplet of { $number }
+speedy-up = Move the crossbar up
+speedy-down = Move the crossbar down
+speedy-first = First note of the measure
+speedy-last = End of the measure
+speedy-above = Staff above
+speedy-below = Staff below
+speedy-voice = Change voice
+speedy-layer = Next layer
+speedy-leave = Leave the measure, or go back to it

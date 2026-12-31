@@ -12,7 +12,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
 | Milestone 1: Open and look | 32 | 28 | 0 |
-| Milestone 2: Write a piece | 9 | 14 | 20 |
+| Milestone 2: Write a piece | 10 | 15 | 18 |
 | Milestone 3: Everyday work | 0 | 1 | 37 |
 | Milestone 4: Book | 1 | 1 | 26 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
@@ -101,12 +101,12 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | UI-09 | Right-click menus suited to the object | T1 | M | working |
 | UI-16 | Colours per layer and object type, on screen only | T1 | S | |
 | UI-17 | Show or hide hidden notes, margins, rulers, layout icons and the measure-number bar | T1 | S | |
-| KEY-02 | Document, window and layout shortcuts; F-keys programmable to tools | T1 | S | |
+| KEY-02 | Document, window and layout shortcuts; F-keys programmable to tools | T1 | S | started |
 | KEY-03 | Selection tool keys and drag modifiers | T1 | M | started |
 | KEY-04 | **Metatools:** user-programmable single keys that place a marking | T1 | M | |
 | KEY-05 | Simple Entry keys: standard, laptop and tablature sets | T1 | M | started |
 | KEY-06 | Speedy Entry keys | T1 | M | |
-| KEY-08 | Shortcut editor with sets you can copy, reset and share | T1 | M | |
+| KEY-08 | Shortcut editor with sets you can copy, reset and share | T1 | M | working |
 | KEY-09 | Correct behaviour on non-US keyboards, and on laptops without a keypad | T1 | M | started |
 | ENT-01 | **Simple Entry by mouse:** pick a length, click on the staff | T1 | M | working |
 | ENT-02 | **Simple Entry by keyboard:** a caret that shows the next pitch and length | T1 | L | working |

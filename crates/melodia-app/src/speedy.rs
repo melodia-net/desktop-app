@@ -13,6 +13,7 @@ use crate::{
     canvas::{Gesture, Touch},
     ink,
     keys::{KEYPAD, KEYPAD_CHARACTERS, LENGTHS, digit},
+    shortcuts::Shortcuts,
     tool::Tool,
 };
 
@@ -61,7 +62,7 @@ impl Letters {
 }
 
 /// Takes the keys that write music.
-pub(crate) fn pressed(ctx: &Context, letters: &mut Letters) -> Vec<Press> {
+pub(crate) fn pressed(ctx: &Context, letters: &mut Letters, shortcuts: &Shortcuts) -> Vec<Press> {
     ctx.input_mut(|input| {
         let events = std::mem::take(&mut input.events);
         let mut all = Vec::new();
@@ -91,7 +92,7 @@ pub(crate) fn pressed(ctx: &Context, letters: &mut Letters) -> Vec<Press> {
                     continue;
                 }
             }
-            match meaning(*key, *physical_key, *modifiers) {
+            match shortcuts.meaning(*key, *physical_key, *modifiers) {
                 // Only walking and moving go on while a key is held.
                 Some(press) if !repeat || goes_on(press) => all.push(press),
                 Some(_) => {}
@@ -131,7 +132,7 @@ fn goes_on(press: Press) -> bool {
     )
 }
 
-fn meaning(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Press> {
+pub(crate) fn meaning(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Press> {
     let (ctrl, alt, shift) = (modifiers.command, modifiers.alt, modifiers.shift);
     let place = physical.unwrap_or(key);
     // With AltGr on a French keyboard, these are on digits.
@@ -251,7 +252,7 @@ impl App {
 
     /// Takes the keys of this frame.
     pub(crate) fn press_speedy(&mut self, ctx: &Context) {
-        for press in pressed(ctx, &mut self.letters) {
+        for press in pressed(ctx, &mut self.letters, &self.preferences.shortcuts) {
             self.stay();
             match press {
                 Press::Escape => self.pick_tool(Tool::Selection),

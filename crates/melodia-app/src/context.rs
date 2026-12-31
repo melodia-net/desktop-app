@@ -1,13 +1,10 @@
 //! The menus of the right mouse button, with what suits the place.
 
-use egui::{
-    Context, Key, KeyboardShortcut, Modifiers, Popup, PopupCloseBehavior, Pos2, SetOpenCommand, Ui,
-    Vec2,
-};
+use egui::{Context, Key, Modifiers, Popup, PopupCloseBehavior, Pos2, SetOpenCommand, Ui, Vec2};
 use melodia_edit::{Command, NoteEdit, Refusal, Region, Stroke};
 use melodia_model::{Alteration, Piece};
 
-use crate::{App, action::Action, canvas::Touch, ink, tool::Tool};
+use crate::{App, action::Action, canvas::Touch, ink, keys, menu::name_of_keys, tool::Tool};
 
 /// What a menu is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,42 +29,27 @@ pub(crate) struct ContextMenu {
 }
 
 const NONE: Modifiers = Modifiers::NONE;
-const ALT: Modifiers = Modifiers::ALT;
 
-/// What the menu of a note offers: names in the translation files, and keys.
-const NOTE: &[&[(Stroke, &str, Modifiers, Key)]] = &[
+/// What the menu of a note offers, with the keys of the names in the
+/// translation files.
+const NOTE: &[&[(Stroke, &str)]] = &[
     &[
-        (
-            Stroke::Accidental(Alteration::SHARP),
-            "note-sharp",
-            NONE,
-            Key::Plus,
-        ),
-        (
-            Stroke::Accidental(Alteration::FLAT),
-            "note-flat",
-            NONE,
-            Key::Minus,
-        ),
-        (
-            Stroke::Accidental(Alteration::NATURAL),
-            "note-natural",
-            NONE,
-            Key::N,
-        ),
-        (Stroke::Respell, "context-respell", ALT, Key::E),
+        (Stroke::Accidental(Alteration::SHARP), "note-sharp"),
+        (Stroke::Accidental(Alteration::FLAT), "note-flat"),
+        (Stroke::Accidental(Alteration::NATURAL), "note-natural"),
+        (Stroke::Respell, "context-respell"),
     ],
     &[
-        (Stroke::Dot, "note-dot", NONE, Key::Period),
-        (Stroke::Tie, "note-tie", NONE, Key::T),
-        (Stroke::Grace, "note-grace", ALT, Key::G),
-        (Stroke::FlipStem, "context-flip-stem", NONE, Key::L),
-        (Stroke::Beam, "context-beam", NONE, Key::Slash),
+        (Stroke::Dot, "note-dot"),
+        (Stroke::Tie, "note-tie"),
+        (Stroke::Grace, "note-grace"),
+        (Stroke::FlipStem, "context-flip-stem"),
+        (Stroke::Beam, "context-beam"),
     ],
     &[
-        (Stroke::ToggleRest, "context-rest", NONE, Key::R),
-        (Stroke::Hide, "context-hide", NONE, Key::H),
-        (Stroke::Delete, "context-delete", NONE, Key::Delete),
+        (Stroke::ToggleRest, "context-rest"),
+        (Stroke::Hide, "context-hide"),
+        (Stroke::Delete, "context-delete"),
     ],
 ];
 
@@ -215,13 +197,17 @@ impl App {
 
     fn strokes(&self, ui: &mut Ui, chosen: &mut Option<Stroke>) -> Option<egui::Id> {
         let mut first = None;
+        let shortcuts = self.preferences.shortcuts.list::<keys::Press>();
         for (index, group) in NOTE.iter().enumerate() {
             if index > 0 {
                 ui.separator();
             }
-            for (stroke, name, modifiers, key) in *group {
-                let keys = self.name_of_keys(ui.ctx(), KeyboardShortcut::new(*modifiers, *key));
-                let item = egui::Button::new(self.text.get(name)).shortcut_text(keys);
+            for (stroke, name) in *group {
+                let mut item = egui::Button::new(self.text.get(name));
+                let press = keys::Press::Stroke(*stroke);
+                if let Some((keys, _)) = shortcuts.iter().find(|(_, does)| *does == press) {
+                    item = item.shortcut_text(name_of_keys(&self.text, ui.ctx(), *keys));
+                }
                 let item = ui.add(item);
                 first = first.or(Some(item.id));
                 if item.clicked() {

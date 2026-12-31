@@ -216,6 +216,11 @@ pub(crate) enum Delivery {
         path: Option<String>,
         result: Result<Box<LaidOut>, Message>,
     },
+    /// The contents of a file with keyboard shortcuts.
+    Shortcuts {
+        name: String,
+        contents: Result<Vec<u8>, Message>,
+    },
     /// A copy of the score in another kind of file is being made.
     Exporting {
         name: String,
@@ -255,6 +260,8 @@ pub struct Inbox {
     pub(crate) state: State,
     /// Whether a copy is made, and not the score's own file.
     pub(crate) exports: bool,
+    /// Whether the files hold keyboard shortcuts, and no scores.
+    pub(crate) takes_shortcuts: bool,
 }
 
 impl Inbox {
@@ -267,6 +274,7 @@ impl Inbox {
             score: 0,
             state: State::default(),
             exports: false,
+            takes_shortcuts: false,
         };
         (inbox, receiver)
     }
@@ -284,16 +292,21 @@ impl Inbox {
     /// [`Files::load`] can open again later. Contents that could not be read
     /// from the disk are an error.
     pub fn deliver(&self, name: &str, path: Option<String>, contents: std::io::Result<Vec<u8>>) {
+        let contents = contents.map_err(|error| {
+            Message::new(if error.kind() == std::io::ErrorKind::NotFound {
+                "open-missing"
+            } else {
+                "open-unreadable"
+            })
+        });
+        if self.takes_shortcuts {
+            let name = name.to_owned();
+            return self.send(Delivery::Shortcuts { name, contents });
+        }
         self.send(Delivery::Started {
             name: name.to_owned(),
         });
-        let result = match contents {
-            Ok(contents) => self.read(name, &contents),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Err(Message::new("open-missing"))
-            }
-            Err(_) => Err(Message::new("open-unreadable")),
-        };
+        let result = contents.and_then(|contents| self.read(name, &contents));
         self.send(Delivery::Done {
             name: name.to_owned(),
             path,
