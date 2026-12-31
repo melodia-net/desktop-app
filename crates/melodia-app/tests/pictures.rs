@@ -264,6 +264,99 @@ fn pictures() {
         ..quartet
     };
     take(&recover, |_| {});
+    let wizard = Picture {
+        name: "wizard-ensemble",
+        language: "en",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("String quartet").click();
+    });
+    let wizard = Picture {
+        name: "wizard-instruments",
+        language: "fr",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("Orchestre symphonique").scroll_to_me();
+        window.run();
+        window.get_by_label("Orchestre symphonique").click();
+        window.run();
+        window
+            .get_all_by_label("Instruments")
+            .last()
+            .expect("the page")
+            .click();
+    });
+    let wizard = Picture {
+        name: "wizard-titles",
+        language: "fr",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("Quatuor à cordes").click();
+        window.run();
+        window.get_by_label("Titres").click();
+    });
+    let wizard = Picture {
+        name: "wizard-music",
+        language: "en",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("String quartet").click();
+        window.run();
+        window.get_by_label("Key and time").click();
+    });
+    let wizard = Picture {
+        name: "new-orchestra",
+        language: "fr",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("Orchestre symphonique").scroll_to_me();
+        window.run();
+        window.get_by_label("Orchestre symphonique").click();
+        window.run();
+        window.get_by_label("Créer").click();
+    });
+    let wizard = Picture {
+        name: "new-quartet",
+        language: "en",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("String quartet").click();
+        window.run();
+        window.get_by_label("Titles").click();
+        window.run();
+        for (field, words) in [
+            ("Title", "String Quartet"),
+            ("Subtitle", "in D minor"),
+            ("Composer", "A. Composer"),
+            ("Arranger", "arr. B. Arranger"),
+        ] {
+            window
+                .get_by_role_and_label(egui::Role::TextInput, field)
+                .click();
+            window.run();
+            window.event(egui::Event::Text(words.to_owned()));
+            window.run();
+        }
+        window.get_by_label("Create").click();
+    });
     let strip = Picture {
         name: "quartet-scroll-view",
         theme: Theme::Dark,
