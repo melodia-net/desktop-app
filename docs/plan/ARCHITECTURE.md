@@ -78,8 +78,10 @@ The look is new: our own name, icons and artwork. What stays familiar is how it 
 
 ### Playback
 
-- WASAPI output on Windows through cpal, and a SoundFont synthesizer (rustysynth) that also runs in the browser.
-- Default sounds come from the MuseScore General SoundFont, whose parts are MIT, CC0 or public domain. The full set is large, so the installer has a compact set and offers the full one as a download.
+- WASAPI output on Windows through cpal.
+- Our own SoundFont synthesizer, in `melodia-audio`, which also runs in the browser. We tried rustysynth, but it leaves out modulators, the part of a SoundFont that says what striking a key harder does. MuseScore General depends on them: without them, its loud piano notes come out softer than its quiet ones. Ours follows the published SoundFont 2.04 specification and unpacks only the notes that a score uses.
+- The cursor follows what is heard: the sound card reports its delay, and the position takes it into account.
+- Default sounds are the compact version of the MuseScore General SoundFont (40 MB), whose parts are MIT, CC0 or public domain. The full version (86 MB) has better string sections, and can be offered as a download.
 - VST3 instruments on desktop, after 1.0. Steinberg moved VST3 to the MIT licence in version 3.8, so this is now open to us. Plug-ins run in a separate process, so a crashing instrument cannot take the score with it.
 - CLAP plug-ins can follow through the same host.
 - ASIO is off in our downloads, because its SDK is GPL or proprietary. WASAPI covers normal use. We can revisit this if real audio interfaces need it.

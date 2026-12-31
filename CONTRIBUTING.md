@@ -19,7 +19,7 @@ Your contribution is published under the [MIT licence](LICENSE), so it must be y
 
 ## Making a change
 
-You need [Rust](https://rustup.rs). The right version installs itself.
+You need [Rust](https://rustup.rs). The right version installs itself. On Linux you also need the ALSA headers, for sound: `sudo apt install libasound2-dev`.
 
 ```sh
 cargo run                                        # open Melodia
