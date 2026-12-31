@@ -28,6 +28,33 @@ impl Default for ImageOptions {
 /// # Errors
 /// When the picture would be empty or more than 65535 pixels wide or high.
 pub fn png(page: &Page, options: &ImageOptions) -> Result<Vec<u8>, RenderError> {
+    encode(&draw(page, options)?, options)
+}
+
+/// Draws a page as a lossless WebP picture, which is smaller than PNG.
+///
+/// # Errors
+/// When the picture would be empty or more than 16384 pixels wide or high.
+pub fn webp(page: &Page, options: &ImageOptions) -> Result<Vec<u8>, RenderError> {
+    let picture = draw(page, options)?;
+    let (width, height) = (picture.width(), picture.height());
+    if width.max(height) > 16_384 {
+        return Err(RenderError::PageSize);
+    }
+    let (is_transparent, data) = channels(&picture, options);
+    let color = if is_transparent {
+        image_webp::ColorType::La8
+    } else {
+        image_webp::ColorType::L8
+    };
+    let mut file = Vec::new();
+    image_webp::WebPEncoder::new(&mut file)
+        .encode(&data, width.into(), height.into(), color)
+        .map_err(|error| RenderError::Format(error.to_string()))?;
+    Ok(file)
+}
+
+fn draw(page: &Page, options: &ImageOptions) -> Result<Pixmap, RenderError> {
     let scale = f64::from(options.dots_per_inch);
     let (width, height) = (pixels(page.width, scale)?, pixels(page.height, scale)?);
     let mut context = RenderContext::new(width, height);
@@ -47,7 +74,7 @@ pub fn png(page: &Page, options: &ImageOptions) -> Result<Vec<u8>, RenderError> 
         &mut Resources::new(),
         RasterizerSettings::default(),
     );
-    encode(&picture, options)
+    Ok(picture)
 }
 
 #[expect(
@@ -64,15 +91,25 @@ fn pixels(length: Length, scale: f64) -> Result<u16, RenderError> {
     }
 }
 
+/// Everything is black on white or on nothing, so one channel holds it all, or
+/// two when the paper is see-through.
+fn channels(picture: &Pixmap, options: &ImageOptions) -> (bool, Vec<u8>) {
+    let pixels = picture.data().iter();
+    let data = if options.transparent {
+        pixels.flat_map(|pixel| [0, pixel.a]).collect()
+    } else {
+        pixels.map(|pixel| pixel.g).collect()
+    };
+    (options.transparent, data)
+}
+
 fn encode(picture: &Pixmap, options: &ImageOptions) -> Result<Vec<u8>, RenderError> {
     let (width, height) = (picture.width(), picture.height());
-    // Everything is black on white or on nothing, so one channel holds it all.
-    let (color, data): (_, Vec<u8>) = if options.transparent {
-        let pixels = picture.data().iter().flat_map(|pixel| [0, pixel.a]);
-        (png::ColorType::GrayscaleAlpha, pixels.collect())
+    let (is_transparent, data) = channels(picture, options);
+    let color = if is_transparent {
+        png::ColorType::GrayscaleAlpha
     } else {
-        let pixels = picture.data().iter().map(|pixel| pixel.g);
-        (png::ColorType::Grayscale, pixels.collect())
+        png::ColorType::Grayscale
     };
     let mut file = Vec::new();
     let mut encoder = png::Encoder::new(&mut file, width.into(), height.into());

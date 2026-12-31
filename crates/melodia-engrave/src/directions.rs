@@ -6,11 +6,13 @@ use melodia_model::{
     Metronome, NavigationKind, NoteValue, Offset, PedalStyle, Placement, Scope, Segment, StaffId,
     Tempo, Text, TextLook, Until,
 };
-use melodia_text::{FontId, smufl};
+use melodia_text::smufl;
 
 use crate::bar::PlacedLine;
 use crate::curve::ByHand;
-use crate::ink::{Ink, Rect, Run, STAFF_HEIGHT, sp, symbol_advance, symbol_box, text_box};
+use crate::ink::{
+    Ink, Rect, Run, STAFF_HEIGHT, font_for, sp, symbol_advance, symbol_box, text_box,
+};
 use crate::marks::rest_on;
 use crate::strokes::wave;
 use crate::system::{Score, System};
@@ -1029,7 +1031,7 @@ fn metronome_note(metronome: Metronome, size: Length) -> Run {
     let mut text = note.to_string();
     text.extend(std::iter::repeat_n(smufl::MET_AUGMENTATION_DOT, dots));
     Run {
-        font: FontId::Bravura,
+        font: font_for(note),
         size,
         text,
     }

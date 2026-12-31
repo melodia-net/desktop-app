@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# On main, a run that has started finishes, and only the newest one waits, so
+# that a row of merges doesn't use up the machines that pull requests need.
 concurrency:
-  group: ci-${{ github.head_ref || github.sha }}
-  cancel-in-progress: true
+  group: ci-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -77,6 +79,14 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check --hide-inclusion-graph
+      # The Windows installer comes with these texts. A library without one
+      # would only be noticed on main, when the test build is made.
+      - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: cargo-about@0.9.3
+      - run: rustup toolchain install
+      - name: Collect the licence texts for the installer
+        run: cargo about generate --locked --fail --manifest-path crates/melodia-desktop/Cargo.toml --config packaging/about.toml --output-file licences.txt packaging/about.hbs
 
   # Builds the C++ program that reads Finale files, and tries it on about 1,100
   # sample files that come with the libraries it uses.
@@ -101,10 +111,11 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: reader
         with:
-          path: |
-            ${{ env.BUILD }}/bin
-            ${{ env.BUILD }}/_deps/finale_mus_reader-src/tests/evidence
-          key: finale-reader-${{ matrix.os }}-${{ hashFiles('crates/melodia-finale/reader/**') }}
+          path: ${{ env.BUILD }}
+          key: finale-reader-build-${{ matrix.os }}-${{ hashFiles('crates/melodia-finale/reader/CMakeLists.txt') }}-${{ hashFiles('crates/melodia-finale/reader/**') }}
+          # A change to Melodia's own files keeps the libraries, which take
+          # minutes to build. CMakeLists.txt sets the libraries' versions.
+          restore-keys: finale-reader-build-${{ matrix.os }}-${{ hashFiles('crates/melodia-finale/reader/CMakeLists.txt') }}-
       - name: Build the reader
         if: steps.reader.outputs.cache-hit != 'true'
         run: |

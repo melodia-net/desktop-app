@@ -344,6 +344,13 @@ fn attributes(
             semitones: number("chromatic") + octaves * 12,
         };
     }
+    let style = child(node, "measure-style");
+    if style.is_some_and(|style| child(style, "multiple-rest").is_some())
+        && let Some(layout) = reader.document.layouts.first_mut()
+    {
+        // Which measures those are follows from the music.
+        layout.join_rests = Some(2);
+    }
     let measure = &mut reader.piece.measures[index];
     for item in node.children().filter(Node::is_element) {
         match item.tag_name().name() {
@@ -394,6 +401,7 @@ fn attributes(
                 clefs.insert(place, ClefChange { at, clef, hidden });
             }
             "divisions" | "staves" | "transpose" => {}
+            "measure-style" if child(item, "multiple-rest").is_some() => {}
             other => *reader.left_out.entry(other.to_owned()).or_default() += 1,
         }
     }
