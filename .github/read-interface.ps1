@@ -24,7 +24,7 @@ public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uin
 [DllImport("user32.dll")]
 public static extern System.IntPtr GetKeyboardLayout(uint thread);
 [DllImport("user32.dll")]
-public static extern uint MapVirtualKey(uint code, uint type);
+public static extern uint MapVirtualKeyEx(uint code, uint type, System.IntPtr layout);
 '@
 
 $automation = [System.Windows.Automation.AutomationElement]
@@ -53,11 +53,24 @@ function Get-Text($Field) {
     $Field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
 }
 
-# Presses keys by their code, as a keyboard does.
+# The keyboard that Melodia types with.
+function Get-Layout {
+    $process = [uint32] 0
+    $thread = [Melodia.Keyboard]::GetWindowThreadProcessId($melodia.MainWindowHandle, [ref] $process)
+    [Melodia.Keyboard]::GetKeyboardLayout($thread)
+}
+
+function Show-Keyboard([string] $When) {
+    Write-Host ("${When}: keyboard {0:X}, focus on '$($automation::FocusedElement.Current.Name)', text '$(Get-Text $field)'" -f [int64] (Get-Layout))
+}
+
+# Presses keys by their code, as a keyboard does. A key's place depends on the
+# keyboard: A and Q swap places on a French one.
 function Send-Key([byte[]] $Codes) {
+    $layout = Get-Layout
     foreach ($flags in 0, 2) {
         foreach ($code in $Codes) {
-            $scan = [Melodia.Keyboard]::MapVirtualKey($code, 0)
+            $scan = [Melodia.Keyboard]::MapVirtualKeyEx($code, 0, $layout)
             [Melodia.Keyboard]::keybd_event($code, $scan, $flags, [UIntPtr]::Zero)
         }
         [array]::Reverse($Codes)
@@ -96,14 +109,6 @@ try {
     $fonts.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     $field = Find-Control 'Lyrics: font' 'Edit'
     Write-Host "The dialog opens, and its fields have names and values: '$(Get-Text $field)'"
-
-    function Show-Keyboard([string] $When) {
-        $process = [uint32] 0
-        $thread = [Melodia.Keyboard]::GetWindowThreadProcessId($melodia.MainWindowHandle, [ref] $process)
-        $layout = [int64] [Melodia.Keyboard]::GetKeyboardLayout($thread)
-        $melodia.Refresh()
-        Write-Host ("${When}: keyboard {0:X}, responding $($melodia.Responding), focus on '$($automation::FocusedElement.Current.Name)', text '$(Get-Text $field)'" -f $layout)
-    }
 
     # é has its own key on a French keyboard. ê needs the dead key ^ first.
     $field.SetFocus()
