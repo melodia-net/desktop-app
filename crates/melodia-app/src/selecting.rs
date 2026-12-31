@@ -386,7 +386,12 @@ impl App {
 
     /// Changes the score, and tells whether that worked.
     pub(crate) fn edit(&mut self, command: &Command) -> bool {
-        match self.editor.run(command) {
+        self.edit_all(std::slice::from_ref(command))
+    }
+
+    /// The same with several that are undone together.
+    pub(crate) fn edit_all(&mut self, commands: &[Command]) -> bool {
+        match self.editor.run_all(commands) {
             Ok(done) => {
                 self.refusal = None;
                 self.score_changed(done.changed);
@@ -420,7 +425,9 @@ impl App {
     /// Does what an item of the Edit menu says.
     pub(crate) fn edit_selected(&mut self, ctx: &Context, action: Action) {
         if action == Action::SelectAll {
-            if self.can_edit(action) {
+            if self.is_marking() {
+                self.choose_all_marks();
+            } else if self.can_edit(action) {
                 if !self.is_selecting() {
                     self.pick_tool(Tool::Selection);
                 }
