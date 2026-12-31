@@ -32,3 +32,6 @@ Start-Process -FilePath "$folder/unins000.exe" -ArgumentList '/VERYSILENT', '/SU
 $deadline = (Get-Date).AddSeconds(30)
 while ((Test-Path $folder) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
 if (Test-Path $folder) { throw "Uninstalling left $folder" }
+
+# The reader's exit code, without input, would otherwise be the script's.
+exit 0
