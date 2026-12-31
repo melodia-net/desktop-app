@@ -1,5 +1,7 @@
 //! Drawings before they have a place on the page.
 
+use std::cell::Cell;
+
 use melodia_model::{Element, Length};
 use melodia_text::{Font, FontId};
 
@@ -61,9 +63,37 @@ impl Rect {
     }
 }
 
+thread_local! {
+    static MUSIC_FONT: Cell<FontId> = const { Cell::new(FontId::Bravura) };
+}
+
+/// Does something with the music font of a document. Everything in this crate
+/// that measures or draws symbols uses it.
+pub(crate) fn with_music_font<T>(name: &str, action: impl FnOnce() -> T) -> T {
+    struct Restore(FontId);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MUSIC_FONT.set(self.0);
+        }
+    }
+    let _restore = Restore(MUSIC_FONT.replace(FontId::music(name)));
+    action()
+}
+
+/// The font for a symbol. What the chosen font lacks is taken from Bravura,
+/// which has everything.
+pub(crate) fn font_for(symbol: char) -> FontId {
+    let font = MUSIC_FONT.get();
+    if Font::get(font).glyph(symbol).is_some() {
+        font
+    } else {
+        FontId::Bravura
+    }
+}
+
 /// The box around a music symbol whose origin is at zero.
 pub(crate) fn symbol_box(symbol: char, size: u16) -> Rect {
-    let font = Font::get(FontId::Bravura);
+    let font = Font::get(font_for(symbol));
     let em = STAFF_HEIGHT.scale(i32::from(size), 100);
     let unit = |units: i32| em.scale(units, font.units_per_em());
     let bounds = font.glyph(symbol).unwrap_or_default().bounds;
@@ -77,7 +107,7 @@ pub(crate) fn symbol_box(symbol: char, size: u16) -> Rect {
 
 /// How far a music symbol moves the next one.
 pub(crate) fn symbol_advance(symbol: char, size: u16) -> Length {
-    let font = Font::get(FontId::Bravura);
+    let font = Font::get(font_for(symbol));
     let em = STAFF_HEIGHT.scale(i32::from(size), 100);
     let glyph = font.glyph(symbol).unwrap_or_default();
     em.scale(glyph.advance, font.units_per_em())
@@ -123,13 +153,14 @@ impl Ink {
         at: Point,
         size: Length,
     ) {
-        let Some(glyph) = Font::get(FontId::Bravura).glyph(symbol) else {
+        let font = font_for(symbol);
+        let Some(glyph) = Font::get(font).glyph(symbol) else {
             return;
         };
         self.add(
             element,
             Shape::Glyphs(GlyphRun {
-                font: FontId::Bravura,
+                font,
                 size,
                 glyphs: vec![PlacedGlyph {
                     id: glyph.id,

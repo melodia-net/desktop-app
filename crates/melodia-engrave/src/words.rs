@@ -3,7 +3,7 @@
 use melodia_model::{Insert, Length, Text, TextContent, TextLook};
 use melodia_text::FontId;
 
-use crate::ink::{Run, sp};
+use crate::ink::{Run, font_for, sp};
 
 /// The lines of a text, each in its fonts.
 pub(crate) fn lines(
@@ -15,7 +15,12 @@ pub(crate) fn lines(
     for run in &text.runs {
         let size = run.style.size.unwrap_or(look.size);
         let (font, content) = match &run.content {
-            TextContent::Music(symbols) => (FontId::Bravura, symbols.clone()),
+            TextContent::Music(symbols) => {
+                // One font for all, so that they fit together.
+                let fonts = symbols.chars().map(font_for);
+                let font = fonts.max_by_key(|&font| font == FontId::Bravura);
+                (font.unwrap_or(FontId::Bravura), symbols.clone())
+            }
             content => {
                 let bold = run.style.bold.unwrap_or(look.bold);
                 let italic = run.style.italic.unwrap_or(look.italic);

@@ -20,6 +20,7 @@
 mod bar;
 mod beam;
 mod chord;
+mod crossing;
 mod curve;
 mod directions;
 mod harmony;
@@ -27,18 +28,21 @@ mod ink;
 mod lyrics;
 mod marks;
 mod page;
+mod rests;
 mod signature;
 mod spacing;
+mod strip;
 mod strokes;
 mod system;
 #[cfg(test)]
 mod tests;
 mod words;
 
-use melodia_model::{Element, Fraction, Length, MeasureId, PieceId};
+use melodia_model::{Element, Fraction, Length, MeasureId, PieceId, StaffId};
 pub use melodia_text::{FontId, GlyphId};
 
 pub use page::{layout, layout_of};
+pub use strip::{strips, strips_of};
 
 /// A laid-out page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,4 +147,33 @@ pub struct MeasureArea {
     /// the left edge of the notes, in order. A measure of nothing but a
     /// centred rest has none.
     pub moments: Vec<(Fraction, Length)>,
+    /// The staves that are shown, from the top.
+    pub staves: Vec<StaffArea>,
+}
+
+impl MeasureArea {
+    fn moved(mut self, x: Length, y: Length) -> Self {
+        for corner in [&mut self.top_left, &mut self.bottom_right] {
+            corner.x += x;
+            corner.y += y;
+        }
+        for (_, moment) in &mut self.moments {
+            *moment += x;
+        }
+        for staff in &mut self.staves {
+            staff.top += y;
+        }
+        self
+    }
+}
+
+/// Where a staff is on a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaffArea {
+    /// The staff.
+    pub staff: StaffId,
+    /// The height of its top line.
+    pub top: Length,
+    /// The distance from one line to the next.
+    pub space: Length,
 }

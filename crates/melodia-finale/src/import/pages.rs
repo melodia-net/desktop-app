@@ -23,7 +23,10 @@ impl Importer<'_> {
             let mut layout = if part.id == 0 {
                 score.clone()
             } else {
-                Layout::new(self.ids.next(), part.name.as_str())
+                let mut layout = Layout::new(self.ids.next(), part.name.as_str());
+                // As Finale does in the parts that it makes.
+                layout.join_rests = Some(2);
+                layout
             };
             self.layout(part, piece, &mut layout);
             layouts.push(layout);

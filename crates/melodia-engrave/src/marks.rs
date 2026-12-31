@@ -3,14 +3,14 @@
 use std::collections::HashMap;
 
 use melodia_model::{
-    Anchor, Articulation, ArticulationKind, Element, EntryId, FermataLength, Fraction, Length,
-    LineKind, LineStyle, NoteId, Placement, Segment, Tuplet, TupletBracket, TupletNumber,
+    Anchor, Articulation, ArticulationKind, Element, Engraving, EntryId, FermataLength, Fraction,
+    Length, LineKind, LineStyle, NoteId, Placement, Segment, Tuplet, TupletBracket, TupletNumber,
 };
 use melodia_text::smufl;
 
 use crate::Point;
-use crate::curve::{Curve, slur_height};
-use crate::ink::{Rect, sp, symbol_advance, symbol_box, text_box, y_of};
+use crate::curve::{ByHand, Curve, slur_height};
+use crate::ink::{Ink, Rect, sp, symbol_advance, symbol_box, text_box, y_of};
 use crate::system::{Placed, Score, StaffDrawing, System};
 use crate::{strokes, words};
 
@@ -20,13 +20,21 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>) {
         strokes::draw_tremolos(&mut system.staves[index], score.context.engraving());
         strokes::draw_slides(score, system, index);
         draw_ties(score, system, index);
+        let is_main =
+            |system: &System<'_>, note: usize| !system.staves[index].notes[note].chord.is_extra;
         for note in 0..system.staves[index].notes.len() {
+            if !is_main(system, note) {
+                continue;
+            }
             draw_near_marks(&mut system.staves[index], note);
         }
         draw_tuplets(score, &mut system.staves[index]);
         draw_slurs(score, system, index);
         let is_lowest = index > 0 && index + 1 == system.staves.len();
         for note in 0..system.staves[index].notes.len() {
+            if !is_main(system, note) {
+                continue;
+            }
             draw_far_marks(score, &mut system.staves[index], note, is_lowest);
         }
     }
@@ -42,6 +50,7 @@ struct HeadPlace {
 
 fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
     let engraving = score.context.engraving();
+    let end = score.time_range(&system.measures).1;
     let staff = &mut system.staves[index];
     let mut heads: HashMap<NoteId, HeadPlace> = HashMap::new();
     for note in &staff.notes {
@@ -78,12 +87,19 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
                 let end = match after {
                     Some(target) => target.left,
                     None if tie.let_ring => own.right + sp(220),
-                    None if target.is_some() => system.width,
+                    // A tie to a note on another staff stays open.
+                    None if target.is_some() && note.start + note.chord.length >= end => {
+                        system.width
+                    }
                     None => own.right + sp(220),
                 };
                 let place = (own.right, end);
                 let curve = tie_curve(place, own.position, above, is_outer, after.is_some());
-                curves.push((Element::Tie(head.note.id, Segment(0)), curve, above));
+                curves.push((
+                    Element::Tie(head.note.id, Segment(0)),
+                    curve,
+                    after.is_some(),
+                ));
             }
             // The second half of a tie from the line before.
             if let Some(&source) = score.context.tied.get(&head.note.id)
@@ -91,11 +107,12 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
             {
                 let left = (system.music_start - sp(120)).min(own.left - sp(120));
                 let curve = tie_curve((left, own.left), own.position, above, is_outer, true);
-                curves.push((Element::Tie(source, Segment(1)), curve, above));
+                curves.push((Element::Tie(source, Segment(1)), curve, false));
             }
         }
     }
-    for (element, curve, _) in curves {
+    for (element, mut curve, is_whole) in curves {
+        curve.follow(&ByHand::new(&score.context, element, is_whole));
         let outline = curve.outline(engraving.tie_middle, engraving.tie_end);
         staff.ink.fill(Some(element), outline);
         for area in curve.boxes() {
@@ -361,6 +378,10 @@ pub(crate) fn rest_on(
 fn draw_tuplets(score: &Score<'_>, staff: &mut StaffDrawing<'_>) {
     for first in 0..staff.notes.len() {
         let note = &staff.notes[first];
+        // A beam between staves has its own numbers.
+        if note.chord.is_extra || (note.chord.beamed && note.chord.stem_waits) {
+            continue;
+        }
         let mut ratio = Fraction::WHOLE;
         let mut found: Vec<(Tuplet, usize, usize)> = Vec::new();
         for (number, tuplet) in note.chord.entry.tuplets.iter().enumerate() {
@@ -412,24 +433,8 @@ fn draw_tuplet(
         }
     };
     let element = Element::Tuplet(notes[0].chord.entry.id, u8::try_from(number).unwrap_or(0));
-    let mut symbols: Vec<char> = Vec::new();
-    let mut digits = |count: u16| {
-        let text = count.to_string();
-        let digits = text.chars().filter_map(|digit| digit.to_digit(10));
-        symbols.extend(digits.map(|digit| smufl::nth(smufl::TUPLET_0, digit)));
-    };
-    match tuplet.number {
-        TupletNumber::Hidden => {}
-        TupletNumber::Count => digits(tuplet.count),
-        TupletNumber::Ratio => {
-            digits(tuplet.count);
-            symbols.push(smufl::TUPLET_COLON);
-            let text = tuplet.normal_count.to_string();
-            let digits = text.chars().filter_map(|digit| digit.to_digit(10));
-            symbols.extend(digits.map(|digit| smufl::nth(smufl::TUPLET_0, digit)));
-        }
-    }
-    let size = 95;
+    let symbols = tuplet_symbols(tuplet);
+    let size = TUPLET_SIZE;
     let width: Length = symbols
         .iter()
         .map(|&symbol| symbol_advance(symbol, size))
@@ -529,6 +534,31 @@ fn draw_tuplet(
     ));
 }
 
+/// The size of the numbers of tuplets.
+pub(crate) const TUPLET_SIZE: u16 = 95;
+
+/// The digits that a tuplet shows.
+pub(crate) fn tuplet_symbols(tuplet: &Tuplet) -> Vec<char> {
+    let mut symbols: Vec<char> = Vec::new();
+    let mut digits = |count: u16| {
+        let text = count.to_string();
+        let digits = text.chars().filter_map(|digit| digit.to_digit(10));
+        symbols.extend(digits.map(|digit| smufl::nth(smufl::TUPLET_0, digit)));
+    };
+    match tuplet.number {
+        TupletNumber::Hidden => {}
+        TupletNumber::Count => digits(tuplet.count),
+        TupletNumber::Ratio => {
+            digits(tuplet.count);
+            symbols.push(smufl::TUPLET_COLON);
+            let text = tuplet.normal_count.to_string();
+            let digits = text.chars().filter_map(|digit| digit.to_digit(10));
+            symbols.extend(digits.map(|digit| smufl::nth(smufl::TUPLET_0, digit)));
+        }
+    }
+    symbols
+}
+
 fn draw_number(
     staff: &mut StaffDrawing<'_>,
     element: Element,
@@ -548,9 +578,9 @@ fn draw_number(
 
 /// Where a slur meets a note.
 #[derive(Clone, Copy)]
-struct SlurEnd {
-    note: usize,
-    grace: Option<usize>,
+pub(crate) struct SlurEnd {
+    pub(crate) note: usize,
+    pub(crate) grace: Option<usize>,
 }
 
 fn draw_slurs(score: &Score<'_>, system: &mut System<'_>, index: usize) {
@@ -574,10 +604,22 @@ fn draw_slurs(score: &Score<'_>, system: &mut System<'_>, index: usize) {
             continue;
         };
         let (start, end) = (placed.start, placed.end);
-        if placed.staff != staff.id || placed.end_staff != staff.id {
+        if start >= range.1 || end < range.0 {
             continue;
         }
-        if start >= range.1 || end < range.0 {
+        let shown = [from, to].map(|entry| score.context.shown.get(&entry).copied());
+        let (first, last) = (
+            shown[0].unwrap_or(placed.staff),
+            shown[1].unwrap_or(placed.end_staff),
+        );
+        // A slur between two staves waits for their places, but the parts of
+        // one that is split are on the staff of their end.
+        let own = match (start >= range.0, end < range.1) {
+            (true, true) if first != last => continue,
+            (false, true) => last,
+            _ => first,
+        };
+        if own != staff.id {
             continue;
         }
         let ends = (places.get(&from).copied(), places.get(&to).copied());
@@ -663,6 +705,7 @@ fn draw_slur(
             (start, end)
         }
     };
+    let by_hand = ByHand::new(&score.context, element, from.is_some() && to.is_some());
     let width = (end.x - start.x).max(sp(100));
     // A steep slur looks torn off: bring the inner end outwards.
     let steepest = width.scale(3, 5) + sp(120);
@@ -672,6 +715,9 @@ fn draw_slur(
     } else if -fall > steepest {
         end.y += (-fall - steepest) * sign;
     }
+    start = start.moved(by_hand.start.unwrap_or_default());
+    end = end.moved(by_hand.end.unwrap_or_default());
+    let width = (end.x - start.x).max(sp(100));
     let mut height = slur_height(width);
     if from.is_some_and(|end| end.grace.is_some()) {
         height = height.min(sp(80));
@@ -679,24 +725,40 @@ fn draw_slur(
     let inset = if width < sp(800) { 25 } else { 18 };
     let mut curve = Curve::new(start, end, height, above, inset);
     let most = sp(90) + width / 4;
-    curve.clear(staff.profile(above), above, sp(35), most);
+    if by_hand.is_shaped() {
+        curve.shape(&by_hand);
+    } else {
+        curve.clear(staff.profile(above), above, sp(35), most);
+    }
     let staff = &mut system.staves[index];
+    if style == LineStyle::Hidden {
+        return;
+    }
+    ink_slur(&mut staff.ink, &curve, element, style, engraving);
+    for area in curve.boxes() {
+        staff.block(area);
+    }
+}
+
+/// Draws the shape of a slur.
+pub(crate) fn ink_slur(
+    ink: &mut Ink,
+    curve: &Curve,
+    element: Element,
+    style: LineStyle,
+    engraving: &Engraving,
+) {
     match style {
-        LineStyle::Hidden => return,
+        LineStyle::Hidden => {}
         LineStyle::Solid | LineStyle::Wavy => {
             let outline = curve.outline(engraving.slur_middle, engraving.slur_end);
-            staff.ink.fill(Some(element), outline);
+            ink.fill(Some(element), outline);
         }
         LineStyle::Dashed | LineStyle::Dotted => {
             for (from, to) in curve.dashes(style == LineStyle::Dotted) {
-                staff
-                    .ink
-                    .line(Some(element), from, to, engraving.slur_end * 2);
+                ink.line(Some(element), from, to, engraving.slur_end * 2);
             }
         }
-    }
-    for area in curve.boxes() {
-        staff.block(area);
     }
 }
 
@@ -711,7 +773,12 @@ fn open_end(staff: &StaffDrawing<'_>, known: Point, x: Length, above: bool) -> P
     Point { x, y }
 }
 
-fn slur_point(staff: &StaffDrawing<'_>, end: SlurEnd, is_start: bool, above: bool) -> Point {
+pub(crate) fn slur_point(
+    staff: &StaffDrawing<'_>,
+    end: SlurEnd,
+    is_start: bool,
+    above: bool,
+) -> Point {
     let sign = if above { -1 } else { 1 };
     let note = &staff.notes[end.note];
     if let Some(grace) = end.grace.and_then(|grace| note.chord.graces.get(grace)) {

@@ -18,6 +18,10 @@ impl App {
             ui.menu_button(self.text.get("menu-file"), |ui| {
                 self.items(ui, &[&[Action::Open]], &mut chosen);
                 self.recent_files(ui);
+                ui.separator();
+                let save: &[&[Action]] =
+                    &[&[Action::Save, Action::SaveAs], &[Action::ExportMusicXml]];
+                self.items(ui, save, &mut chosen);
                 if !exit.is_empty() {
                     ui.separator();
                     self.items(ui, &[exit], &mut chosen);

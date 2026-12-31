@@ -25,6 +25,10 @@ pub struct Layout {
     /// Shows every instrument as it sounds instead of as it is written.
     #[serde(default, skip_serializing_if = "is_default")]
     pub concert_pitch: bool,
+    /// Shows at least this many empty measures in a row as one long rest, as is
+    /// usual in parts. Not at all when not set.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub join_rests: Option<u16>,
     /// How each piece is laid out. A piece that is missing uses the defaults.
     #[serde(default, skip_serializing_if = "is_default")]
     pub pieces: BTreeMap<PieceId, PieceLayout>,
@@ -47,6 +51,7 @@ impl Layout {
             page: PageFormat::default(),
             first_page_number: 1,
             concert_pitch: false,
+            join_rests: None,
             pieces: BTreeMap::new(),
             texts: Vec::new(),
             adjustments: Adjustments::default(),

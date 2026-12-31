@@ -7,6 +7,9 @@ menu-help = Aide
 
 file-open = Ouvrir…
 file-recent = Ouvrir un fichier récent
+file-save = Enregistrer
+file-save-as = Enregistrer sous…
+file-export-musicxml = Exporter en MusicXML…
 file-exit = Quitter
 
 edit-preferences = Préférences…
@@ -66,6 +69,7 @@ open-unknown = Ce type de fichier ne peut pas encore être ouvert.
 open-damaged = Le fichier est endommagé.
 open-too-large = Le fichier est trop grand pour être une partition.
 open-not-a-score = Le fichier ne contient pas de partition lisible.
+open-newer = Une version plus récente de { $app } a enregistré ce fichier.
 open-report-title = Partition à vérifier
 open-report = La partition est ouverte, mais tout n’a pas été repris :
 open-left-out = { $count ->
@@ -73,6 +77,42 @@ open-left-out = { $count ->
    *[other] { $count } éléments ont été laissés de côté.
 }
 
+save-own = Partitions { $app }
+save-mxl = MusicXML compressé
+save-musicxml = MusicXML
+save-failed-title = Ce fichier n’a pas été enregistré
+save-denied = { $app } n’a pas le droit d’écrire ici. Choisissez un autre dossier.
+save-full = Le disque est plein.
+save-unwritable = Le fichier n’a pas pu être écrit sur le disque.
+save-exists = Un fichier porte déjà ce nom. Choisissez un autre nom.
+save-nothing = La partition ne contient pas de musique.
+save-report-title = Vérifiez le fichier exporté
+save-report = Le fichier est enregistré, mais MusicXML ne peut pas tout contenir :
+untitled = Sans titre
+left-out-line = { $count ->
+    [one] { $count } ligne aux extrémités incertaines a été laissée de côté.
+   *[other] { $count } lignes aux extrémités incertaines ont été laissées de côté.
+}
+left-out-note = { $count ->
+    [one] { $count } note sans durée a été laissée de côté.
+   *[other] { $count } notes sans durée ont été laissées de côté.
+}
+left-out-hidden-mark = { $count ->
+    [one] { $count } indication de lecture cachée a été laissée de côté.
+   *[other] { $count } indications de lecture cachées ont été laissées de côté.
+}
+left-out-symbol = { $count ->
+    [one] { $count } symbole spécial sur une note a été laissé de côté.
+   *[other] { $count } symboles spéciaux sur des notes ont été laissés de côté.
+}
+left-out-text-symbol = { $count ->
+    [one] { $count } symbole musical dans un texte a été laissé de côté.
+   *[other] { $count } symboles musicaux dans des textes ont été laissés de côté.
+}
+left-out-staff-style = { $count ->
+    [one] { $count } style de portée a été laissé de côté.
+   *[other] { $count } styles de portée ont été laissés de côté.
+}
 finale-timed-out = La lecture de ce fichier Finale prenait trop de temps et a été arrêtée.
 finale-reader-missing = La partie du programme qui lit les fichiers Finale est absente. Une réinstallation devrait suffire.
 finale-reader-failed = Ce fichier Finale n’a pas pu être lu.

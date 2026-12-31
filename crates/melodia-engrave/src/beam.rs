@@ -40,6 +40,17 @@ impl Slope {
 /// should have about their usual length, and the slope should follow the music
 /// gently.
 pub(crate) fn place(stems: &[Stem], up: bool, size: u16, engraving: &Engraving) -> Slope {
+    place_on(stems, up, (size, size == 100), engraving)
+}
+
+/// Finds the best place for a beam, without a look at staff lines when it is
+/// not `on_grid`.
+pub(crate) fn place_on(
+    stems: &[Stem],
+    up: bool,
+    (size, on_grid): (u16, bool),
+    engraving: &Engraving,
+) -> Slope {
     let scale = |length: Length| length.scale(i32::from(size), 100);
     // Work as if stems went up. The middle line is the mirror.
     let mirror = |y: Length| if up { y } else { sp(400) - y };
@@ -62,7 +73,6 @@ pub(crate) fn place(stems: &[Stem], up: bool, size: u16, engraving: &Engraving) 
     let shortest = |beams: u8| scale(sp(if beams < 2 { 250 } else { 275 })) + extra(beams);
 
     let step = sp(25);
-    let on_grid = size == 100;
     let nearest = notes.iter().copied().min().unwrap_or(Length::ZERO);
     let start = (nearest - usual).units().div_euclid(step.units());
     let mut best: Option<(i64, Slope)> = None;

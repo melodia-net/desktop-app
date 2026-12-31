@@ -12,7 +12,8 @@ use crate::Point;
 use crate::bar::{Bar, Context, StaffState};
 use crate::beam;
 use crate::chord::{Chord, rest_position, rest_symbol};
-use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, symbol_box, text_box, y_of};
+use crate::ink::{Ink, Profile, Rect, Run, STAFF_HEIGHT, sp, symbol_box, text_box, y_of};
+use crate::rests::{self, Joined};
 use crate::signature::{BarlineLook, clef_box, draw_clef, draw_key, draw_time, key_width};
 use crate::spacing::{Need, Row, Stop, StopKind, break_lines, space_for};
 use crate::{PathStep, harmony, lyrics, words};
@@ -20,8 +21,12 @@ use crate::{PathStep, harmony, lyrics, words};
 /// A piece whose measures are prepared but not yet on lines.
 pub(crate) struct Score<'a> {
     pub(crate) context: Context<'a>,
-    bars: Vec<Bar<'a>>,
+    pub(crate) bars: Vec<Bar<'a>>,
     numbers: Vec<Option<i32>>,
+    /// Lines and pages do not matter: everything goes on one endless line.
+    is_endless: bool,
+    /// What each measure has to do with long rests.
+    joined: Vec<Joined>,
 }
 
 /// A note, chord or rest with its place in the system.
@@ -140,14 +145,16 @@ impl<'a> Score<'a> {
                 key: None,
             })
             .collect();
-        let bars = (0..piece.measures.len())
+        let bars: Vec<Bar<'a>> = (0..piece.measures.len())
             .map(|index| Bar::prepare(&context, index, &mut states))
             .collect();
         let numbers = piece.measure_numbers();
         Self {
+            joined: rests::find(&context, &bars),
             context,
             bars,
             numbers,
+            is_endless: false,
         }
     }
 
@@ -170,8 +177,23 @@ impl<'a> Score<'a> {
         (starts[measures.start], starts[measures.end])
     }
 
+    /// Leaves out everything that was set for single systems.
+    pub(crate) fn endless(mut self) -> Self {
+        self.is_endless = true;
+        self
+    }
+
+    /// The whole piece as one system, as wide as the music likes to be.
+    pub(crate) fn whole(&self) -> System<'a> {
+        // No music is as wide as this, so it keeps its natural width.
+        self.system(0..self.bars.len(), sp(100_000_000))
+    }
+
     /// What was set by hand for the system that starts at a measure.
     pub(crate) fn settings(&self, measure: usize) -> Option<&SystemSettings> {
+        if self.is_endless {
+            return None;
+        }
         let chosen = self.context.layout.pieces.get(&self.context.piece.id)?;
         chosen.systems.get(&self.measure_id(measure)?)
     }
@@ -212,6 +234,15 @@ impl<'a> Score<'a> {
             .enumerate()
             .map(|(index, bar)| {
                 let mut stops = Vec::new();
+                if self.joined[index] == Joined::Within {
+                    prefixes.push(Length::ZERO);
+                    return Need {
+                        natural: Length::ZERO,
+                        least: Length::ZERO,
+                        breaks: false,
+                        keep: true,
+                    };
+                }
                 if let Some(before) = index.checked_sub(1) {
                     let look = self.barline(before, false);
                     stops.push(self.barline_stop(before, look, None));
@@ -223,7 +254,7 @@ impl<'a> Score<'a> {
                 if breaks {
                     locked = false;
                 }
-                let keep = locked;
+                let keep = locked || self.joined[index] == Joined::Within;
                 locked = locked || own.is_some_and(|own| own.locked);
                 let mut opening = Vec::new();
                 self.add_opening(&mut opening, bar.index, true);
@@ -246,6 +277,14 @@ impl<'a> Score<'a> {
             let width = if start == 0 { first } else { others };
             width - prefixes[start]
         })
+    }
+
+    /// The last measure that is shown together with this one.
+    fn last_of(&self, measure: usize) -> usize {
+        match self.joined[measure] {
+            Joined::First(count) => measure + count - 1,
+            Joined::No | Joined::Within => measure,
+        }
     }
 
     fn barline(&self, measure: usize, ends_line: bool) -> BarlineLook {
@@ -291,13 +330,20 @@ impl<'a> Score<'a> {
         }
     }
 
-    /// A clef that changes at the very start of a measure.
+    /// A clef that changes at the very start of a measure, or right at the end of
+    /// the one before.
     fn new_clef(&self, measure: usize, staff: usize) -> Option<melodia_model::Clef> {
+        let before = measure.checked_sub(1)?;
         let own = &self.bars.get(measure)?.staves[staff];
-        let change = own.clefs.iter().find(|change| change.at == Fraction::ZERO);
-        change
-            .filter(|change| measure > 0 && !change.hidden)
-            .map(|change| change.clef)
+        let length = self.context.piece.measure_length(before);
+        let late = self.bars[before].staves[staff].clefs.iter();
+        let late = late.filter(|change| change.at >= length);
+        let early = own
+            .clefs
+            .iter()
+            .filter(|change| change.at == Fraction::ZERO);
+        let last = late.chain(early).last()?;
+        (!last.hidden).then_some(last.clef)
     }
 
     /// Adds the clef, key and time signature and the repeat at the start of a
@@ -378,10 +424,21 @@ impl<'a> Score<'a> {
     ) {
         let first = stops.len();
         self.add_opening(stops, measure, starts_line);
-        self.add_beats(stops, measure);
-        let look = self.barline(measure, ends_line);
-        let next = (measure + 1 < self.bars.len()).then_some(measure + 1);
-        stops.push(self.barline_stop(measure, look, next));
+        if let Joined::First(_) = self.joined[measure] {
+            stops.push(Stop {
+                measure,
+                kind: StopKind::Beat(Fraction::ZERO),
+                spring: rests::WIDTH / 2,
+                fixed: rests::WIDTH / 2,
+                boxes: Vec::new(),
+            });
+        } else {
+            self.add_beats(stops, measure);
+        }
+        let last = self.last_of(measure);
+        let look = self.barline(last, ends_line);
+        let next = (last + 1 < self.bars.len()).then_some(last + 1);
+        stops.push(self.barline_stop(last, look, next));
         if ends_line && let Some(next) = next {
             let announced = stops.len();
             self.add_opening(stops, next, false);
@@ -487,19 +544,22 @@ impl<'a> Score<'a> {
     /// The space that names need to the left of the staves. Without names, the
     /// staves start at the margin and braces stand outside it.
     pub(crate) fn indent(&self, is_first: bool) -> Length {
-        let names = self.names(&self.context.staves, is_first);
-        let widest = names
-            .iter()
-            .map(|(_, _, name)| text_box(name).width())
-            .max();
+        let [groups, instruments] = self.names(&self.context.staves, is_first);
+        if groups.is_empty() && instruments.is_empty() {
+            return Length::ZERO;
+        }
+        let columns = [widest(&groups), widest(&instruments)];
+        let columns = columns.into_iter().filter(|&width| width > Length::ZERO);
+        self.symbols() + columns.map(|width| width + sp(100)).sum::<Length>()
+    }
+
+    /// The space for braces and brackets between the names and the staves.
+    fn symbols(&self) -> Length {
         let joined = self.context.piece.groups.iter().any(|group| {
-            group.symbol != GroupSymbol::None
-                && self
-                    .members(&self.context.staves, group.first, group.last)
-                    .is_some()
+            let staves = self.members(&self.context.staves, group.first, group.last);
+            group.symbol != GroupSymbol::None && staves.is_some()
         });
-        let symbols = if joined { sp(160) } else { Length::ZERO };
-        widest.map_or(Length::ZERO, |widest| symbols + widest + sp(100))
+        if joined { sp(160) } else { Length::ZERO }
     }
 
     /// The first and last of the shown staves between two staves.
@@ -519,39 +579,38 @@ impl<'a> Score<'a> {
         Some((top, bottom))
     }
 
-    /// The names of the instruments with their staves. A single instrument
-    /// needs none: the title says what it is.
-    fn names(
-        &self,
-        staves: &[StaffId],
-        is_first: bool,
-    ) -> Vec<(Element, (usize, usize), Vec<crate::ink::Run>)> {
+    /// The names of the groups and of the instruments. A single instrument needs
+    /// none: the title says what it is.
+    fn names(&self, staves: &[StaffId], is_first: bool) -> [Vec<Name>; 2] {
         let look = &self.context.document.styles.texts.instrument_name;
-        let shown: Vec<_> = self
-            .context
-            .piece
-            .instruments
-            .iter()
-            .filter_map(|instrument| {
-                let (first, last) = (instrument.staves.first()?, instrument.staves.last()?);
-                Some((instrument, self.members(staves, *first, *last)?))
+        let choose = |long, short| if is_first { long } else { short };
+        let name = |element, staves, text| {
+            let lines = words::lines(text, look, |_| String::new());
+            let is_empty = lines.iter().all(Vec::is_empty);
+            (!is_empty).then_some(Name {
+                element,
+                staves,
+                lines,
             })
-            .collect();
-        if shown.len() < 2 {
-            return Vec::new();
-        }
-        shown
-            .into_iter()
-            .map(|(instrument, staves)| {
-                let name = if is_first {
-                    &instrument.name
-                } else {
-                    &instrument.short_name
-                };
-                let element = Element::InstrumentName(instrument.id);
-                (element, staves, words::line(name, look))
-            })
-            .collect()
+        };
+        let piece = self.context.piece;
+        let groups = piece.groups.iter().filter_map(|group| {
+            let staves = self.members(staves, group.first, group.last)?;
+            let text = choose(&group.name, &group.short_name);
+            name(Element::Group(group.id), staves, text)
+        });
+        let shown = piece.instruments.iter().filter_map(|instrument| {
+            let (first, last) = (instrument.staves.first()?, instrument.staves.last()?);
+            Some((instrument, self.members(staves, *first, *last)?))
+        });
+        let shown: Vec<_> = shown.collect();
+        let is_alone = shown.len() < 2;
+        let instruments = shown.into_iter().filter(|_| !is_alone);
+        let instruments = instruments.filter_map(|(instrument, staves)| {
+            let text = choose(&instrument.name, &instrument.short_name);
+            name(Element::InstrumentName(instrument.id), staves, text)
+        });
+        [groups.collect(), instruments.collect()]
     }
 
     /// Puts measures on their staves, with everything that belongs to single
@@ -560,8 +619,11 @@ impl<'a> Score<'a> {
         let context = &self.context;
         let mut stops = Vec::new();
         for measure in measures.clone() {
+            if self.joined[measure] == Joined::Within {
+                continue;
+            }
             let starts = measure == measures.start;
-            let ends = measure + 1 == measures.end;
+            let ends = self.last_of(measure) + 1 == measures.end;
             self.add_measure(&mut stops, measure, starts, ends);
         }
         stops.push(Stop {
@@ -627,8 +689,21 @@ impl<'a> Score<'a> {
                 StopKind::Barline => {
                     let last = stop.measure + 1 == system.measures.end;
                     let look = self.barline(stop.measure, last);
-                    system.ends.push(x);
-                    system.closes.push(x + look.width(context.engraving()));
+                    // The measures of a long rest all end here.
+                    let count = stop.measure + 1 - system.measures.start;
+                    if let Some(&(_, start)) = system.columns.last() {
+                        // The time goes on evenly in them.
+                        let first = system.ends.len() + 1;
+                        let parts = i32::try_from(count - first + 1).unwrap_or(1);
+                        for (part, place) in (1..).zip(first..count) {
+                            let time = context.starts[system.measures.start + place];
+                            let at = start + (x - start).scale(part, parts);
+                            system.columns.push((time, at));
+                        }
+                    }
+                    system.ends.resize(count, x);
+                    let close = x + look.width(context.engraving());
+                    system.closes.resize(count, close);
                 }
                 _ => {}
             }
@@ -725,6 +800,21 @@ impl<'a> Score<'a> {
             let own = &self.bars[measure].staves[system.staves[index].index];
             let place = measure - system.measures.start;
             let staff = &mut system.staves[index];
+            if self.joined[measure] == Joined::Within {
+                continue;
+            }
+            if let Joined::First(count) = self.joined[measure] {
+                if staff.attributes.rests {
+                    let start = context.starts[measure];
+                    let first = system.columns.iter().find(|(at, _)| *at == start);
+                    let left = first.map_or(Length::ZERO, |(_, x)| *x);
+                    let ends = (left + sp(20), system.ends[place] - sp(100));
+                    for area in rests::draw(&mut staff.ink, count, ends) {
+                        staff.block(area);
+                    }
+                }
+                continue;
+            }
             if own.whole_rest {
                 if staff.attributes.rests {
                     let start = context.starts[measure];
@@ -803,23 +893,20 @@ impl<'a> Score<'a> {
             return;
         };
         let bottom = bottom + STAFF_HEIGHT;
-        let mut joined: Vec<(usize, usize)> = piece
-            .groups
-            .iter()
-            .filter(|group| group.joined_barlines)
-            .filter_map(|group| self.members(&staves, group.first, group.last))
-            .collect();
-        joined.sort_unstable();
-        let mut spans: Vec<(usize, usize)> = Vec::new();
-        let mut next = 0;
-        for (first, last) in joined.into_iter().chain([(tops.len(), 0)]) {
-            spans.extend((next..first).map(|staff| (staff, staff)));
-            if first >= next && first < tops.len() {
-                spans.push((first, last));
+        // Where barlines go on to the next staff.
+        let mut goes_on = vec![false; tops.len()];
+        for group in piece.groups.iter().filter(|group| group.joined_barlines) {
+            if let Some((first, last)) = self.members(&staves, group.first, group.last) {
+                goes_on[first..last].fill(true);
             }
-            next = next
-                .max(last + 1)
-                .max(if first < tops.len() { first } else { next });
+        }
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let mut first = 0;
+        for (staff, goes_on) in goes_on.into_iter().enumerate() {
+            if !goes_on {
+                spans.push((first, staff));
+                first = staff + 1;
+            }
         }
         spans.retain(|&(first, last)| {
             system.staves[first..=last]
@@ -828,6 +915,9 @@ impl<'a> Score<'a> {
         });
         let ink = &mut system.ink;
         for (measure, &x) in system.measures.clone().zip(&system.ends) {
+            if self.joined.get(measure + 1) == Some(&Joined::Within) {
+                continue;
+            }
             let look = self.barline(measure, measure + 1 == system.measures.end);
             for &(first, last) in &spans {
                 let heights = (tops[first], tops[last] + STAFF_HEIGHT);
@@ -858,14 +948,35 @@ impl<'a> Score<'a> {
             );
         }
         let is_first = system.measures.start == 0;
-        let widest = self.indent(is_first) - sp(100);
-        for (element, (first, last), name) in self.names(&staves, is_first) {
-            let area = text_box(&name);
-            let middle = (tops[first] + tops[last] + STAFF_HEIGHT) / 2;
-            // Names stand in the middle of their column.
-            let x = -widest - sp(40) + (widest - sp(160) - area.width()) / 2;
-            let y = middle + sp(60);
-            ink.text(Some(element), &name, Point { x, y });
+        let [groups, instruments] = self.names(&staves, is_first);
+        // The columns are as wide as if all staves were shown.
+        let all = self.names(&self.context.staves, is_first);
+        let mut right = -self.symbols();
+        for (names, all) in [(instruments, &all[1]), (groups, &all[0])] {
+            let width = widest(all);
+            if width == Length::ZERO {
+                continue;
+            }
+            right -= sp(40);
+            for name in names {
+                let (first, last) = name.staves;
+                let middle = (tops[first] + tops[last] + STAFF_HEIGHT) / 2;
+                let heights = name.lines.iter().map(|line| words::line_height(line));
+                let mut y = middle - heights.sum::<Length>() / 2;
+                for line in &name.lines {
+                    let height = words::line_height(line);
+                    // Names stand in the middle of their column.
+                    let x = right - (width + text_box(line).width()) / 2;
+                    // Letters fill about the middle half of a line.
+                    let at = Point {
+                        x,
+                        y: y + height.scale(7, 10),
+                    };
+                    ink.text(Some(name.element), line, at);
+                    y += height;
+                }
+            }
+            right -= width + sp(60);
         }
         self.draw_number(system);
     }
@@ -900,6 +1011,19 @@ impl<'a> Score<'a> {
         let area = staff.ink.text(Some(Element::MeasureNumber(id)), &run, at);
         staff.above.add(area);
     }
+}
+
+/// The name of a group or an instrument, with its first and last staff.
+struct Name {
+    element: Element,
+    staves: (usize, usize),
+    lines: Vec<Vec<Run>>,
+}
+
+fn widest(names: &[Name]) -> Length {
+    let lines = names.iter().flat_map(|name| &name.lines);
+    let widths = lines.map(|line| text_box(line).width());
+    widths.max().unwrap_or_default()
 }
 
 const CLEF_INDENT: Length = sp(60);
@@ -1003,13 +1127,29 @@ fn draw_beams(
         return Vec::new();
     }
     let (up, size) = (first.is_up(), first.size);
-    let element = Element::Beam(first.entry.id);
     let slope = beam::place(&stems, up, size, engraving);
     for (stem, (_, chord)) in stems.iter().zip(chords.iter_mut()) {
         if let Some(own) = &mut chord.stem {
             own.tip = slope.at(stem.x);
         }
     }
+    let entries: Vec<&Chord<'_>> = chords.iter().map(|(_, chord)| &**chord).collect();
+    draw_bars(&stems, &entries, (slope, up), engraving, ink)
+}
+
+/// Draws the beams of some stems below or above a slope. Returns their boxes.
+pub(crate) fn draw_bars(
+    stems: &[beam::Stem],
+    chords: &[&Chord<'_>],
+    (slope, up): (beam::Slope, bool),
+    engraving: &melodia_model::Engraving,
+    ink: &mut Ink,
+) -> Vec<Rect> {
+    let Some(first) = chords.first() else {
+        return Vec::new();
+    };
+    let element = Element::Beam(first.entry.id);
+    let size = first.size;
     let scale = |length: Length| length.scale(i32::from(size), 100);
     let inwards = if up { 1 } else { -1 };
     let thickness = scale(engraving.beam) * inwards;
@@ -1048,7 +1188,7 @@ fn draw_beams(
         let reaches = |index: usize| stems[index].beams > level;
         // Whether the beam goes on from the stem before.
         let joined = |index: usize| {
-            let together = match chords[index].1.entry.beam {
+            let together = match chords[index].entry.beam {
                 melodia_model::Beam::Partial(beams) => level < beams,
                 _ => true,
             };
@@ -1085,8 +1225,8 @@ fn draw_beams(
 
 /// Whether a short note inside a beam completes the note before it, like the
 /// sixteenth after a dotted eighth.
-fn belongs_left(chords: &[(Length, &mut Chord<'_>)], index: usize) -> bool {
-    let chord = &chords[index].1;
+fn belongs_left(chords: &[&Chord<'_>], index: usize) -> bool {
+    let chord = chords[index];
     if chord.length <= Fraction::ZERO {
         return true;
     }

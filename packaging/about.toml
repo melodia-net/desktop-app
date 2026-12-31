@@ -2,6 +2,7 @@
 # are allowed are the same as in deny.toml.
 accepted = [
     "Apache-2.0",
+    "BSD-2-Clause",
     "BSD-3-Clause",
     "BSL-1.0", # the clipboard on Windows
     "ISC",
