@@ -297,6 +297,8 @@ impl<'a> Bar<'a> {
     fn add_voices(&mut self, context: &Context<'a>) -> Vec<Voice> {
         let measure = &context.piece.measures[self.index];
         let length = context.piece.measure_length(self.index);
+        // A pickup says how long its rest is.
+        let is_short = measure.length.is_some();
         let mut voices = Vec::new();
         for home in 0..self.staves.len() {
             let music = measure.music.get(&self.staves[home].id);
@@ -318,7 +320,11 @@ impl<'a> Bar<'a> {
                 (None, _) => true,
                 (Some(only), None) => only.iter().all(|&member| {
                     let chord = self.chord(member);
-                    chord.heads.is_empty() && chord.length == length && !chord.is_hidden
+                    let whole = chord.entry.duration.value == NoteValue::Whole;
+                    chord.heads.is_empty()
+                        && chord.length == length
+                        && (whole || !is_short)
+                        && !chord.is_hidden
                 }),
                 _ => false,
             };

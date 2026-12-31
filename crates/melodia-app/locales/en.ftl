@@ -141,7 +141,6 @@ finale-line = Lines that could not be drawn as they were: { $count }
 finale-chord-symbol = Chord symbols that are incomplete: { $count }
 finale-fretboard = Fretboard diagrams that were left out: { $count }
 finale-text-symbol = Symbols or automatic values, such as the date, left out of texts: { $count }
-finale-page-text = Page texts that may be on other pages or at another side: { $count }
 finale-problem = Problems found in the file itself: { $count }
 
 preferences-title = Preferences

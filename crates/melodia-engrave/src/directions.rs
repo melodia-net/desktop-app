@@ -25,6 +25,8 @@ struct Item {
     start: Fraction,
     ink: Ink,
     areas: Vec<Rect>,
+    /// Whether someone moved it.
+    by_hand: bool,
 }
 
 impl Item {
@@ -61,7 +63,7 @@ pub(crate) fn draw_on_staves(score: &Score<'_>, system: &mut System<'_>) -> Vec<
             let items = row_items(score, system, index, above);
             for chain in chains(items) {
                 let shared = !above && shares_instrument(score, system, index);
-                let least = row_height(system, index, &chain, above);
+                let least = row_height(system, index, &chain, (above, shared));
                 let staff = &mut system.staves[index];
                 for item in &chain {
                     for area in &item.areas {
@@ -130,16 +132,23 @@ fn shares_instrument(score: &Score<'_>, system: &System<'_>, index: usize) -> bo
 const ROW_GAP: Length = sp(60);
 const ROW_SIDE: Length = sp(30);
 
-fn row_height(system: &System<'_>, index: usize, items: &[Item], above: bool) -> Length {
+fn row_height(
+    system: &System<'_>,
+    index: usize,
+    items: &[Item],
+    (above, shared): (bool, bool),
+) -> Length {
+    // Between the staves of a piano they find their height later.
+    let from_staff = if shared { sp(120) } else { sp(190) };
     let staff = &system.staves[index];
     let heights = items.iter().flat_map(|item| &item.areas).map(|area| {
         let edge = staff
             .profile(above)
             .edge(area.left - ROW_SIDE, area.right + ROW_SIDE);
         if above {
-            (edge.unwrap_or(Length::ZERO) - ROW_GAP).min(-sp(120)) - area.bottom
+            (edge.unwrap_or(Length::ZERO) - ROW_GAP).min(-sp(150)) - area.bottom
         } else {
-            (edge.unwrap_or(STAFF_HEIGHT) + ROW_GAP).max(sp(520)) - area.top
+            (edge.unwrap_or(STAFF_HEIGHT) + ROW_GAP).max(STAFF_HEIGHT + from_staff) - area.top
         }
     });
     let height = if above { heights.min() } else { heights.max() };
@@ -236,6 +245,7 @@ fn row_items(score: &Score<'_>, system: &System<'_>, index: usize, above: bool) 
                 start,
                 ink,
                 areas: vec![area],
+                by_hand: score.is_moved(expression.id),
             });
         }
     }
@@ -375,7 +385,9 @@ fn hairpin(
         (true, false) => system.x_before(score, stretch.end),
         (false, _) => system.width - sp(30),
     };
-    for item in words {
+    let element = Element::Line(line.id, stretch.segment());
+    let by_hand = ByHand::new(&score.context, element, true);
+    for item in words.iter().filter(|item| !item.by_hand) {
         // A dynamic at either end stands at the tip, not on it.
         if stretch.starts_here && item.start <= stretch.start && item.to + gap > left {
             left = item.to + gap;
@@ -383,11 +395,6 @@ fn hairpin(
             right = right.min(item.from - gap);
         }
     }
-    let by_hand = ByHand::new(
-        &score.context,
-        Element::Line(line.id, stretch.segment()),
-        true,
-    );
     // Its height is common to both ends.
     let along = |by: Option<Offset>| by.unwrap_or_default().x;
     left += along(by_hand.start);
@@ -418,7 +425,7 @@ fn hairpin(
         (wide, narrow)
     };
     let mut ink = Ink::default();
-    let element = Some(Element::Line(line.id, stretch.segment()));
+    let element = Some(element);
     for sign in [-1, 1] {
         ink.line(
             element,
@@ -448,6 +455,7 @@ fn hairpin(
         start: stretch.start,
         ink,
         areas,
+        by_hand: false,
     })
 }
 
@@ -893,7 +901,13 @@ pub(crate) fn draw_above_system(score: &Score<'_>, system: &mut System<'_>) {
             };
             let area = text_box(&line).moved(x, Length::ZERO);
             let staff = &mut system.staves[0];
-            let y = rest_on(staff, area, true, sp(80), sp(170));
+            let y = if score.is_moved(expression.id) {
+                // Whoever placed it by hand did so from Finale's fixed line
+                // above the staff. So a speed can stand beside its word.
+                -sp(420)
+            } else {
+                rest_on(staff, area, true, sp(80), sp(170))
+            };
             let area = staff.ink.text(element, &line, Point { x, y });
             staff.block(area);
         }
@@ -1032,7 +1046,7 @@ fn metronome_note(metronome: Metronome, size: Length) -> Run {
     text.extend(std::iter::repeat_n(smufl::MET_AUGMENTATION_DOT, dots));
     Run {
         font: font_for(note),
-        size,
+        size: words::speed_size(&text, size),
         text,
     }
 }

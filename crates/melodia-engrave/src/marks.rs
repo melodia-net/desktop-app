@@ -728,7 +728,7 @@ fn draw_slur(
     if by_hand.is_shaped() {
         curve.shape(&by_hand);
     } else {
-        curve.clear(staff.profile(above), above, sp(35), most);
+        curve.clear(staff.profile(above), above, sp(25), most);
     }
     let staff = &mut system.staves[index];
     if style == LineStyle::Hidden {
@@ -751,7 +751,7 @@ pub(crate) fn ink_slur(
     match style {
         LineStyle::Hidden => {}
         LineStyle::Solid | LineStyle::Wavy => {
-            let outline = curve.outline(engraving.slur_middle, engraving.slur_end);
+            let outline = curve.outline(curve.thickness(engraving.slur_middle), engraving.slur_end);
             ink.fill(Some(element), outline);
         }
         LineStyle::Dashed | LineStyle::Dotted => {

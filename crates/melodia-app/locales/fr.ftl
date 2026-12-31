@@ -141,7 +141,6 @@ finale-line = Lignes qui n’ont pas pu être reprises telles quelles : { $count
 finale-chord-symbol = Chiffrages d’accord incomplets : { $count }
 finale-fretboard = Diagrammes de guitare laissés de côté : { $count }
 finale-text-symbol = Symboles ou valeurs automatiques, comme la date, absents des textes : { $count }
-finale-page-text = Textes de page qui peuvent être sur d’autres pages ou d’un autre côté : { $count }
 finale-problem = Problèmes trouvés dans le fichier lui-même : { $count }
 
 preferences-title = Préférences

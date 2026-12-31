@@ -13,13 +13,15 @@ pub(crate) fn lines(
 ) -> Vec<Vec<Run>> {
     let mut lines = vec![Vec::new()];
     for run in &text.runs {
-        let size = run.style.size.unwrap_or(look.size);
+        let mut size = run.style.size.unwrap_or(look.size);
         let (font, content) = match &run.content {
             TextContent::Music(symbols) => {
                 // One font for all, so that they fit together.
                 let fonts = symbols.chars().map(font_for);
                 let font = fonts.max_by_key(|&font| font == FontId::Bravura);
-                (font.unwrap_or(FontId::Bravura), symbols.clone())
+                let font = font.unwrap_or(FontId::Bravura);
+                size = speed_size(symbols, size);
+                (font, symbols.clone())
             }
             content => {
                 let bold = run.style.bold.unwrap_or(look.bold);
@@ -47,6 +49,17 @@ pub(crate) fn lines(
         }
     }
     lines
+}
+
+/// The size of notes in a text. Those for speeds are drawn small in the fonts,
+/// and stand a little taller than capitals here.
+pub(crate) fn speed_size(symbols: &str, size: Length) -> Length {
+    let is_speed = |symbol| ('\u{eca0}'..='\u{ecb7}').contains(&symbol);
+    if symbols.chars().all(is_speed) {
+        size.scale(4, 3)
+    } else {
+        size
+    }
 }
 
 /// A text on one line, for marks in the music.

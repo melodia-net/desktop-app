@@ -295,6 +295,7 @@ fn sample() -> Document {
     score.first_page_number = -1;
     score.concert_pitch = true;
     score.join_rests = Some(3);
+    score.texts[0].only_on = Some(PageHand::Left);
     let system = SystemSettings {
         start: SystemStart::Page,
         locked: true,
