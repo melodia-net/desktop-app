@@ -91,6 +91,16 @@ pub enum Command {
         /// How many.
         count: usize,
     },
+    /// Puts a system of empty measures before the system that starts at a
+    /// measure in a layout.
+    InsertSystem {
+        /// The score or the part.
+        layout: LayoutId,
+        /// The measure that they come before.
+        before: MeasureId,
+        /// How many measures it has.
+        count: usize,
+    },
     /// Leaves rests where there was music, and takes the marks out too.
     Clear(Region),
     /// Writes copied music over what is there. A piece grows when it is too

@@ -754,6 +754,8 @@ impl App {
             | Action::RenewLayout
             | Action::BreakPage
             | Action::BlankPages
+            | Action::InsertSystem
+            | Action::DeleteSystem
             | Action::SpaceSystems => self.arrange_measures(action),
             Action::DocumentOptions => {
                 if let Some(options) = &mut self.proof {

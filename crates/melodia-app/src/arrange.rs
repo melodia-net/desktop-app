@@ -21,9 +21,9 @@ const MOST_PAGES: u32 = 20;
 
 /// The measures of a system, as indices in their piece.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct System {
-    piece: PieceId,
-    measures: Range<usize>,
+pub(crate) struct System {
+    pub(crate) piece: PieceId,
+    pub(crate) measures: Range<usize>,
 }
 
 /// What someone wants to arrange: measures of one piece.
@@ -85,7 +85,7 @@ fn moved_down(
 
 impl App {
     /// The systems on the pages as they are now.
-    fn systems(&mut self) -> Vec<System> {
+    pub(crate) fn systems(&mut self) -> Vec<System> {
         self.update_pages();
         let document = self.editor.document();
         let count = |piece| {
@@ -165,6 +165,7 @@ impl App {
             Action::MeasuresUp | Action::MeasuresDown | Action::BreakPage => {
                 self.tool == Tool::Selection && self.chosen_measures().is_some()
             }
+            Action::InsertSystem | Action::DeleteSystem => self.has_system(),
             _ => true,
         }
     }
@@ -193,6 +194,8 @@ impl App {
             }
             Action::BreakPage => self.break_page(),
             Action::SpaceSystems => self.space_systems(),
+            Action::InsertSystem => self.insert_system(),
+            Action::DeleteSystem => self.delete_system(),
             Action::BlankPages => {
                 let (question, now) = self.blank_pages();
                 self.prompt = Some(Prompt::new(question, now, MOST_PAGES).or_zero());

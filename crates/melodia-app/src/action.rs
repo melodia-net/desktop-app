@@ -68,6 +68,8 @@ pub(crate) enum Action {
     BreakPage,
     BlankPages,
     SpaceSystems,
+    InsertSystem,
+    DeleteSystem,
     DocumentOptions,
     Mixer,
     About,
@@ -229,6 +231,8 @@ impl Action {
             Self::BreakPage => "layout-page-break",
             Self::BlankPages => "layout-blank-pages",
             Self::SpaceSystems => "layout-space",
+            Self::InsertSystem => "layout-insert-system",
+            Self::DeleteSystem => "layout-delete-system",
             Self::DocumentOptions => "document-options",
             Self::About => "help-about",
         }

@@ -66,6 +66,7 @@ impl App {
                     &[Action::MeasuresUp, Action::MeasuresDown],
                     &[Action::LockSystems, Action::UnlockSystems],
                     &[Action::BreakPage, Action::BlankPages],
+                    &[Action::InsertSystem, Action::DeleteSystem],
                     &[Action::SpaceSystems, Action::RenewLayout],
                 ];
                 self.items(ui, groups, &mut chosen);
@@ -230,6 +231,8 @@ impl App {
             | Action::RenewLayout
             | Action::BreakPage
             | Action::BlankPages
+            | Action::InsertSystem
+            | Action::DeleteSystem
             | Action::SpaceSystems => self.can_arrange(action),
             Action::LastPart => self.last_layout().is_some(),
             Action::LinkAgain => !self.moved_in_part().is_empty(),

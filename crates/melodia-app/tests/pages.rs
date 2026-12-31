@@ -377,3 +377,63 @@ fn systems_share_the_page_evenly_again() {
     choose(&mut window, "Utilities", "Space Systems Evenly");
     assert_eq!(systems(&saved(&mut window, &disk)), before);
 }
+
+#[test]
+fn a_staff_is_hidden_and_moved_in_one_system() {
+    let (mut window, disk) = open();
+    let staves = |document: &Document| -> Vec<usize> {
+        let page = &melodia_engrave::layout(document)[0];
+        let measures = page.measures.iter().map(|area| area.staves.len());
+        measures.collect()
+    };
+    let before = saved(&mut window, &disk);
+    click(&mut window, "Page Layout");
+    press(&mut window, NONE, Key::ArrowDown);
+    press(&mut window, NONE, Key::Enter);
+    click(&mut window, "Violin 2");
+    window.get_by_label("Cello From the top staff").click();
+    window.run();
+    type_over(&mut window, "9 cm");
+    click(&mut window, "OK");
+    let document = saved(&mut window, &disk);
+    let shown = staves(&document);
+    let first = flat(&document)[0];
+    assert_eq!(shown[..first], vec![3; first]);
+    assert_eq!(shown[first], 4, "only in the first system");
+    let area = &melodia_engrave::layout(&document)[0].measures[0];
+    let distance = area.staves[2].top - area.staves[0].top;
+    assert!((distance - Length::from_mm(90)).abs() < Length::from_mm(1));
+    press(&mut window, COMMAND, Key::Z);
+    assert_eq!(
+        lines(&saved(&mut window, &disk)),
+        lines(&before),
+        "one step"
+    );
+}
+
+#[test]
+fn systems_are_inserted_and_deleted() {
+    let (mut window, disk) = open();
+    let before = saved(&mut window, &disk);
+    let first = flat(&before)[0];
+    click(&mut window, "Page Layout");
+    press(&mut window, NONE, Key::ArrowDown);
+    press(&mut window, Modifiers::SHIFT, Key::ArrowDown);
+    choose(&mut window, "Utilities", "Insert System Before");
+    let document = saved(&mut window, &disk);
+    let own = &document.pieces[0].measures;
+    let added = own.len() - 24;
+    assert_eq!(flat(&document)[..2], [first, added]);
+    assert!(
+        own[first..first + added]
+            .iter()
+            .all(|own| own.music.is_empty())
+    );
+    let next = &before.pieces[0].measures[first];
+    assert_eq!(own[first + added].id, next.id);
+
+    choose(&mut window, "Utilities", "Delete System and Its Measures");
+    let document = saved(&mut window, &disk);
+    assert_eq!(document.pieces[0].measures.len(), 24);
+    assert!(document.pieces[0].measure_index(next.id).is_none());
+}
