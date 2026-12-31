@@ -216,7 +216,7 @@ fn tied(change: &Change<'_>, first: NoteId) -> Vec<NoteId> {
     chain
 }
 
-fn sort(entry: &mut Entry) {
+pub(crate) fn sort(entry: &mut Entry) {
     let height = |note: &Note| (note.pitch.diatonic(), note.pitch.midi_quarter_tones());
     entry.notes.sort_by_key(height);
 }
