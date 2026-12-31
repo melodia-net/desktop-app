@@ -1039,3 +1039,105 @@ fn a_tool_goes_on_a_function_key() {
     press(&mut window, Modifiers::NONE, Key::F5);
     window.get_by_label_contains("Speedy Entry: ");
 }
+
+/// The lines of the piece: what, from where to where, and the side.
+fn lines(document: &Document) -> Vec<String> {
+    let piece = &document.pieces[0];
+    let place = |anchor: melodia_model::Anchor| match anchor {
+        melodia_model::Anchor::Entry(id) => {
+            let number = piece.entries().position(|(.., entry)| entry.id == id);
+            format!("note {}", number.expect("the end is in the piece"))
+        }
+        melodia_model::Anchor::Position(at) => {
+            let measure = piece.measure_index(at.measure);
+            let measure = measure.expect("the measure is in the piece");
+            format!("{measure} {}", at.at)
+        }
+    };
+    let lines = piece.lines.iter().map(|line| {
+        let (start, end) = (place(line.start), place(line.end));
+        format!("{:?} {start} to {end} {:?}", line.kind, line.placement)
+    });
+    lines.collect()
+}
+
+#[test]
+fn slurs_and_hairpins_are_drawn_flipped_and_moved() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Smart Shape");
+    let on = |window: &Window, note, line| over_note(window, &tune, note, line);
+    // From a note, the shape of the palette, which starts with the slur.
+    let (first, third) = (on(&window, 0, 5), on(&window, 2, 7));
+    drag(&mut window, first, third, Modifiers::NONE);
+    // With a key held, from below the staff.
+    window.key_down(Key::Comma);
+    window.step();
+    let (from, to) = (on(&window, 0, -5), on(&window, 3, -5));
+    drag(&mut window, from, to, Modifiers::NONE);
+    window.key_up(Key::Comma);
+    let now = document(&mut window, &disk);
+    let hairpin = "Crescendo 0 0/1 to 0 3/4 Auto";
+    assert_eq!(lines(&now), ["Slur(Solid) note 0 to note 2 Auto", hairpin]);
+
+    // The end of the slur goes to another note, once it is selected.
+    keys(&mut window, &[Key::Tab]);
+    let page = &melodia_engrave::layout(&now)[0];
+    let slur = Some(melodia_model::Element::Line(
+        now.pieces[0].lines[0].id,
+        melodia_model::Segment(0),
+    ));
+    let mut shapes = page.instructions.iter();
+    let slur = shapes.find(|own| own.element == slur).unwrap();
+    let melodia_engrave::Shape::Fill(steps) = &slur.shape else {
+        panic!("a slur is a filled shape");
+    };
+    let points = steps.iter().filter_map(|step| match step {
+        melodia_engrave::PathStep::Curve(.., to) => Some(*to),
+        _ => None,
+    });
+    let end = points.max_by_key(|point| point.x).unwrap();
+    let end = at_point(&window, page, end.x.to_inches(), end.y.to_inches());
+    let fourth = on(&window, 3, 8);
+    drag(&mut window, end, fourth, Modifiers::NONE);
+    // It was above, as the stems go down.
+    keys(&mut window, &[Key::F]);
+    let now = document(&mut window, &disk);
+    assert_eq!(lines(&now), ["Slur(Solid) note 0 to note 3 Below", hairpin]);
+    press(&mut window, Modifiers::ALT | Modifiers::SHIFT, Key::F);
+    keys(&mut window, &[Key::Delete]);
+    let now = document(&mut window, &disk);
+    assert_eq!(lines(&now), [hairpin]);
+}
+
+#[test]
+fn lines_come_from_the_palette_and_double_clicks() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    assert!(window.query_by_label("Trill").is_none());
+    click(&mut window, "Smart Shape");
+    let second = over_note(&window, &tune, 1, 6);
+    double_click_at(&mut window, second);
+    click(&mut window, "Trill");
+    let first = over_note(&window, &tune, 0, 5);
+    double_click_at(&mut window, first);
+    // Below the staff, an octave line is for lower notes.
+    let third = over_note(&window, &tune, 2, -4);
+    click_holding(&mut window, Key::Num8, third);
+    // To the end of the measure.
+    let fourth = over_note(&window, &tune, 3, -4);
+    click_holding(&mut window, Key::Period, fourth);
+    let now = document(&mut window, &disk);
+    let expected = [
+        "Slur(Solid) note 1 to note 2 Auto",
+        "Trill 0 0/1 to note 0 Auto",
+        "Octave(-1) 0 1/2 to note 2 Auto",
+        "Diminuendo 0 3/4 to 0 1/1 Auto",
+    ];
+    assert_eq!(lines(&now), expected);
+    // The note under the octave line stays where it is written.
+    assert!(music(&now).starts_with("C5:q D5:q E4:q F5:q"));
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    keys(&mut window, &[Key::Delete]);
+    assert_eq!(saved(&mut window, &disk), TUNE);
+}

@@ -10,6 +10,7 @@ use super::*;
 
 mod clip;
 mod instruments;
+mod lines;
 mod marks;
 mod pages;
 mod signatures;
@@ -635,7 +636,7 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
         .map(std::sync::Arc::new);
     let marks: Vec<_> = crate::marks(editor.document()).map(|(id, _)| id).collect();
     let mark = dice.pick(&marks);
-    Some(match dice.roll(28) {
+    Some(match dice.roll(32) {
         23 | 24 => Command::Articulate {
             entries: vec![chosen?],
             marks: vec![
@@ -646,6 +647,21 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
         25 => Command::Express {
             places: vec![at],
             expression: ExpressionKind::Expressive("dolce".into()).into(),
+        },
+        28..=30 => Command::Draw(vec![NewLine {
+            kind: [
+                LineKind::Slur(LineStyle::Solid),
+                LineKind::Octave(1),
+                LineKind::Trill,
+            ][dice.roll(3)]
+            .clone(),
+            start: Anchor::Entry(chosen?),
+            end: Anchor::Entry(dice.pick(&entries)?),
+            placement: Placement::Auto,
+        }]),
+        31 => Command::EditMarks {
+            marks: vec![mark?],
+            edit: MarkEdit::Ends(None, chosen.map(Anchor::Entry)),
         },
         26 => Command::DeleteMarks(vec![mark?]),
         27 => Command::EditMarks {

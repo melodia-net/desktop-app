@@ -57,6 +57,7 @@ impl App {
             Choice::Rest(duration) => extras.rest && self.simple.value == duration.value(),
             Choice::Action(action) => self.is_on(action) == Some(true),
             Choice::Duration(duration) => self.simple.value == duration.value(),
+            Choice::Shape(shape) => self.shape == shape,
             Choice::Modifier(modifier) => match modifier {
                 Modifier::Dot => extras.dots > 0,
                 Modifier::Rest => extras.rest,
@@ -83,6 +84,10 @@ impl App {
                 extras.rest = !is_on;
                 self.simple.value = duration.value();
                 self.erases = false;
+            }
+            Choice::Shape(shape) => {
+                self.shape = shape;
+                return self.pick_tool(Tool::SmartShape);
             }
             Choice::Duration(duration) => {
                 self.simple.value = duration.value();
@@ -221,6 +226,7 @@ impl App {
                 self.put_on_notes(what, entry.into_iter().collect(), Placement::Auto);
             }
             (_, Some(Meaning::Expression(kind))) => self.express(kind.into(), vec![corner]),
+            (_, Some(Meaning::Line(_))) => {}
             (_, Some(Meaning::Signature(signature))) => self.sign_at(&signature, place),
         }
     }

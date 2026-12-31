@@ -13,6 +13,7 @@ pub(crate) enum Choice {
     Tool(Tool),
     Duration(Duration),
     Modifier(Modifier),
+    Shape(Shape),
     /// A rest of this length.
     Rest(Duration),
     /// The same as in a menu.
@@ -46,6 +47,7 @@ impl Item {
                     | Tool::KeySignature
                     | Tool::TimeSignature
                     | Tool::Clef
+                    | Tool::SmartShape
                     | Tool::Articulation
                     | Tool::Expression
                     | Tool::SimpleEntry
@@ -60,6 +62,7 @@ impl Item {
                 | Choice::Modifier(_)
                 | Choice::Rest(_)
                 | Choice::Action(_)
+                | Choice::Shape(_)
         )
     }
 }
@@ -182,6 +185,29 @@ items! {
     Action::FitWidth, "view-fit-width" FIT_WIDTH,
 }
 
+choices! {
+    /// What the Smart Shape tool draws.
+    Shape, SHAPES:
+    Slur "shape-slur" SHAPE_SLUR,
+    DashedSlur "shape-dashed-slur" SHAPE_DASHED_SLUR,
+    Crescendo "shape-crescendo" SHAPE_CRESCENDO,
+    Diminuendo "shape-diminuendo" SHAPE_DIMINUENDO,
+    Octave "shape-octave" SHAPE_OCTAVE,
+    TwoOctaves "shape-two-octaves" SHAPE_TWO_OCTAVES,
+    Trill "shape-trill" SHAPE_TRILL,
+    TrillExtension "shape-trill-extension" SHAPE_TRILL_EXTENSION,
+    Glissando "shape-glissando" SHAPE_GLISSANDO,
+    Pedal "shape-pedal" SHAPE_PEDAL,
+    Line "shape-line" SHAPE_LINE,
+    DashedLine "shape-dashed-line" SHAPE_DASHED_LINE,
+    Bracket "shape-bracket" SHAPE_BRACKET,
+    DashedBracket "shape-dashed-bracket" SHAPE_DASHED_BRACKET,
+    CrescendoWords "shape-crescendo-words" SHAPE_CRESCENDO_WORDS,
+    DiminuendoWords "shape-diminuendo-words" SHAPE_DIMINUENDO_WORDS,
+    Slower "shape-slower" SHAPE_SLOWER,
+    Faster "shape-faster" SHAPE_FASTER,
+}
+
 impl Tool {
     /// The key of the text that says what the tool does, or its name.
     pub(crate) fn hint(self) -> &'static str {
@@ -190,6 +216,7 @@ impl Tool {
             Self::Clef => "hint-clef",
             Self::KeySignature => "hint-key-signature",
             Self::TimeSignature => "hint-time-signature",
+            Self::SmartShape => "hint-smart-shape",
             Self::Articulation => "hint-articulation",
             Self::Expression => "hint-expression",
             Self::SimpleEntry => "hint-simple-entry",

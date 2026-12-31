@@ -10,7 +10,7 @@ use melodia_model::{
 
 use crate::{
     Changed, Clip, Corner, Extent, InstrumentEdit, KeyNotes, LayoutEdit, MarkEdit, NewExpression,
-    PartEdit, Place, Region, StaffEdit, WordEdit,
+    NewLine, PartEdit, Place, Region, StaffEdit, WordEdit,
 };
 
 /// A change to a score.
@@ -216,14 +216,17 @@ pub enum Command {
         /// What to write.
         expression: NewExpression,
     },
-    /// Changes articulations or expressions.
+    /// Writes slurs, hairpins and other lines. Notes that come under an octave
+    /// line stay on their lines and spaces, and sound in the other octave.
+    Draw(Vec<NewLine>),
+    /// Changes articulations, expressions or lines.
     EditMarks {
         /// Which ones.
         marks: Vec<MarkId>,
         /// What to change.
         edit: MarkEdit,
     },
-    /// Takes articulations and expressions out.
+    /// Takes articulations, expressions and lines out.
     DeleteMarks(Vec<MarkId>),
     /// Mixes an instrument in another way with the others. Nothing looks
     /// different after that.
