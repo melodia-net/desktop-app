@@ -24,6 +24,7 @@ mod prompt;
 mod save;
 mod selecting;
 mod sheet;
+mod speedy;
 mod text;
 mod theme;
 mod tool;
@@ -36,7 +37,7 @@ use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Changed, Editor, Refusal, SimpleEntry};
+use melodia_edit::{Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke};
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_model::Document;
@@ -115,6 +116,8 @@ pub struct App {
     palettes: Palettes,
     tool: Tool,
     simple: SimpleEntry,
+    speedy: SpeedyEntry,
+    letters: speedy::Letters,
     selecting: Selecting,
     /// Whether clicks in Simple Entry take notes out.
     erases: bool,
@@ -212,6 +215,8 @@ impl App {
             preferences,
             tool: Tool::Selection,
             simple: SimpleEntry::default(),
+            speedy: SpeedyEntry::default(),
+            letters: speedy::Letters::default(),
             selecting: Selecting::default(),
             erases: false,
             refusal: None,
@@ -250,6 +255,9 @@ impl App {
         let has_menu = egui::Popup::is_any_open(ui.ctx());
         let has_score = has_keys && !has_menu && score_has_focus;
         let writes = has_score && self.is_writing();
+        if has_score && self.is_speedy() {
+            self.press_speedy(ui.ctx());
+        }
         for press in keys::pressed(ui.ctx(), writes) {
             self.stay();
             self.press(press);
@@ -273,7 +281,7 @@ impl App {
 
         let is_writing = self.is_writing();
         let pointer = match self.tool {
-            _ if is_writing => Pointer::Write,
+            _ if is_writing || self.is_speedy() => Pointer::Write,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
             Tool::Selection if self.proof.is_none() => Pointer::Choose,
@@ -290,6 +298,11 @@ impl App {
         let draw = |pages: &[Page], hovered| {
             ink::of_simple_entry(document, pages, simple, erases, hovered)
         };
+        let frame = self.speedy.frame();
+        let draw_frame = |pages: &[Page], _: Option<canvas::Spot>| {
+            let ink = frame.map(|frame| ink::of_speedy_entry(document, pages, &frame));
+            ink.unwrap_or_default()
+        };
         let (editor, selecting) = (&self.editor, &self.selecting);
         let region = selecting.region(editor);
         let choose = |pages: &[Page], hovered: Option<canvas::Spot>| {
@@ -298,7 +311,8 @@ impl App {
             ink::of_selection(document, pages, region.as_ref(), target.as_ref())
         };
         let draw: Option<&canvas::Draw<'_>> = match pointer {
-            Pointer::Write => Some(&draw),
+            Pointer::Write if is_writing => Some(&draw),
+            Pointer::Write => Some(&draw_frame),
             Pointer::Choose => Some(&choose),
             _ => None,
         };
@@ -306,6 +320,8 @@ impl App {
             self.stay();
             if is_writing {
                 self.click(touch);
+            } else if self.is_speedy() {
+                self.click_speedy(touch);
             } else {
                 self.touch_selection(touch);
             }
@@ -525,11 +541,10 @@ impl App {
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
+        self.speedy.forget();
         self.selecting.forget();
         self.refusal = None;
-        if self.is_writing() {
-            self.simple.start(&self.editor);
-        }
+        self.start_tool();
         if !opened.warnings.is_empty() {
             self.notice = Some(Notice::Warnings(opened.warnings));
         }
@@ -555,27 +570,18 @@ impl App {
     }
 
     fn status(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            if let Some(name) = &self.opening {
-                ui.spinner();
-                let mut values = FluentArgs::new();
-                values.set("name", name.as_str());
-                ui.label(self.text.get_with("status-opening", &values));
-            } else {
-                let hint = self.refusal().unwrap_or(self.tool.hint());
-                ui.label(self.text.get(hint));
+        // From the right, so that the hint gets the room that is left.
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+        ui.allocate_ui_with_layout(size, layout, |ui| {
+            let mut values = FluentArgs::new();
+            values.set("percent", to_percent(self.canvas().scale()));
+            let zoom = self.text.get_with("status-zoom", &values);
+            if ui.add(egui::Button::new(zoom).frame(false)).clicked() {
+                self.run(ui.ctx(), Action::ZoomTo);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mut values = FluentArgs::new();
-                values.set("percent", to_percent(self.canvas().scale()));
-                let zoom = self.text.get_with("status-zoom", &values);
-                if ui.add(egui::Button::new(zoom).frame(false)).clicked() {
-                    self.run(ui.ctx(), Action::ZoomTo);
-                }
-                self.layers(ui);
-                if self.in_scroll_view() {
-                    return;
-                }
+            self.layers(ui);
+            if !self.in_scroll_view() {
                 ui.separator();
                 let mut values = FluentArgs::new();
                 values.set("number", self.page_view.current_page() + 1);
@@ -584,14 +590,36 @@ impl App {
                 if ui.add(egui::Button::new(page).frame(false)).clicked() {
                     self.run(ui.ctx(), Action::GoToPage);
                 }
-            });
+            }
+            let layout = egui::Layout::left_to_right(egui::Align::Center);
+            ui.with_layout(layout, |ui| self.hint(ui));
         });
+    }
+
+    /// Says what the tool does, or why it did nothing.
+    fn hint(&self, ui: &mut Ui) {
+        let hint = if let Some(name) = &self.opening {
+            ui.spinner();
+            let mut values = FluentArgs::new();
+            values.set("name", name.as_str());
+            self.text.get_with("status-opening", &values)
+        } else {
+            self.text.get(self.refusal().unwrap_or(self.tool.hint()))
+        };
+        ui.add(egui::Label::new(hint).truncate());
     }
 
     /// Chooses the layer to write in.
     fn layers(&mut self, ui: &mut Ui) {
-        if !self.is_writing() {
-            return;
+        let frame = self.speedy.frame().filter(|_| self.is_speedy());
+        let current = match frame {
+            Some(frame) => frame.layer,
+            None if self.is_writing() => self.simple.layer(),
+            None => return,
+        };
+        if let Some(frame) = frame {
+            ui.separator();
+            self.speedy_state(ui, frame);
         }
         ui.separator();
         // From the right.
@@ -599,10 +627,29 @@ impl App {
             let mut values = FluentArgs::new();
             values.set("number", layer + 1);
             let name = self.text.get_with("status-layer", &values);
-            let button = ui.selectable_label(self.simple.layer() == layer, name);
-            if button.clicked() {
+            let button = ui.selectable_label(current == layer, name);
+            if button.clicked() && frame.is_some() {
+                let stroke = SpeedyStroke::ToLayer(layer);
+                let result = self.speedy.press(&mut self.editor, stroke);
+                self.react(result);
+            } else if button.clicked() {
                 self.simple.choose_layer(layer);
             }
+        }
+    }
+
+    /// Shows the voice, and what the next length does besides.
+    fn speedy_state(&mut self, ui: &mut Ui, frame: Frame) {
+        let mut values = FluentArgs::new();
+        values.set("number", if frame.second { 2 } else { 1 });
+        ui.label(self.text.get_with("status-voice", &values));
+        if let Some(count) = self.speedy.tuplet() {
+            let mut values = FluentArgs::new();
+            values.set("count", count);
+            ui.label(self.text.get_with("status-tuplet", &values));
+        }
+        if self.speedy.inserts() {
+            ui.label(self.text.get("status-inserts"));
         }
     }
 

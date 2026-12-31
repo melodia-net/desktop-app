@@ -3,7 +3,7 @@
 
 use egui::{Context, ViewportCommand};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Changed, Editor, Reaction, Refusal, SimpleEntry, Stroke, look_up};
+use melodia_edit::{Changed, Editor, Place, Reaction, Refusal, SimpleEntry, Stroke, look_up};
 use melodia_model::{Alteration, Document, Grace};
 
 use crate::{
@@ -97,12 +97,25 @@ impl App {
         if self.proof.is_some() {
             return;
         }
-        if tool == Tool::SimpleEntry {
-            self.simple.start(&self.editor);
-            self.reveals = true;
-        } else if let Some(changed) = self.simple.finish(&mut self.editor) {
+        // The tool before may have left a measure without its rests.
+        let finished = [
+            self.simple.finish(&mut self.editor),
+            self.speedy.finish(&mut self.editor),
+        ];
+        for changed in finished.into_iter().flatten() {
             self.score_changed(changed);
         }
+        self.start_tool();
+    }
+
+    /// Brings the caret or the frame of a writing tool back.
+    pub(crate) fn start_tool(&mut self) {
+        if self.is_writing() {
+            self.simple.start(&self.editor);
+        } else if self.is_speedy() {
+            self.speedy.start(&self.editor);
+        }
+        self.reveals = true;
     }
 
     /// Does what keys ask for.
@@ -153,6 +166,11 @@ impl App {
         write: impl FnOnce(&mut SimpleEntry, &mut Editor) -> Result<Reaction, Refusal>,
     ) {
         let result = write(&mut self.simple, &mut self.editor);
+        self.react(result);
+    }
+
+    /// Shows and plays what came of writing.
+    pub(crate) fn react(&mut self, result: Result<Reaction, Refusal>) {
         self.reveals = true;
         self.refusal = result.as_ref().err().copied();
         let Ok(reaction) = result else {
@@ -184,6 +202,7 @@ impl App {
 
     fn stepped(&mut self, changed: Changed) {
         self.simple.refresh(&self.editor);
+        self.speedy.refresh(&self.editor);
         self.refusal = None;
         self.reveals = true;
         self.score_changed(changed);
@@ -221,10 +240,19 @@ impl App {
         if std::mem::take(&mut self.reveals) {
             let (document, pages) = (self.editor.document(), self.shown());
             let line = if self.is_writing() {
-                ink::place_of(document, pages, &self.simple)
+                let caret = self.simple.caret().map(|caret| caret.place);
+                let entry = self.simple.entry();
+                let place = caret.or_else(|| Some(look_up(document, entry?)?.0));
+                place.and_then(|place| ink::line_at(document, pages, place))
+            } else if self.is_speedy() {
+                let frame = self.speedy.frame();
+                frame.and_then(|frame| ink::line_at(document, pages, frame.place()))
             } else if self.is_selecting() {
                 let focus = self.selecting.focus();
-                focus.and_then(|focus| ink::end_of(document, pages, focus))
+                focus.and_then(|focus| {
+                    let place = Place::new(focus.staff, focus.measure, focus.from);
+                    ink::line_at(document, pages, place)
+                })
             } else {
                 None
             };
