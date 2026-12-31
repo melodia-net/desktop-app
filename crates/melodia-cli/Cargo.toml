@@ -12,5 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+melodia-audio.workspace = true
 melodia-finale.workspace = true
+melodia-formats.workspace = true
 melodia-model.workspace = true
+melodia-play.workspace = true

@@ -1,44 +1,99 @@
 //! Melodia on the command line: batch conversion, printing and checking.
 
-use std::process::ExitCode;
+mod wav;
 
+use std::error::Error;
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use melodia_audio::{Renderer, SoundBank};
 use melodia_finale::{Import, Reader};
+use melodia_formats::{MusicXmlOptions, read_musicxml};
 use melodia_model::Document;
 
 const HELP: &str = "\
-Usage: melodia-cli inspect FILE...
+Usage:
+  melodia-cli sound SCORE FILE.wav   Play a score into a sound file
+  melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
-Commands:
-  inspect  Read Finale files and tell what is in them, and what was left out";
+A score is a MusicXML or Finale file.";
+
+/// The instruments that come with Melodia.
+static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
+
+/// Frames per second in sound files, as on a CD.
+const RATE: u32 = 44_100;
+/// Seconds after the last note, in which it rings out.
+const ENDING: usize = 3;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    match arguments.split_first() {
-        Some((command, files)) if command == "inspect" && !files.is_empty() => {
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let result = match arguments[..] {
+        ["inspect", ref files @ ..] if !files.is_empty() => {
             let failed = files.iter().filter(|file| !inspect(file)).count();
-            ExitCode::from(u8::from(failed > 0))
+            return ExitCode::from(u8::from(failed > 0));
         }
-        Some((version, [])) if version == "--version" => {
-            println!("melodia-cli {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
-        }
+        ["sound", score, file] => sound(score.as_ref(), file.as_ref()),
         _ => {
-            eprintln!("{HELP}");
-            ExitCode::from(2)
+            println!("Melodia {}\n\n{HELP}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
         }
     }
+}
+
+/// Reads a score of any kind that Melodia knows.
+fn read(score: &Path) -> Result<Document, Box<dyn Error>> {
+    let extension = score.extension().unwrap_or_default();
+    if ["mus", "musx"]
+        .iter()
+        .any(|finale| extension.eq_ignore_ascii_case(finale))
+    {
+        return Ok(read_finale(score)?.document);
+    }
+    let import = read_musicxml(&std::fs::read(score)?, MusicXmlOptions::default())?;
+    Ok(import.document)
+}
+
+fn read_finale(file: &Path) -> Result<Import, Box<dyn Error>> {
+    let reader = Reader::find()?;
+    Ok(melodia_finale::import(&std::fs::read(file)?, &reader)?)
+}
+
+/// Plays the first piece of a score into a sound file.
+fn sound(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
+    let document = read(score)?;
+    let piece = document.pieces.first().ok_or("The score is empty")?;
+    let rendition = melodia_play::perform(piece, |_| true);
+
+    let mut bank = SoundBank::new(SOUNDS)?;
+    let mut renderer = Renderer::new(&mut bank, Arc::new(rendition.performance), RATE)?;
+    let mut frames = Vec::new();
+    let mut ending = ENDING * RATE as usize;
+    let (mut left, mut right) = ([0.0; 1024], [0.0; 1024]);
+    while ending > 0 {
+        renderer.render(&mut left, &mut right);
+        frames.extend(left.into_iter().zip(right));
+        if renderer.is_finished() {
+            ending = ending.saturating_sub(left.len());
+        }
+    }
+    std::fs::write(file, wav::stereo(&frames, RATE)?)?;
+    Ok(())
 }
 
 /// Prints what is in a file. False when it could not be read.
 fn inspect(file: &str) -> bool {
     println!("{file}");
-    let result = std::fs::read(file)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| {
-            let reader = Reader::find().map_err(|error| error.to_string())?;
-            melodia_finale::import(&bytes, &reader).map_err(|error| error.to_string())
-        });
-    match result {
+    match read_finale(file.as_ref()) {
         Ok(import) => {
             describe(&import);
             true

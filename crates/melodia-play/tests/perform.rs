@@ -1,0 +1,404 @@
+//! Plays small pieces and looks at the notes that come out.
+
+use std::time::Duration;
+
+use melodia_model::{
+    Alteration, Anchor, Articulation, ArticulationKind, Clef, Document, Dynamic, Entry, EntryId,
+    Expression, ExpressionKind, Fraction, Grace, Line, LineKind, LineStyle, Note, NoteValue,
+    PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, Tremolo,
+};
+use melodia_play::{Event, Performance, perform};
+
+/// A piece for one instrument at 120 quarter notes a minute, so that a quarter
+/// note takes 500 milliseconds.
+struct Score(Document);
+
+impl Score {
+    fn new(measures: usize) -> Self {
+        let clefs = [Clef::TREBLE, Clef::BASS];
+        Self(Document::with_instrument("Piano", &clefs, measures))
+    }
+
+    fn for_violin(measures: usize) -> Self {
+        let mut document = Document::with_instrument("Violin", &[Clef::TREBLE], measures);
+        document.pieces[0].instruments[0].sound = Sound::Program(40);
+        Self(document)
+    }
+
+    /// Adds a note, with C5 as 0, and lets the caller change it.
+    fn add(
+        &mut self,
+        staff: usize,
+        measure: usize,
+        step: Step,
+        value: NoteValue,
+        change: impl FnOnce(&mut Entry),
+    ) -> EntryId {
+        let (id, note) = (self.0.ids.next(), self.0.ids.next());
+        let pitch = Pitch::new(step, Alteration::NATURAL, 5);
+        let mut entry = Entry::chord(id, value, vec![Note::new(note, pitch)]);
+        change(&mut entry);
+        let piece = &mut self.0.pieces[0];
+        let staff = piece.staves[staff].id;
+        let layer = &mut piece.measures[measure].staff_mut(staff).layers[0];
+        layer.first.push(entry);
+        id
+    }
+
+    fn mark(&mut self, staff: usize, measure: usize, at: Fraction, kind: ExpressionKind) {
+        let id = self.0.ids.next();
+        let scope = Scope::Staff(self.0.pieces[0].staves[staff].id);
+        let expression = Expression {
+            id,
+            scope,
+            at,
+            kind,
+            placement: Placement::default(),
+            hidden: false,
+        };
+        self.0.pieces[0].measures[measure]
+            .expressions
+            .push(expression);
+    }
+
+    fn line(&mut self, kind: LineKind, start: EntryId, end: EntryId) {
+        let id = self.0.ids.next();
+        self.0.pieces[0].lines.push(Line {
+            id,
+            kind,
+            start: Anchor::Entry(start),
+            end: Anchor::Entry(end),
+            placement: Placement::default(),
+        });
+    }
+
+    fn articulate(&mut self, entry: &mut Entry, kind: ArticulationKind) {
+        entry.articulations.push(Articulation {
+            id: self.0.ids.next(),
+            kind,
+            placement: Placement::default(),
+        });
+    }
+
+    fn play(&self) -> Performance {
+        perform(&self.0.pieces[0], |_| true).performance
+    }
+
+    /// Key, start, length and velocity of every note, with times in
+    /// milliseconds.
+    fn notes(&self) -> Vec<(u8, u64, u64, u8)> {
+        let performance = self.play();
+        let mut notes = Vec::new();
+        for (index, event) in performance.events().iter().enumerate() {
+            let Event::NoteOn { key, velocity } = event.event else {
+                continue;
+            };
+            let end = performance.events()[index..]
+                .iter()
+                .find(|other| other.part == event.part && other.event == Event::NoteOff { key });
+            let end = end.expect("every note ends");
+            notes.push((key, ms(event.time), ms(end.time - event.time), velocity));
+        }
+        notes
+    }
+}
+
+fn ms(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).expect("short")
+}
+
+fn dynamic(dynamic: Dynamic) -> ExpressionKind {
+    ExpressionKind::Dynamic {
+        dynamic,
+        words: None,
+    }
+}
+
+#[test]
+fn notes_follow_the_rhythm() {
+    let mut score = Score::new(2);
+    score.add(0, 0, Step::C, NoteValue::Half, |_| {});
+    score.add(0, 0, Step::D, NoteValue::Half, |_| {});
+    score.add(1, 1, Step::E, NoteValue::Quarter, |_| {});
+    let expected = [(72, 0, 950, 75), (74, 1000, 950, 75), (76, 2000, 468, 75)];
+    assert_eq!(score.notes(), expected);
+}
+
+#[test]
+fn only_chosen_staves_are_heard() {
+    let mut score = Score::new(1);
+    score.add(0, 0, Step::C, NoteValue::Whole, |_| {});
+    score.add(1, 0, Step::E, NoteValue::Whole, |_| {});
+    let piece = &score.0.pieces[0];
+    let left = piece.staves[1].id;
+    let performance = perform(piece, |staff| staff == left).performance;
+    assert_eq!(performance.parts().len(), 1);
+    assert_eq!(performance.events().len(), 2);
+}
+
+#[test]
+fn tied_notes_are_struck_once() {
+    let tie = |entry: &mut Entry| entry.notes[0].tie = Some(Tie::default());
+    let mut score = Score::new(2);
+    score.add(0, 0, Step::C, NoteValue::Whole, tie);
+    score.add(0, 1, Step::C, NoteValue::Quarter, |_| {});
+    score.add(0, 1, Step::C, NoteValue::Quarter, |_| {});
+    let expected = [(72, 0, 2450, 75), (72, 2500, 468, 75)];
+    assert_eq!(score.notes(), expected);
+}
+
+#[test]
+fn articulations_and_slurs_change_the_length() {
+    let mut score = Score::new(1);
+    let first = score.add(0, 0, Step::C, NoteValue::Quarter, |_| {});
+    let last = score.add(0, 0, Step::D, NoteValue::Quarter, |_| {});
+    score.line(LineKind::Slur(LineStyle::Solid), first, last);
+    let mut marked = |kind| {
+        let mut articulated = Entry::rest(score.0.ids.next(), NoteValue::Quarter);
+        score.articulate(&mut articulated, kind);
+        let marks = articulated.articulations;
+        score.add(0, 0, Step::E, NoteValue::Quarter, |entry| {
+            entry.articulations = marks;
+        });
+    };
+    marked(ArticulationKind::Staccato);
+    marked(ArticulationKind::Accent);
+    let expected = [
+        (72, 0, 500, 75),
+        (74, 500, 468, 75),
+        (76, 1000, 250, 75),
+        (76, 1500, 468, 91),
+    ];
+    assert_eq!(score.notes(), expected);
+}
+
+#[test]
+fn a_dynamic_between_the_staves_is_for_both_hands() {
+    let mut score = Score::new(1);
+    score.add(0, 0, Step::C, NoteValue::Whole, |_| {});
+    score.add(1, 0, Step::E, NoteValue::Whole, |_| {});
+    score.mark(0, 0, Fraction::ZERO, dynamic(Dynamic::Pp));
+    let velocities: Vec<u8> = score.notes().iter().map(|note| note.3).collect();
+    assert_eq!(velocities, [36, 36]);
+}
+
+#[test]
+fn a_piano_crescendo_strikes_harder() {
+    let mut score = Score::new(2);
+    score.mark(0, 0, Fraction::ZERO, dynamic(Dynamic::P));
+    let first = score.add(0, 0, Step::C, NoteValue::Half, |_| {});
+    let last = score.add(0, 0, Step::D, NoteValue::Half, |_| {});
+    score.mark(0, 1, Fraction::ZERO, dynamic(Dynamic::F));
+    score.add(0, 1, Step::E, NoteValue::Half, |_| {});
+    score.line(LineKind::Crescendo, first, last);
+    let velocities: Vec<u8> = score.notes().iter().map(|note| note.3).collect();
+    assert_eq!(velocities, [49, 68, 88]);
+    assert!(
+        !score
+            .play()
+            .events()
+            .iter()
+            .any(|event| is_volume(event.event))
+    );
+}
+
+fn is_volume(event: Event) -> bool {
+    matches!(event, Event::Volume { .. })
+}
+
+#[test]
+fn a_violin_crescendo_grows_within_a_note() {
+    let mut score = Score::for_violin(3);
+    score.mark(0, 0, Fraction::ZERO, dynamic(Dynamic::P));
+    let first = score.add(0, 1, Step::C, NoteValue::Whole, |_| {});
+    score.mark(0, 2, Fraction::ZERO, dynamic(Dynamic::F));
+    score.add(0, 2, Step::D, NoteValue::Whole, |_| {});
+    score.line(LineKind::Crescendo, first, first);
+    // Struck as loud as it will get, but turned down at first.
+    let velocities: Vec<u8> = score.notes().iter().map(|note| note.3).collect();
+    assert_eq!(velocities, [88, 88]);
+    let performance = score.play();
+    let volumes: Vec<(u64, u8)> = performance
+        .events()
+        .iter()
+        .filter_map(|event| match event.event {
+            Event::Volume { level } => Some((ms(event.time), level)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(volumes[0], (2000, 78));
+    assert!(volumes.is_sorted(), "{volumes:?}");
+    // The end is at the second note at the latest.
+    let (time, level) = volumes[volumes.len() - 1];
+    assert!(time <= 4000 && level == 127, "{volumes:?}");
+}
+
+#[test]
+fn a_last_note_dies_away_softly() {
+    let mut score = Score::for_violin(1);
+    let only = score.add(0, 0, Step::C, NoteValue::Whole, |_| {});
+    score.line(LineKind::Diminuendo, only, only);
+    let performance = score.play();
+    let levels = performance.events().iter().map(|event| event.event);
+    let mut levels = levels.filter_map(|event| match event {
+        Event::Volume { level } => Some(level),
+        _ => None,
+    });
+    assert!(levels.next_back().unwrap() < 120);
+}
+
+#[test]
+fn only_the_end_of_a_tied_note_is_short() {
+    let mut score = Score::new(2);
+    score.add(0, 0, Step::C, NoteValue::Whole, |entry| {
+        entry.notes[0].tie = Some(Tie::default());
+    });
+    let mark = Articulation {
+        id: score.0.ids.next(),
+        kind: ArticulationKind::Staccato,
+        placement: Placement::default(),
+    };
+    score.add(0, 1, Step::C, NoteValue::Quarter, |entry| {
+        entry.articulations.push(mark);
+    });
+    assert_eq!(score.notes(), [(72, 0, 2250, 75)]);
+}
+
+#[test]
+fn another_voice_does_not_break_a_tie() {
+    let mut score = Score::new(2);
+    let half = score.add(1, 0, Step::C, NoteValue::Half, |_| {});
+    let quarter = score.add(1, 0, Step::C, NoteValue::Quarter, |_| {});
+    assert_ne!(half, quarter);
+    let piece = &mut score.0.pieces[0];
+    let (treble, bass) = (piece.staves[0].id, piece.staves[1].id);
+    let other = std::mem::take(&mut piece.measures[0].staff_mut(bass).layers[0]);
+    piece.measures[0].staff_mut(treble).layers[1] = other;
+    score.add(0, 0, Step::C, NoteValue::Whole, |entry| {
+        entry.notes[0].tie = Some(Tie::default());
+    });
+    score.add(0, 1, Step::C, NoteValue::Half, |_| {});
+    // The second voice strikes the key again, the second measure does not.
+    let starts: Vec<u64> = score.notes().iter().map(|note| note.1).collect();
+    assert_eq!(starts, [0, 1000]);
+}
+
+#[test]
+fn closing_grace_notes_come_before_the_barline() {
+    let mut score = Score::new(2);
+    score.add(0, 0, Step::C, NoteValue::Whole, |_| {});
+    score.add(0, 0, Step::B, NoteValue::Eighth, |entry| {
+        entry.grace = Some(Grace { slashed: true });
+    });
+    let notes = score.notes();
+    assert_eq!((notes[1].0, notes[1].1), (83, 1937));
+}
+
+#[test]
+fn a_repeat_lifts_the_pedal() {
+    let mut score = Score::new(1);
+    let only = score.add(0, 0, Step::C, NoteValue::Quarter, |_| {});
+    let last = score.add(0, 0, Step::D, NoteValue::Whole, |entry| {
+        entry.duration.value = NoteValue::Half;
+    });
+    score.line(LineKind::Pedal(PedalStyle::Symbols), only, last);
+    score.0.pieces[0].measures[0].repeat_end = Some(2);
+    let first = score.notes()[0];
+    assert_eq!((first.1, first.2), (0, 1500));
+}
+
+#[test]
+fn a_mark_for_one_hand_leaves_the_others_shared() {
+    let mut score = Score::new(3);
+    for measure in 0..3 {
+        for staff in 0..2 {
+            score.add(staff, measure, Step::C, NoteValue::Whole, |_| {});
+        }
+    }
+    score.mark(0, 0, Fraction::ZERO, dynamic(Dynamic::Pp));
+    score.mark(0, 1, Fraction::ZERO, dynamic(Dynamic::P));
+    score.mark(1, 1, Fraction::ZERO, dynamic(Dynamic::F));
+    score.mark(0, 2, Fraction::ZERO, dynamic(Dynamic::Mf));
+    let mut velocities: Vec<_> = score.notes().iter().map(|note| (note.1, note.3)).collect();
+    velocities.sort_unstable();
+    let expected = [
+        (0, 36),
+        (0, 36),
+        (2000, 49),
+        (2000, 88),
+        (4000, 75),
+        (4000, 75),
+    ];
+    assert_eq!(velocities, expected);
+}
+
+#[test]
+fn a_grace_note_before_a_crescendo_is_soft() {
+    let mut score = Score::for_violin(2);
+    score.mark(0, 0, Fraction::ZERO, dynamic(Dynamic::P));
+    score.add(0, 1, Step::B, NoteValue::Eighth, |entry| {
+        entry.grace = Some(Grace { slashed: true });
+    });
+    let first = score.add(0, 1, Step::C, NoteValue::Whole, |_| {});
+    score.line(LineKind::Crescendo, first, first);
+    let performance = score.play();
+    let events = performance.events();
+    assert!(is_volume(events[0].event), "{events:?}");
+    assert_eq!(events[0].time, events[1].time);
+}
+
+#[test]
+fn the_pedal_holds_notes() {
+    let mut score = Score::new(1);
+    let first = score.add(0, 0, Step::C, NoteValue::Quarter, |_| {});
+    let last = score.add(0, 0, Step::D, NoteValue::Quarter, |_| {});
+    score.add(1, 0, Step::E, NoteValue::Quarter, |_| {});
+    score.add(0, 0, Step::F, NoteValue::Quarter, |_| {});
+    score.line(LineKind::Pedal(PedalStyle::Symbols), first, last);
+    let ends: Vec<(u8, u64)> = score
+        .notes()
+        .iter()
+        .map(|note| (note.0, note.1 + note.2))
+        .collect();
+    assert_eq!(ends, [(72, 1000), (76, 1000), (74, 1000), (77, 1468)]);
+}
+
+#[test]
+fn grace_notes_come_before_the_beat_where_there_is_room() {
+    let grace = |entry: &mut Entry| entry.grace = Some(Grace { slashed: true });
+    let mut score = Score::new(2);
+    score.add(0, 0, Step::D, NoteValue::Eighth, grace);
+    score.add(0, 0, Step::C, NoteValue::Whole, |_| {});
+    score.add(0, 1, Step::D, NoteValue::Eighth, grace);
+    score.add(0, 1, Step::C, NoteValue::Whole, |_| {});
+    let starts: Vec<(u8, u64)> = score.notes().iter().map(|note| (note.0, note.1)).collect();
+    // A thirty-second note at this tempo takes 62.5 milliseconds.
+    assert_eq!(starts, [(74, 0), (72, 62), (74, 1937), (72, 2000)]);
+}
+
+#[test]
+fn a_tremolo_repeats_its_note() {
+    let mut score = Score::new(1);
+    score.add(0, 0, Step::C, NoteValue::Quarter, |entry| {
+        entry.tremolo = Some(Tremolo::Repeated(2));
+    });
+    let starts: Vec<u64> = score.notes().iter().map(|note| note.1).collect();
+    assert_eq!(starts, [0, 125, 250, 375]);
+}
+
+#[test]
+fn strings_pluck_until_arco() {
+    let mut score = Score::for_violin(3);
+    let words = |words| ExpressionKind::Technique(Text::plain(words));
+    score.mark(0, 1, Fraction::ZERO, words("pizz."));
+    score.mark(0, 2, Fraction::ZERO, words("arco"));
+    for measure in 0..3 {
+        score.add(0, measure, Step::C, NoteValue::Whole, |_| {});
+    }
+    let performance = score.play();
+    let sounds = performance.events().iter().filter_map(|event| {
+        let is_struck = matches!(event.event, Event::NoteOn { .. });
+        is_struck.then(|| performance.parts()[event.part].sound.program)
+    });
+    assert_eq!(sounds.collect::<Vec<_>>(), [40, 45, 40]);
+}

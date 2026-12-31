@@ -1784,8 +1784,11 @@ dependencies = [
 name = "melodia-cli"
 version = "0.0.0"
 dependencies = [
+ "melodia-audio",
  "melodia-finale",
+ "melodia-formats",
  "melodia-model",
+ "melodia-play",
 ]
 
 [[package]]
@@ -1839,6 +1842,9 @@ version = "0.0.0"
 [[package]]
 name = "melodia-play"
 version = "0.0.0"
+dependencies = [
+ "melodia-model",
+]
 
 [[package]]
 name = "melodia-render"
