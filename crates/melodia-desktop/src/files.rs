@@ -88,17 +88,19 @@ fn save(path: &Path, write: Write, inbox: &Inbox) {
         let first = (path.to_owned(), written.contents.as_slice());
         let others = beside(path, &written)?;
         for (path, contents) in std::iter::once(first).chain(others) {
-            replace(&path, contents).map_err(|error| {
-                Message::new(match error.kind() {
-                    ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => "save-denied",
-                    ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "save-full",
-                    _ => "save-unwritable",
-                })
-            })?;
+            replace(&path, contents).map_err(|error| reason(&error))?;
         }
         Ok(written.warnings)
     });
     inbox.saved(&name(path), full(path), result);
+}
+
+pub(crate) fn reason(error: &io::Error) -> Message {
+    Message::new(match error.kind() {
+        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => "save-denied",
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "save-full",
+        _ => "save-unwritable",
+    })
 }
 
 /// The files that belong beside the one that someone chose. Whoever agreed to
@@ -123,7 +125,7 @@ fn beside<'a>(path: &Path, written: &'a Written) -> Result<Vec<(PathBuf, &'a [u8
 
 /// Replaces a file in one step. Whatever goes wrong before that, even a power
 /// cut, leaves the old file as it was.
-fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn replace(path: &Path, contents: &[u8]) -> io::Result<()> {
     // Pressing Ctrl+S twice must not write one file from two threads.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
@@ -190,20 +192,20 @@ fn full(path: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    struct Folder(PathBuf);
+    pub(crate) struct Folder(pub(crate) PathBuf);
 
     impl Folder {
-        fn new(name: &str) -> Self {
+        pub(crate) fn new(name: &str) -> Self {
             let folder = format!("melodia-{name}-{}", std::process::id());
             let folder = std::env::temp_dir().join(folder);
             fs::create_dir_all(&folder).expect("a folder for the test");
             Self(folder)
         }
 
-        fn names(&self) -> Vec<String> {
+        pub(crate) fn names(&self) -> Vec<String> {
             let files = fs::read_dir(&self.0).expect("the folder");
             files
                 .map(|file| name(&file.expect("a file").path()))

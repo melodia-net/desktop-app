@@ -117,6 +117,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
                         languages,
                         saved,
                         files: Box::new(WebFiles),
+                        backups: None,
                         // Browsers print the PDF.
                         printers: None,
                         readers: Vec::new(),
