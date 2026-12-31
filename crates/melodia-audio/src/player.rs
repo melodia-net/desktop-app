@@ -55,6 +55,11 @@ impl Player {
         self.playing = false;
     }
 
+    /// Lets someone play along with the first part.
+    pub(crate) fn touch(&mut self, event: Event) {
+        self.synth.send(0, event);
+    }
+
     pub(crate) fn is_playing(&self) -> bool {
         self.playing
     }

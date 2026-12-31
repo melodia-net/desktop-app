@@ -30,7 +30,11 @@ mod theme;
 mod tool;
 mod writing;
 
-use std::sync::mpsc::Receiver;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+    mpsc::Receiver,
+};
 
 use action::Action;
 use canvas::{Canvas, Move, Pointer};
@@ -40,6 +44,7 @@ use fluent_bundle::FluentArgs;
 use melodia_edit::{Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke};
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
+use melodia_midi::{KeyEvent, Keyboards};
 use melodia_model::Document;
 use options::OptionsDialog;
 use palette::Palettes;
@@ -58,6 +63,12 @@ pub use keys::{KEYPAD, KEYPAD_CHARACTERS};
 /// The name of the product, as people see it.
 pub const NAME: &str = "Melodia";
 
+/// Hears of each key of a MIDI keyboard at once, on another thread.
+pub type KeyListener = Box<dyn Fn(KeyEvent) + Send + Sync>;
+
+/// Finds MIDI keyboards, and connects them to a listener.
+pub type FindKeyboards = Box<dyn FnOnce(KeyListener) -> Keyboards>;
+
 /// What the program around the app brings along.
 pub struct Setup {
     /// The languages that someone prefers, best first.
@@ -71,6 +82,8 @@ pub struct Setup {
     /// The instruments, as a SoundFont. Without them there are no play
     /// controls.
     pub sounds: Option<&'static [u8]>,
+    /// Looks for MIDI keyboards, where there can be any.
+    pub keyboards: Option<FindKeyboards>,
     /// Opens a made-up 100-page score, with the palettes and the dialog that
     /// still wait for editing. They change no music.
     pub interface_proof: bool,
@@ -113,6 +126,10 @@ pub struct App {
     reveals: bool,
     /// Plays the score, where there are sounds.
     player: Option<Player>,
+    keyboards: Option<Keyboards>,
+    /// Keys sound only while the window has the focus. Someone may be playing
+    /// for another program.
+    is_in_front: Arc<AtomicBool>,
     palettes: Palettes,
     tool: Tool,
     simple: SimpleEntry,
@@ -182,6 +199,24 @@ impl App {
         if let Some(player) = &mut player {
             player.show_new_score(&document);
         }
+        let hands = player.as_ref().map(Player::hands);
+        let listener_ctx = ctx.clone();
+        let is_in_front = Arc::new(AtomicBool::new(true));
+        let sounds = is_in_front.clone();
+        let listener: KeyListener = Box::new(move |event| {
+            if let Some(hands) = &hands {
+                match event {
+                    KeyEvent::Pressed { key, velocity } => {
+                        if sounds.load(Ordering::Relaxed) {
+                            hands.press(key, velocity);
+                        }
+                    }
+                    KeyEvent::Released { key } => hands.release(key),
+                }
+            }
+            listener_ctx.request_repaint();
+        });
+        let keyboards = setup.keyboards.map(|find| find(listener));
         Self {
             text: language(&preferences, &setup.languages),
             system_languages: setup.languages,
@@ -211,6 +246,8 @@ impl App {
             reveals: false,
             scroll_view: Canvas::new(Arrangement::Strips),
             player,
+            keyboards,
+            is_in_front,
             palettes: Palettes::new(proof, &preferences.palettes),
             preferences,
             tool: Tool::Selection,
@@ -244,8 +281,23 @@ impl App {
         self.files.load(path, self.inbox.clone());
     }
 
+    /// Does what goes on while the window is hidden too.
+    pub fn logic(&mut self, ctx: &egui::Context) {
+        let is_in_front = ctx.input(|input| input.viewport().focused);
+        self.is_in_front
+            .store(is_in_front.unwrap_or(true), Ordering::Relaxed);
+        if let Some(keyboards) = &mut self.keyboards {
+            // The keys are heard already. Writing them comes with the tools.
+            keyboards.take();
+        }
+        if let Some(player) = &mut self.player {
+            player.update_live(ctx);
+        }
+    }
+
     /// Shows one frame.
     pub fn ui(&mut self, ui: &mut Ui) {
+        self.logic(ui.ctx());
         self.receive(ui.ctx());
         self.take_dropped_files(ui.ctx());
         self.watch_closing(ui.ctx());
