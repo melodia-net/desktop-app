@@ -20,6 +20,7 @@ melodia-model.workspace = true
 melodia-text.workspace = true
 png.workspace = true
 vello_cpu.workspace = true
+zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [

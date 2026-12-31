@@ -28,7 +28,7 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-edit` | Commands, undo and redo, selection, clipboard, filters, transposition |
 | `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions. `Layouter` lays out only the systems that an edit changed |
 | `melodia-text` | Fonts, shaping and lyric hyphenation (Parley, HarfRust) |
-| `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF and printers. The app draws the same instructions on screen, as triangles that egui can show |
+| `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF, Word files and printers. The app draws the same instructions on screen, as triangles that egui can show |
 | `melodia-play` | Turns a score into a performance: tempo, dynamics, swing, repeats, human feel |
 | `melodia-audio` | Sound output, synthesizer, mixer, plug-in host connection |
 | `melodia-midi` | MIDI devices, recording and quantising, MIDI files |
@@ -123,7 +123,7 @@ Played keys go from the MIDI thread straight to the sound thread, with the instr
 | MNX | Read and write once it settles. The W3C group is still changing it, so it is not our own format |
 | MIDI files | Read and write |
 | PDF, SVG, PNG, WebP, JPEG, TIFF, EPS | Write. Needed for the book work |
-| Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
+| Word (`.docx`) | Write. Each page of music goes in as an SVG drawing with a PNG copy for older versions of Word, at its true size and without the white around it. The paper and margins of the Word page follow the score, so both look alike. The drawing uses only plain shapes, because Word knows less of SVG than browsers do. It is not editable as notes there. Checked against the published schema and in LibreOffice; how Word itself shows and prints it is still **(to prove)** |
 | Markdown | Write. Text with linked pictures |
 
 Work that is not saved is copied to the user's own data folder ten seconds after a change, by the program around the app. Each running program locks its copy, so a copy without a lock was left by a crash, and the next start offers it.
@@ -198,7 +198,14 @@ Pages accepts SHA-256 repositories, so the website is published straight from `w
 
 **CI.** Required before merging: formatting, Clippy, tests on Windows and Linux, the web build, and licence checks with cargo-deny. macOS builds and tests run on every change in a separate, non-required workflow. A failure on `main` opens or updates one issue, which we fix afterwards. Standard GitHub runners are free for public repositories.
 
-**Windows test build.** Every change on `main` becomes an unsigned installer, tried on a Windows machine and published as the `test-build` pre-release, always at the same address. It is made with Inno Setup from `packaging/windows`, which needs nothing inside the program. Velopack adds automatic updates, but version 1.2.161 depends on a `zip` release with published vulnerabilities, so it is to be looked at again for 1.0.
+**Windows test build.** Code on `main` that passed CI becomes an unsigned installer, tried on a Windows machine and published as the `test-build` pre-release, always at the same address. It is made with Inno Setup from `packaging/windows`, which needs nothing inside the program.
+
+**Automatic updates (APP-16).** Not before the installer is signed, because a program that replaces itself must know that the new one is genuine. How depends on where 1.0 is published:
+
+- **Microsoft Store:** it updates programs itself, so nothing is needed in Melodia.
+- **Signed installer of our own:** Velopack downloads and installs updates. Its stable version 1.2.161 depends on a `zip` release with published vulnerabilities. A preview of 1.3 uses a newer one, so wait for 1.3.
+
+Until then, a newer test build is installed by hand over the older one.
 
 **Installers.** A signed Windows installer with automatic updates. Unsigned apps get a strong Windows warning. The options are the Microsoft Store (free, no warning) and SignPath Foundation (free for open-source projects, by application). Microsoft's own signing service accepts individuals only in the USA and Canada. New signatures outside the Store still see warnings until they build a reputation. macOS will need a paid Apple developer account.
 

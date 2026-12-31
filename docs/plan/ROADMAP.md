@@ -101,7 +101,7 @@ The 50 T3 features complete Finale parity for specialist work: VST3 instruments,
 
 ## How we work
 
-- The Finale feature list is the master checklist. Every feature has a milestone and a state: planned, working, polished or deliberately left out.
+- The Finale feature list is the master checklist. Every feature has a milestone and a state in [FEATURES-BY-MILESTONE.md](FEATURES-BY-MILESTONE.md): planned, started, working, polished or deliberately left out.
 - One issue and one small pull request per piece of work, each with tests.
 - Engraving, editing, interface, sound and formats can progress in parallel after milestone 0, because they meet only at agreed boundaries.
 - Feedback from musicians decides the order inside a milestone.

@@ -15,10 +15,10 @@ use melodia_model::Document;
 
 const HELP: &str = "\
 Usage:
-  melodia-cli convert SCORE FILE     Turn a score into .pdf, .svg, .png,
-                                     .webp, .musicxml, .mxl or .melodia
-      --dpi NUMBER                   Pixels in an inch for .png and .webp,
-                                     300 if left out
+  melodia-cli convert SCORE FILE     Turn a score into .pdf, .docx, .svg,
+                                     .png, .webp, .musicxml, .mxl or .melodia
+      --dpi NUMBER                   Pixels in an inch for .png, .webp and
+                                     .docx, 300 if left out
       --music-font NAME              'Finale Maestro' or 'Bravura', instead of the
                                      font of the score
       --new-breaks                   Find new line and page breaks instead of

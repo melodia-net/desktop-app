@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use melodia_model::{
-    Insert, Layout, Length, Margins, PageFormat, PageHand, PageSide, PageText, PageTextKind, Piece,
-    PieceLayout, StaffId, SystemSettings, SystemStaff, SystemStart, TextContent,
+    Insert, Layout, Length, Margins, MeasureId, PageFormat, PageHand, PageSide, PageText,
+    PageTextKind, Piece, PieceLayout, StaffId, SystemSettings, SystemStaff, SystemStart,
+    TextContent,
 };
 
 use super::{Importer, evpu, offset, small, units};
@@ -58,9 +59,24 @@ impl Importer<'_> {
             if !in_piece.systems.is_empty() {
                 layout.blank_pages_after = blank_pages(part.pages.iter().rev());
             }
+            in_piece.measure_widths = self.widths(part);
         }
         layout.pieces.insert(piece.id, in_piece);
         self.page_texts(part, layout);
+    }
+
+    fn widths(&self, part: &Part) -> BTreeMap<MeasureId, Length> {
+        let score = self.score.measures.iter();
+        let own = part.widths.iter().map(|&[measure, width]| (measure, width));
+        score
+            .map(|measure| (measure.id, measure.width))
+            .chain(own)
+            .filter(|&(_, width)| width > 0)
+            .filter_map(|(measure, width)| {
+                let &index = self.places.get(&measure)?;
+                Some((self.measures[index].id, evpu(width)))
+            })
+            .collect()
     }
 
     fn page_format(&self, part: &Part, size: i64, layout: &mut Layout) {
@@ -90,7 +106,7 @@ impl Importer<'_> {
         part: &Part,
         staves: &[StaffId],
         page_size: i64,
-    ) -> BTreeMap<melodia_model::MeasureId, SystemSettings> {
+    ) -> BTreeMap<MeasureId, SystemSettings> {
         let mut result = BTreeMap::new();
         let starts_page = |system: i64| {
             let mut pages = part.pages.iter();
