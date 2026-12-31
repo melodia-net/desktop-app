@@ -417,3 +417,14 @@ fn drums_play_their_own_keys_and_cues_are_silent() {
     let keys: Vec<u8> = score.notes().iter().map(|note| note.0).collect();
     assert_eq!(keys, [38, 56]);
 }
+
+#[test]
+fn rests_at_the_end_count() {
+    let mut score = Score::new(4);
+    score.add(0, 0, Step::C, NoteValue::Whole, |_| {});
+    let piece = &score.0.pieces[0];
+    let all = perform(piece, |_| true);
+    assert_eq!(all.performance.end(), all.timeline.end());
+    let none = perform(piece, |_| false);
+    assert_eq!(none.performance.end(), Duration::from_secs(8));
+}

@@ -71,12 +71,13 @@ impl Player {
             let mut end = left.len();
             if self.playing {
                 self.send_events();
-                match self.performance.events().get(self.next) {
-                    Some(event) => {
-                        let wait = self.frame_at(event.time) - self.frame;
-                        end = usize::try_from(wait).map_or(end, |wait| end.min(done + wait));
-                    }
-                    None => self.playing = false,
+                let next = self.performance.events().get(self.next);
+                let next = next.map_or(self.performance.end(), |event| event.time);
+                let wait = self.frame_at(next).saturating_sub(self.frame);
+                if wait == 0 {
+                    self.playing = false;
+                } else {
+                    end = usize::try_from(wait).map_or(end, |wait| end.min(done + wait));
                 }
             }
             self.synth

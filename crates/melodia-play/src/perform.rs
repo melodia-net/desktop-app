@@ -187,7 +187,8 @@ impl Player<'_> {
             self.play_tones(staff, &tones);
         }
         Rendition {
-            performance: Performance::new(self.parts, self.notes, self.volumes),
+            performance: Performance::new(self.parts, self.notes, self.volumes)
+                .lasting(self.timeline.end()),
             timeline: self.timeline,
         }
     }

@@ -12,6 +12,9 @@ use winit::event_loop::EventLoop;
 /// Where the settings are kept in eframe's storage.
 const SETTINGS: &str = "settings";
 
+/// The instruments that come with Melodia.
+static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
+
 struct Desktop(melodia_app::App);
 
 impl eframe::App for Desktop {
@@ -60,6 +63,7 @@ fn main() -> eframe::Result {
                     saved,
                     files: Box::new(files::DesktopFiles::new(creation)),
                     readers: Vec::new(),
+                    sounds: Some(SOUNDS),
                     interface_proof: proof,
                 },
             );
