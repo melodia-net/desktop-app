@@ -289,7 +289,7 @@ fn marks_and_lines_come_back() {
         (LineKind::Crescendo, place(eighth), place(Fraction::WHOLE)),
         (
             LineKind::Octave(1),
-            place(Fraction::ZERO),
+            place(eighth),
             place(Fraction::new(1, 2)),
         ),
     ];
@@ -352,6 +352,8 @@ fn marks_and_lines_come_back() {
     }];
 
     let xml = write(&score);
+    // Saving again changes nothing, whatever starts at the same time.
+    assert!((0..8).all(|_| write(&score) == xml));
     // One and a half quarter notes at 66.5.
     assert!(xml.contains("<sound tempo=\"99.75\"/>"));
     let read = again(&score);

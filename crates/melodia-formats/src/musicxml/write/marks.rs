@@ -1,6 +1,6 @@
 //! Writes dynamics, tempo, texts, chord symbols and lines.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use melodia_model::{
     Anchor, ChordNote, ChordSymbol, Clef, Dynamic, EntryId, Expression, ExpressionKind, Fraction,
@@ -303,8 +303,8 @@ impl Part<'_, '_> {
 
     fn lines(&mut self, items: &mut BTreeMap<usize, Vec<Item>>) {
         let piece = self.writer.piece;
-        let mut on_notes: HashMap<&str, Vec<(&Line, EntryId, EntryId)>> = HashMap::new();
-        let mut in_time: HashMap<&str, Vec<(&Line, Moment, Moment)>> = HashMap::new();
+        let mut on_notes: BTreeMap<&str, Vec<(&Line, EntryId, EntryId)>> = BTreeMap::new();
+        let mut in_time: BTreeMap<&str, Vec<(&Line, Moment, Moment)>> = BTreeMap::new();
         for line in &piece.lines {
             if !self.is_here(line.start) {
                 continue;
