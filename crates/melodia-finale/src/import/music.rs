@@ -320,6 +320,8 @@ impl Importer<'_> {
             Some(false) => AccidentalDisplay::Hidden,
             _ if source.parentheses => AccidentalDisplay::Parenthesised,
             Some(true) => AccidentalDisplay::Shown,
+            // Finale takes a note at the end of a tie as known, whatever came before.
+            None if source.tie_from_nothing => AccidentalDisplay::Hidden,
             None => AccidentalDisplay::Auto,
         };
         if let Some(head) = &source.head {
@@ -361,20 +363,29 @@ impl Importer<'_> {
             Some(Mark::Articulations(kinds)) => {
                 for kind in kinds {
                     let id = self.ids.next();
-                    // Finale's own place for a rolled chord's line is on the notes,
-                    // so everyone moves it to where it belongs.
-                    let is_roll = matches!(kind, ArticulationKind::Arpeggio(_));
-                    if let Some(moved) = used.offset.filter(|_| !is_roll) {
-                        self.adjust(Element::Mark(id), Handle::Whole, moved);
+                    let mut placement = match used.above {
+                        Some(true) => Placement::Above,
+                        Some(false) => Placement::Below,
+                        None => Placement::Auto,
+                    };
+                    // Finale's own place for these is on the note, so everyone
+                    // moves them to where they belong.
+                    let is_beside = matches!(
+                        kind,
+                        ArticulationKind::Arpeggio(_)
+                            | ArticulationKind::BreathMark
+                            | ArticulationKind::Caesura
+                    );
+                    if let Some(moved) = used.offset.filter(|_| !is_beside) {
+                        let usual = self.usual.marks.get(&used.def);
+                        let moved = beyond(moved, usual.copied().unwrap_or_default());
+                        let element = Element::Mark(id);
+                        placement = self.adjust_or_turn(element, moved, placement);
                     }
                     entry.articulations.push(Articulation {
                         id,
                         kind,
-                        placement: match used.above {
-                            Some(true) => Placement::Above,
-                            Some(false) => Placement::Below,
-                            None => Placement::Auto,
-                        },
+                        placement,
                         joins_below: false,
                     });
                 }
@@ -385,6 +396,29 @@ impl Importer<'_> {
 
     pub(super) fn adjust(&mut self, element: Element, handle: Handle, moved: exchange::Offset) {
         self.adjustments.set(element, handle, offset(moved));
+    }
+
+    /// Moves something at a note. When it was moved so far that it is on the
+    /// other side, that side is what counts.
+    fn adjust_or_turn(
+        &mut self,
+        element: Element,
+        [x, y]: exchange::Offset,
+        placement: Placement,
+    ) -> Placement {
+        // A space and a half.
+        const FAR: i64 = 36;
+        if y.abs() > FAR {
+            return if y > 0 {
+                Placement::Above
+            } else {
+                Placement::Below
+            };
+        }
+        if [x, y] != [0, 0] {
+            self.adjust(element, Handle::Whole, [x, y]);
+        }
+        placement
     }
 
     /// The tuplets of a layer, by the entry they start on.
@@ -401,7 +435,7 @@ impl Importer<'_> {
                     let entry = layer.entries.get(order);
                     entry.is_some_and(|entry| entry.grace.is_none())
                 });
-            let (Some(first), Some(tuplet)) = (first, tuplet(source)) else {
+            let (Some(first), Some(mut tuplet)) = (first, tuplet(source)) else {
                 self.lose(Loss::Tuplet);
                 continue;
             };
@@ -424,12 +458,60 @@ impl Importer<'_> {
             if let Some(moved) = source.offset {
                 let order = small(i64::try_from(here.written.len()).unwrap_or(0));
                 let entry = self.entries[&layer.entries[first].id];
-                self.adjust(Element::Tuplet(entry, order), Handle::Whole, moved);
+                let moved = beyond(moved, self.usual.tuplet);
+                let element = Element::Tuplet(entry, order);
+                tuplet.placement = self.adjust_or_turn(element, moved, tuplet.placement);
             }
             here.written.push(tuplet);
         }
         result
     }
+}
+
+/// The offsets that nobody chose. A file keeps the distance that all tuplets
+/// have, or all marks of a kind, with each of them.
+#[derive(Default)]
+pub(super) struct Usual {
+    tuplet: exchange::Offset,
+    /// By the number of the kind.
+    marks: HashMap<i64, exchange::Offset>,
+}
+
+impl Usual {
+    pub(super) fn new(score: &exchange::Score) -> Self {
+        let layers = || score.cells.iter().flat_map(|cell| &cell.layers);
+        let tuplets = layers().flat_map(|layer| &layer.tuplets);
+        let mut kinds: HashMap<i64, Vec<exchange::Offset>> = HashMap::new();
+        let entries = layers().flat_map(|layer| &layer.entries);
+        for used in entries.flat_map(|entry| &entry.articulations) {
+            let offsets = kinds.entry(used.def).or_default();
+            offsets.push(used.offset.unwrap_or_default());
+        }
+        let marks = kinds.into_iter();
+        Self {
+            // Finale's own distance.
+            tuplet: most_common(tuplets.filter_map(|tuplet| tuplet.offset)).unwrap_or([0, 18]),
+            marks: marks
+                .filter_map(|(kind, offsets)| Some((kind, most_common(offsets.into_iter())?)))
+                .collect(),
+        }
+    }
+}
+
+/// The offset that at least three and more than half of them have.
+fn most_common(offsets: impl Iterator<Item = exchange::Offset>) -> Option<exchange::Offset> {
+    let mut counts: HashMap<exchange::Offset, usize> = HashMap::new();
+    let mut all = 0;
+    for offset in offsets {
+        *counts.entry(offset).or_default() += 1;
+        all += 1;
+    }
+    let (offset, count) = counts.into_iter().max_by_key(|&(_, count)| count)?;
+    (count >= 3 && count * 2 > all).then_some(offset)
+}
+
+const fn beyond([x, y]: exchange::Offset, usual: exchange::Offset) -> exchange::Offset {
+    [x - usual[0], y - usual[1]]
 }
 
 /// What a staff has at the measure that is being read.

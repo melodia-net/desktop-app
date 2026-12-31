@@ -6,6 +6,10 @@ use crate::bar::Context;
 use crate::ink::{Profile, sp};
 use crate::{PathStep, Point};
 
+/// The distance between the ends of a curve that the sideways places of its
+/// controls are measured against. Finale uses the same.
+const CURVE_WIDTH: Length = Length::from_evpu(2048);
+
 /// A curve with one bow, from left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Curve {
@@ -87,13 +91,27 @@ impl Curve {
     }
 
     /// Gives the curve the shape that was made by hand. The controls are
-    /// measured from the ends.
+    /// measured from the ends, along the line between them and away from it.
     pub(crate) fn shape(&mut self, by_hand: &ByHand) {
-        if let Some(offset) = by_hand.control_start {
-            self.control_start = self.start.moved(offset);
+        let (dx, dy) = (self.end.x - self.start.x, self.end.y - self.start.y);
+        let square = |length: Length| i64::from(length.units()).pow(2).unsigned_abs();
+        let length = (square(dx) + square(dy)).isqrt();
+        let Ok(length @ 1..) = i32::try_from(length) else {
+            return;
+        };
+        let from = |end: Point, by: Offset| {
+            let share = |side: Length| side.scale(by.x.units(), CURVE_WIDTH.units());
+            let away = |side: Length| by.y.scale(side.units(), length);
+            Point {
+                x: end.x + share(dx) - away(dy),
+                y: end.y + share(dy) + away(dx),
+            }
+        };
+        if let Some(by) = by_hand.control_start {
+            self.control_start = from(self.start, by);
         }
-        if let Some(offset) = by_hand.control_end {
-            self.control_end = self.end.moved(offset);
+        if let Some(by) = by_hand.control_end {
+            self.control_end = from(self.end, by);
         }
     }
 

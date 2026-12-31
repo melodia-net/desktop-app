@@ -431,10 +431,13 @@ pub enum Handle {
     Start,
     /// The end, the right end, or the tip of a stem.
     End,
-    /// The first control point of a slur or tie, measured from its start. See
+    /// The first control point of a slur or tie, measured from its start:
+    /// `x` along the line to the other end, as if that were 2048 EVPU away,
+    /// and `y` away from that line. So the shape follows the notes. See
     /// [`Adjustments`](crate::Adjustments).
     ControlStart,
-    /// The second control point of a slur or tie, measured from its end.
+    /// The second control point of a slur or tie, measured from its end in the
+    /// same way.
     ControlEnd,
     /// The distance between the two sides, as of a hairpin.
     Opening,
