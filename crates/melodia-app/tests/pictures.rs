@@ -19,7 +19,7 @@ impl melodia_app::Printers for Office {
 
     fn set_up(&self, _printer: &str, _page: (melodia_model::Length, melodia_model::Length)) {}
 
-    fn print(&self, _job: melodia_app::PrintJob, _inbox: melodia_app::Inbox) {}
+    fn print(&self, _: &str, _jobs: Vec<melodia_app::PrintJob>, _inbox: melodia_app::Inbox) {}
 }
 
 /// A program that ended while someone wrote the quartet.
@@ -222,6 +222,51 @@ fn pictures() {
         window.key_press_modifiers(Modifiers::COMMAND, Key::O);
         window.run();
         window.key_press_modifiers(Modifiers::COMMAND, Key::P);
+    });
+    let with_parts = |window: &mut Window, language: &str| {
+        let (document, manage, generate) = if language == "fr" {
+            ("Document", "Gérer les parties…", "Générer les parties")
+        } else {
+            ("Document", "Manage Parts…", "Generate Parts")
+        };
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label(document).click();
+        window.run();
+        window.get_by_label(manage).click();
+        window.run();
+        window.get_by_label(generate).click();
+        window.run();
+    };
+    let manage = Picture {
+        name: "manage-parts",
+        ..quartet
+    };
+    take(&manage, |window| with_parts(window, "en"));
+    let part = Picture {
+        name: "part-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&part, |window| {
+        with_parts(window, "fr");
+        window.get_by_label("OK").click();
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Period);
+        window.run();
+        window.get_by_label("Violin 1").click();
+    });
+    let print_parts = Picture {
+        name: "print-parts",
+        ..quartet
+    };
+    take(&print_parts, |window| {
+        with_parts(window, "en");
+        window.get_by_label("OK").click();
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::P);
+        window.run();
+        window.get_by_label("Score and parts").click();
     });
     let info = Picture {
         name: "file-info",

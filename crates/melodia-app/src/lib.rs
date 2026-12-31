@@ -690,6 +690,7 @@ impl App {
         (self.edited, self.strips_are_old) = (None, false);
         self.layout = file::score_of(&opened.document);
         (self.last_layout, self.parts_dialog) = (None, None);
+        self.print_dialog.forget_parts();
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
