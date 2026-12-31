@@ -6,10 +6,13 @@ use std::{cell::RefCell, rc::Rc};
 
 use common::{Disk, setup};
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable as _},
+};
 use melodia_app::{App, Inbox, PrintJob, Printers, Setup};
-use melodia_formats::read_melodia;
-use melodia_model::{Document, Length};
+use melodia_formats::{read_melodia, write_melodia};
+use melodia_model::{Document, Element, Handle, Length, Offset};
 
 type Window = Harness<'static, Option<App>>;
 
@@ -273,4 +276,57 @@ fn speaks_french() {
     click(&mut window, "Générer les parties");
     click(&mut window, "OK");
     assert!(is_open(&window, "Conducteur"));
+}
+
+#[test]
+fn moved_items_of_a_part_follow_the_score_again() {
+    let (mut window, disk, _) = with_parts();
+    let mut document = saved(&mut window, &disk);
+    let stem = Element::Stem(document.pieces[0].entries().next().expect("a note").2.id);
+    let by = |evpu| Offset {
+        x: Length::ZERO,
+        y: Length::from_evpu(evpu),
+    };
+    document.layouts[0]
+        .adjustments
+        .set(stem, Handle::End, by(8));
+    document.layouts[1]
+        .adjustments
+        .set(stem, Handle::End, by(20));
+    let file = write_melodia(&document, "").expect("a file");
+    disk.0.borrow_mut().push(("moved.melodia".to_owned(), file));
+    press(&mut window, Modifiers::COMMAND, Key::O);
+
+    // The score has nothing that it could follow.
+    let item = "Link Moved Items to Score Again";
+    click(&mut window, "Document");
+    assert!(window.get_by_label(item).accesskit_node().is_disabled());
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    press(&mut window, CTRL_ALT, Key::Period);
+    click(&mut window, "Document");
+    click(&mut window, item);
+    let document = saved(&mut window, &disk);
+    let own = |index: usize| document.layouts[index].adjustments.get(stem, Handle::End);
+    assert_eq!([0, 1].map(own), [Some(by(8)), None]);
+}
+
+#[test]
+fn a_part_is_printed_as_a_booklet() {
+    let (mut window, _, paper) = with_parts();
+    let print = |window: &mut Window, sides: &str| {
+        press(window, Modifiers::COMMAND, Key::P);
+        for (name, choice) in [
+            ("Pages on the paper", "Booklet, on the same paper (smaller)"),
+            ("Odd or even", sides),
+        ] {
+            window.get_by_role_and_label(Role::ComboBox, name).click();
+            window.run();
+            window.get_by_role_and_label(Role::Button, choice).click();
+            window.run();
+        }
+        click(window, "OK");
+        paper.0.borrow_mut().pop().expect("a print").2
+    };
+    assert_eq!(print(&mut window, "All pages"), 2, "one sheet");
+    assert_eq!(print(&mut window, "Even pages only"), 1, "its back");
 }

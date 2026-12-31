@@ -4,11 +4,11 @@ use melodia_model::{LyricConnection, LyricLine};
 
 use super::*;
 
-const VERSE: LyricLine = LyricLine::Verse(1);
+pub(super) const VERSE: LyricLine = LyricLine::Verse(1);
 
 /// The words of a line, each at its note: `-` after a hyphen, `_` after a word
 /// that is held, `|` where such a line ends, and `.` without a syllable.
-fn sung(editor: &Editor, line: LyricLine) -> String {
+pub(super) fn sung(editor: &Editor, line: LyricLine) -> String {
     let piece = &editor.document().pieces[0];
     let entries = piece.entries().map(|(_, _, entry)| {
         let Some(own) = entry.lyrics.iter().find(|own| own.line == line) else {
@@ -26,7 +26,7 @@ fn sung(editor: &Editor, line: LyricLine) -> String {
 }
 
 /// Types words from the first note on. Every space and hyphen goes on.
-fn sing(editor: &mut Editor, words: &str) -> LyricTyping {
+pub(super) fn sing(editor: &mut Editor, words: &str) -> LyricTyping {
     let entry = entry_at(editor, 0, 0);
     let mut typing = LyricTyping::start(editor.document(), entry, VERSE).unwrap();
     type_on(editor, &mut typing, words);

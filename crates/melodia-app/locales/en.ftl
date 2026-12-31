@@ -1,7 +1,9 @@
 menu-file = File
 menu-edit = Edit
+menu-utilities = Utilities
 menu-document = Document
 menu-view = View
+menu-lyrics = Lyrics
 menu-window = Window
 menu-help = Help
 
@@ -77,6 +79,8 @@ score-label = Score
 
 key-page-up = Page Up
 key-page-down = Page Down
+key-arrow-up = Up
+key-arrow-down = Down
 key-home = Home
 key-end = End
 key-backspace = Backspace
@@ -96,6 +100,43 @@ typing-lyric = { $kind ->
     [section] Syllable, section { $number }
 }
 typing-chord = Chord symbol
+lyrics-window = Lyrics Window
+lyrics-text = { $kind ->
+   *[verse] Words of verse { $number }
+    [chorus] Words of chorus { $number }
+    [section] Words of section { $number }
+}
+lyrics-click = Click Assignment
+lyrics-click-help = Click a note to give it the next word. Ctrl+click goes on until no word is left.
+lyrics-waiting = { $count ->
+    [0] { "" }
+    [one] 1 syllable without a note
+   *[other] { $count } syllables without a note
+}
+lyrics-later = Move Words Right from Here
+lyrics-later-gap = Move Words Right up to the Next Free Note
+lyrics-earlier = Move Words Left to Here
+lyrics-earlier-gap = Move Words Left up to the Next Free Note
+lyrics-number = Include Lyric Number
+lyrics-auto-number = Auto-Number
+lyrics-number-verses = Verses
+lyrics-number-choruses = Choruses
+lyrics-number-sections = Sections
+lyrics-text-side = Justification
+lyrics-text-left = Left Edge of the Syllable
+lyrics-text-centre = Middle of the Syllable
+lyrics-text-right = Right Edge of the Syllable
+lyrics-note-side = Alignment
+lyrics-note-left = Left of the Note
+lyrics-note-centre = Middle of the Note
+lyrics-note-right = Right of the Note
+lyrics-usual-place = Usual Place
+lyrics-clone = { $kind ->
+   *[verse] Clone Verse { $number } to
+    [chorus] Clone Chorus { $number } to
+    [section] Clone Section { $number } to
+}
+lyrics-staff = { $name } (staff { $number })
 status-voice = Voice { $number }
 status-tuplet = Next: tuplet of { $count }
 status-inserts = Insert
@@ -131,6 +172,7 @@ refusal-gone = This is no longer in the score.
 refusal-too-long = There is no room for this in the measure.
 refusal-out-of-range = This note is too high or too low.
 refusal-not-possible = That does not work here.
+refusal-no-words = No word is left for this note. Type more in the Lyrics window.
 refusal-no-chord = A chord symbol starts with a letter from A to G. N.C. means no chord.
 
 ask-save-title = Save changes?
@@ -225,6 +267,11 @@ print-only = What is open: { $name }
 print-all = Score and parts
 print-each = Copies of each (0 leaves it out):
 print-no-copies = Nothing would be printed. Give one of them a copy.
+print-sheets = Pages on the paper
+print-single = One on each side
+print-booklet = Booklet, on the same paper (smaller)
+print-booklet-full = Booklet, on paper twice as large
+print-booklet-how = Fold all sheets together in the middle. If the printer can only print on one side, print the odd pages first, turn the paper over and print the even pages.
 print-sides = Odd or even
 print-both = All pages
 print-odd = Odd pages only
@@ -381,6 +428,7 @@ part-last = Last Viewed Part
 part-score = Score
 part-unnamed = Unnamed part
 parts-manage = Manage Parts…
+part-link-again = Link Moved Items to Score Again
 parts-title = Manage Parts
 parts-list = Parts
 parts-none = There are no parts yet. Generate Parts makes one for each instrument.
@@ -395,6 +443,65 @@ parts-piece = Piece { $number }
 parts-staff = Staff { $number }
 parts-staff-of = { $name } (staff { $number })
 parts-without-staves = Each part needs at least one staff.
+
+layout-fit = Fit Measures…
+layout-lock = Lock Systems
+layout-unlock = Unlock Systems
+layout-up = Move measures to the previous system
+layout-down = Move measures to the next system
+layout-renew = Update and Unlock Layout
+layout-page-break = Start a new page here
+layout-blank-pages = Blank Pages…
+layout-space = Space Systems Evenly
+hint-page-layout = Page Layout: drag systems up, down or by their ends, or double-click one for numbers
+hint-resize = Resize: click a system to make it, or all music, larger or smaller
+resize-title = Resize
+system-title = System
+system-distance = Distance from the music above
+system-left = Indent on the left
+system-right = Indent on the right
+system-size = Size of the system
+system-for = Use for
+system-only = This system
+system-page = All systems on this page
+system-rest = This system and all after it
+system-all = All systems
+system-wrong = This leaves no room for the music.
+ask-measures-title = Fit Measures
+ask-measures = Measures on each line:
+ask-measures-chosen-title = Fit Selected Measures
+ask-measures-chosen = Measures on each line:
+ask-blank-before-title = Blank Pages
+ask-blank-before = Before the selected measure:
+ask-blank-after-title = Blank Pages
+ask-blank-after = After the music:
+status-locked = These systems keep their measures now. U unlocks them.
+status-unlocked = Measures flow freely between these systems again.
+status-renewed = All systems are laid out anew.
+page-format = Page Format…
+page-format-title = Page Format
+page-paper = Paper
+page-custom = Custom
+page-portrait = Portrait
+page-landscape = Landscape
+page-width = Width
+page-height = Height
+page-size = Size of the music
+page-indent = Indent of the first system
+page-format-for = Use for
+page-format-open = What is open
+page-format-parts = All parts
+page-format-all = Score and all parts
+page-format-wrong = With these margins, there is no room for music on the page.
+margins = Margins
+margins-right-pages = Margins of right pages
+margins-left-pages = Margins of left pages
+margins-differ = Left pages have other margins
+margins-first = Other top margin on the first page
+margin-top = Top
+margin-bottom = Bottom
+margin-left = Left
+margin-right = Right
 
 document-options = Document Options…
 document-options-title = Document Options

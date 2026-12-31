@@ -55,6 +55,7 @@ impl App {
         match choice {
             Choice::Tool(tool) => self.tool == tool,
             Choice::Duration(duration) => self.simple.value == duration.value(),
+            Choice::Shape(shape) => self.shape == shape,
             Choice::Modifier(modifier) => match modifier {
                 Modifier::Dot => extras.dots > 0,
                 Modifier::Rest => extras.rest,
@@ -75,6 +76,10 @@ impl App {
         let extras = &mut self.simple.extras;
         match choice {
             Choice::Tool(tool) => return self.pick_tool(tool),
+            Choice::Shape(shape) => {
+                self.shape = shape;
+                return self.pick_tool(Tool::SmartShape);
+            }
             Choice::Duration(duration) => {
                 self.simple.value = duration.value();
                 self.erases = false;
@@ -212,6 +217,7 @@ impl App {
                 self.put_on_notes(what, entry.into_iter().collect(), Placement::Auto);
             }
             (_, Some(Meaning::Expression(kind))) => self.express(kind.into(), vec![corner]),
+            (_, Some(Meaning::Line(_))) => {}
             (_, Some(Meaning::Signature(signature))) => self.sign_at(&signature, place),
         }
     }
@@ -371,6 +377,15 @@ impl App {
 
     /// Lays out what is about to be shown, if it was edited. The other view waits
     /// until someone looks at it.
+    /// Lays out what changed since the last time.
+    pub(crate) fn update_pages(&mut self) {
+        if let Some(edited) = self.edited.take() {
+            let document = self.editor.document();
+            let changed = self.pages.update(document, self.layout, &edited);
+            self.page_view.show_edited(&changed, self.pages.all().len());
+        }
+    }
+
     pub(crate) fn lay_out(&mut self) {
         self.keep_to_layout();
         let document = self.editor.document();
@@ -387,9 +402,8 @@ impl App {
             self.scroll_view.show_edited(&changed, count);
             self.strips = new;
             self.strips_are_old = false;
-        } else if !scroll && let Some(edited) = self.edited.take() {
-            let changed = self.pages.update(document, self.layout, &edited);
-            self.page_view.show_edited(&changed, self.pages.all().len());
+        } else if !scroll {
+            self.update_pages();
         }
         if std::mem::take(&mut self.reveals) {
             let (document, pages) = (self.editor.document(), self.shown());
@@ -525,6 +539,9 @@ impl App {
     pub(crate) fn refusal(&self) -> Option<&'static str> {
         if self.is_no_chord() {
             return Some("refusal-no-chord");
+        }
+        if self.has_no_words() {
+            return Some("refusal-no-words");
         }
         Some(match self.refusal? {
             Refusal::Gone => "refusal-gone",

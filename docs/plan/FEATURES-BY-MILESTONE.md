@@ -11,10 +11,10 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
-| Milestone 1: Open and look | 37 | 23 | 0 |
+| Milestone 1: Open and look | 38 | 22 | 0 |
 | Milestone 2: Write a piece | 12 | 19 | 12 |
-| Milestone 3: Everyday work | 6 | 3 | 29 |
-| Milestone 4: Book | 3 | 2 | 23 |
+| Milestone 3: Everyday work | 10 | 6 | 22 |
+| Milestone 4: Book | 4 | 2 | 22 |
 | Milestone 5: Windows 1.0 | 3 | 5 | 26 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
@@ -71,7 +71,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-01 | Page size, portrait and landscape, custom sizes | T1 | S | working |
 | PAG-02 | Page margins: all pages, one page, **different left and right pages**, first page | T1 | M | working |
 | PAG-03 | System margins, distances, indents, for the first and later systems | T1 | M | working |
-| PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | started |
+| PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | working |
 | PAG-10 | Automatic layout, or update only when asked | T1 | M | started |
 | PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | working |
 | PLY-01 | Play, pause, stop, from any measure, for chosen staves, with a moving cursor | T1 | L | working |
@@ -152,9 +152,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | MRK-06 | Expression designer: text with music symbols, enclosure, position and playback effect | T2 | M | |
 | TXT-02 | Rich text: font, size, style, superscript, baseline, tracking, line spacing, justification, music symbols inside text | T1 | L | |
 | TXT-07 | Lyrics typed directly into the score, with hyphens and extensions | T1 | L | working |
-| TXT-08 | Lyrics window with verses, choruses and sections; click-assign to notes | T2 | M | |
-| TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | |
-| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | working |
+| TXT-08 | Lyrics window with verses, choruses and sections; click-assign to notes | T2 | M | working |
+| TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | started |
+| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | started |
 | ENG-03 | Note, beat and time-signature spacing, for the score, a part or a region | T2 | M | |
 | ENG-10 | **Special Tools:** 18 ways to adjust notes, noteheads, accidentals, stems, beams, ties and dots by hand | T2 | L | |
 | OPT-01 | Accidentals, augmentation dots, stems, flags, notes and rests | T1 | M | |
@@ -163,14 +163,14 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | OPT-04 | Music spacing, layers, alternate notation, piano braces and brackets | T1 | M | |
 | OPT-05 | Fonts for every kind of element | T1 | M | |
 | OPT-06 | Text, lyrics, chords | T1 | S | |
-| PAG-04 | Reduce or enlarge a page, system, staff or note | T1 | M | |
-| PAG-06 | Fit measures: a set number per line | T1 | S | |
-| PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | |
-| PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | |
-| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | |
+| PAG-04 | Reduce or enlarge a page, system, staff or note | T1 | M | started |
+| PAG-06 | Fit measures: a set number per line | T1 | S | working |
+| PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | working |
+| PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | working |
+| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | started |
 | PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | working |
 | PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | started |
-| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | started |
+| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | working |
 | PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | working |
 | PRT-06 | Switch between score and parts by shortcut | T2 | S | working |
 | IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | working |
@@ -187,7 +187,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | ENG-13 | Handwritten and jazz look | T2 | S | |
 | OPT-08 | **Libraries:** save and load articulations, expressions, chords, clefs, staff styles, shapes, page formats, spacing, percussion layouts and options between documents | T2 | L | |
 | OPT-09 | Save a whole look as a style and apply it to an existing document. *Clearer than Finale's library files* | T2 | M | |
-| PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | |
+| PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | working |
 | IO-04 | Convert a whole folder of Finale files | T2 | S | |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M | |
 | IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | started |

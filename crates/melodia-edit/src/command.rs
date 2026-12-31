@@ -2,13 +2,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::{
-    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, PartEdit, Place,
-    Region, WordEdit,
+    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, NewLine,
+    PartEdit, Place, Region, WordEdit,
 };
 use melodia_model::{
     AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
-    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NoteId, Pitch, Placement,
-    StaffId, StemDirection, Tie, TimeSignature, Tremolo, Tuplet,
+    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NoteId, PageFormat, Pitch,
+    Placement, StaffId, StemDirection, Tie, TimeSignature, Tremolo, Tuplet,
 };
 
 /// A change to a score.
@@ -122,6 +122,8 @@ pub enum Command {
         /// What to change.
         edit: LayoutEdit,
     },
+    /// Gives the score or parts other pages.
+    SetPages(Vec<(LayoutId, PageFormat)>),
     /// Makes this the list of linked parts, in this order. One that is not in
     /// it goes away, but its music stays in the score. See
     /// [`parts`](crate::parts) and [`missing_parts`](crate::missing_parts).
@@ -177,14 +179,17 @@ pub enum Command {
         /// What to write.
         expression: NewExpression,
     },
-    /// Changes articulations or expressions.
+    /// Writes slurs, hairpins and other lines. Notes that come under an octave
+    /// line stay on their lines and spaces, and sound in the other octave.
+    Draw(Vec<NewLine>),
+    /// Changes articulations, expressions or lines.
     EditMarks {
         /// Which ones.
         marks: Vec<MarkId>,
         /// What to change.
         edit: MarkEdit,
     },
-    /// Takes articulations and expressions out.
+    /// Takes articulations, expressions and lines out.
     DeleteMarks(Vec<MarkId>),
     /// Mixes an instrument in another way with the others. Nothing looks
     /// different after that.

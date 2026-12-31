@@ -7,7 +7,7 @@ use egui::{Event, Key, Modifiers, Pos2};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use melodia_app::{App, Setup};
 use melodia_formats::read_melodia;
-use melodia_model::{Document, LyricConnection};
+use melodia_model::{Document, LyricConnection, LyricPlace, LyricSide};
 
 type Window = Harness<'static, Option<App>>;
 
@@ -203,4 +203,108 @@ fn chords_from_beat_to_beat() {
     press(&mut window, Modifiers::NONE, Key::Escape);
     let document = saved(&mut window, &disk);
     assert_eq!(chords(&document), "C A-7 Dm7/G G7 Cmaj7");
+}
+
+fn choose_in_menu(window: &mut Window, item: &str) {
+    let menu = window.get_all_by_label("Lyrics").next().expect("a menu");
+    menu.click();
+    window.run();
+    window.get_by_label(item).click();
+    window.run();
+}
+
+fn click_with(window: &mut Window, at: Pos2, modifiers: Modifiers) {
+    window.hover_at(at);
+    window.run();
+    for pressed in [true, false] {
+        let event = Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        window.event_modifiers(event, modifiers);
+    }
+    window.run();
+}
+
+#[test]
+fn words_of_the_lyrics_window_go_where_someone_clicks() {
+    let (mut window, disk) = open("en");
+    let document = saved(&mut window, &disk);
+    choose(&mut window, "Lyrics");
+    choose_in_menu(&mut window, "Lyrics Window");
+    window.get_by_label("Words of verse 1").click();
+    window.run();
+    type_in(&mut window, "Glo-ri-a in ex");
+    window.get_by_label("5 syllables without a note");
+    window.get_by_label("Click Assignment").click();
+    window.run();
+    let place = at(&window, &document, 0, 7);
+    click_with(&mut window, place, Modifiers::NONE);
+    window.get_by_label("4 syllables without a note");
+    let place = at(&window, &document, 1, 7);
+    click_with(&mut window, place, Modifiers::COMMAND);
+    let document = saved(&mut window, &disk);
+    assert_eq!(words(&document), "Glo- ri- a in ex");
+    click_with(&mut window, place, Modifiers::NONE);
+    window.get_by_label_contains("No word is left");
+
+    // The window shows what the score says, also after undo.
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    window.get_by_label("4 syllables without a note");
+    press(&mut window, Modifiers::COMMAND, Key::Y);
+
+    // Typing in the score shows in the window, and the other way round.
+    window.get_by_label("Click Assignment").click();
+    window.run();
+    let place = at(&window, &document, 0, 7);
+    click_with(&mut window, place, Modifiers::NONE);
+    type_in(&mut window, "Hal-");
+    let field = window.get_by_label("Words of verse 1");
+    assert_eq!(field.value().as_deref(), Some("Hal-ri-a in ex"));
+    choose_in_menu(&mut window, "Move Words Right from Here");
+    let document = saved(&mut window, &disk);
+    assert_eq!(words(&document), "Hal- ri- a in ex");
+    let area = &melodia_engrave::layout(&document)[0].measures[0];
+    assert_eq!(area.staves.len(), 1);
+    let entries = document.pieces[0].entries();
+    let bare = entries.map(|(_, _, entry)| entry.lyrics.is_empty());
+    let bare: Vec<_> = bare.take(3).collect();
+    assert_eq!(bare, [false, true, false]);
+}
+
+#[test]
+fn a_syllable_gets_a_number_and_a_place() {
+    let (mut window, disk) = open("en");
+    let document = saved(&mut window, &disk);
+    choose(&mut window, "Lyrics");
+    let place = at(&window, &document, 1, 7);
+    click_at(&mut window, place);
+    type_in(&mut window, "Glo");
+    let shift = Modifiers::COMMAND | Modifiers::SHIFT;
+    press(&mut window, Modifiers::COMMAND, Key::OpenBracket);
+    press(&mut window, shift, Key::CloseBracket);
+    choose_in_menu(&mut window, "Include Lyric Number");
+    let document = saved(&mut window, &disk);
+    let mut entries = document.pieces[0].entries();
+    let own = entries.find_map(|(_, _, entry)| entry.lyrics.first());
+    let own = own.expect("a syllable");
+    let place = LyricPlace {
+        note: LyricSide::Right,
+        text: LyricSide::Left,
+    };
+    assert_eq!(own.text.to_plain(), "Glo");
+    assert_eq!((own.numbered, own.place), (true, Some(place)));
+
+    choose_in_menu(&mut window, "Usual Place");
+    let menu = window.get_all_by_label("Lyrics").next().expect("a menu");
+    menu.click();
+    window.run();
+    window.get_by_label_contains("Auto-Number").click();
+    window.run();
+    window.get_by_label("Verses").click();
+    window.run();
+    let document = saved(&mut window, &disk);
+    assert!(document.styles.lyrics.number_verses);
 }

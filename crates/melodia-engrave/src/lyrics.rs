@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use melodia_model::{
-    Element, EntryId, Fraction, Length, LyricConnection, LyricLine, Piece, StaffId, Syllable,
-    TextLook, timed,
+    Element, EntryId, Fraction, Length, LyricConnection, LyricLine, LyricPlace, LyricSide,
+    LyricStyle, Piece, StaffId, Syllable, TextLook, timed,
 };
 
+use crate::bar::Context;
 use crate::chord::Chord;
 use crate::ink::{Rect, Run, STAFF_HEIGHT, sp, text_box};
 use crate::system::{Score, System};
@@ -34,9 +35,40 @@ impl Sung {
 /// The syllables of every staff.
 pub(crate) type Song = HashMap<StaffId, Vec<Sung>>;
 
+/// The first word of every line of lyrics in every layer, with its measure.
+pub(crate) type FirstWords = HashSet<(usize, EntryId, LyricLine)>;
+
+/// How the syllables of a measure look.
+#[derive(Clone, Copy)]
+pub(crate) struct Looks<'a> {
+    text: &'a TextLook,
+    style: &'a LyricStyle,
+    first: &'a FirstWords,
+    measure: usize,
+}
+
+impl<'a> Looks<'a> {
+    pub(crate) fn new(context: &'a Context<'_>, measure: usize) -> Self {
+        let styles = &context.document.styles;
+        Self {
+            text: &styles.texts.lyrics,
+            style: &styles.lyrics,
+            first: &context.first_words,
+            measure,
+        }
+    }
+
+    fn has_number(&self, entry: EntryId, syllable: &Syllable) -> bool {
+        let is_first = || self.first.contains(&(self.measure, entry, syllable.line));
+        syllable.numbered || (self.style.numbers(syllable.line) && is_first())
+    }
+}
+
 /// Follows every line of lyrics through a piece.
-pub(crate) fn follow(piece: &Piece, starts: &[Fraction]) -> Song {
+pub(crate) fn follow(piece: &Piece, starts: &[Fraction]) -> (Song, FirstWords) {
     let mut song = Song::new();
+    let mut first_words = FirstWords::new();
+    let mut begun: HashSet<(StaffId, usize, LyricLine)> = HashSet::new();
     // The last syllable of each line in each layer, and whether it still sounds.
     let mut open: BTreeMap<(StaffId, usize, LyricLine), (Sung, bool)> = BTreeMap::new();
     // Most layers have no words at all.
@@ -49,7 +81,7 @@ pub(crate) fn follow(piece: &Piece, starts: &[Fraction]) -> Song {
             }
         }
     }
-    for (measure, &start) in piece.measures.iter().zip(starts) {
+    for ((index, measure), &start) in piece.measures.iter().enumerate().zip(starts) {
         for (&staff, music) in &measure.music {
             let layers = music.layers.iter().enumerate();
             for (number, layer) in layers.filter(|(number, _)| sung.contains(&(staff, *number))) {
@@ -68,6 +100,9 @@ pub(crate) fn follow(piece: &Piece, starts: &[Fraction]) -> Song {
                             held: from,
                         };
                         let place = (staff, number, syllable.line);
+                        if !syllable.text.runs.is_empty() && begun.insert(place) {
+                            first_words.insert((index, own.entry.id, syllable.line));
+                        }
                         if let Some((mut before, _)) = open.insert(place, (new, true)) {
                             before.next = Some(from);
                             song.entry(staff).or_default().push(before);
@@ -89,7 +124,7 @@ pub(crate) fn follow(piece: &Piece, starts: &[Fraction]) -> Song {
     for ((staff, _, _), (last, _)) in open {
         song.entry(staff).or_default().push(last);
     }
-    song
+    (song, first_words)
 }
 
 /// Where spacing keeps lyrics apart, far below everything else.
@@ -110,12 +145,12 @@ pub(crate) fn barline_box(width: Length) -> Rect {
 }
 
 /// The room that the lyrics of a chord need beside each other, from its beat.
-pub(crate) fn boxes(chord: &Chord<'_>, look: &TextLook) -> Vec<Rect> {
+pub(crate) fn boxes(chord: &Chord<'_>, looks: Looks<'_>) -> Vec<Rect> {
     let lyrics = chord.entry.lyrics.iter().filter(|_| !chord.is_extra);
     lyrics
         .filter(|syllable| !syllable.text.runs.is_empty())
         .map(|syllable| {
-            let (_, left, right) = syllable_at(chord, syllable, look);
+            let Placed { left, right, .. } = syllable_at(chord, syllable, looks);
             let after = match syllable.connection {
                 LyricConnection::Hyphen => sp(55),
                 LyricConnection::End | LyricConnection::Extender => sp(35),
@@ -135,21 +170,52 @@ fn row_number(line: LyricLine) -> i32 {
     }
 }
 
-/// The text of a syllable with its left and right edge, from the beat.
-fn syllable_at(
-    chord: &Chord<'_>,
-    syllable: &Syllable,
-    look: &TextLook,
-) -> (Vec<Run>, Length, Length) {
+/// A syllable with its edges, from the beat.
+struct Placed {
+    /// The number of the line, at the left edge.
+    number: Option<Run>,
+    left: Length,
+    runs: Vec<Run>,
+    /// Where the text starts.
+    text: Length,
+    right: Length,
+}
+
+fn syllable_at(chord: &Chord<'_>, syllable: &Syllable, looks: Looks<'_>) -> Placed {
+    let look = looks.text;
     let runs = words::line(&syllable.text, look);
     let width = text_box(&runs).right;
-    // A syllable on several notes starts with the first one.
-    let left = if syllable.connection == LyricConnection::Extender {
-        chord.x
+    let is_held = syllable.connection == LyricConnection::Extender;
+    let style = looks.style;
+    let usual = if is_held {
+        style.held_place
     } else {
-        chord.x + (chord.head_width() - width) / 2
+        style.place
     };
-    (runs, left, left + width)
+    let LyricPlace { note, text } = syllable.place.unwrap_or(usual);
+    let part = |side, width: Length| match side {
+        LyricSide::Left => Length::ZERO,
+        LyricSide::Centre => width / 2,
+        LyricSide::Right => width,
+    };
+    let start = chord.x + part(note, chord.head_width()) - part(text, width);
+    // The number hangs at the left, so that the words of all verses stay in line.
+    let number = looks.has_number(chord.entry.id, syllable).then(|| {
+        let (LyricLine::Verse(number) | LyricLine::Chorus(number) | LyricLine::Section(number)) =
+            syllable.line;
+        words::plain(&format!("{number}."), look)
+    });
+    let left = number.as_ref().map_or(start, |number| {
+        let width = text_box(std::slice::from_ref(number)).right;
+        start - width - look.size.scale(1, 4)
+    });
+    Placed {
+        number,
+        left,
+        runs,
+        text: start,
+        right: start + width,
+    }
 }
 
 struct Drawn {
@@ -158,7 +224,8 @@ struct Drawn {
     start: Fraction,
     left: Length,
     right: Length,
-    runs: Vec<Run>,
+    /// The text and the number, each with its left edge.
+    parts: Vec<(Length, Vec<Run>)>,
 }
 
 /// Draws the lyrics of a staff below everything that is there already.
@@ -172,14 +239,18 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, index: usize) {
     let notes = system.staves[index].notes.iter();
     for note in notes.filter(|note| !note.chord.is_extra) {
         for syllable in &note.chord.entry.lyrics {
-            let (runs, left, right) = syllable_at(&note.chord, syllable, look);
+            let looks = Looks::new(&score.context, note.measure);
+            let own = syllable_at(&note.chord, syllable, looks);
+            let number = own.number.map(|run| (note.x + own.left, vec![run]));
+            // The text comes first. The Lyrics tool looks for it.
+            let parts = std::iter::once((note.x + own.text, own.runs)).chain(number);
             drawn.push(Drawn {
                 entry: note.chord.entry.id,
                 line: syllable.line,
                 start: note.start,
-                left: note.x + left,
-                right: note.x + right,
-                runs,
+                left: note.x + own.left,
+                right: note.x + own.right,
+                parts: parts.collect(),
             });
         }
     }
@@ -211,12 +282,14 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, index: usize) {
 
     let mut areas = Vec::new();
     for own in &drawn {
-        let at = Point {
-            x: own.left,
-            y: height(own.line),
-        };
         let element = Some(Element::Lyric(own.entry, own.line));
-        areas.push(system.staves[index].ink.text(element, &own.runs, at));
+        for (x, runs) in &own.parts {
+            let at = Point {
+                x: *x,
+                y: height(own.line),
+            };
+            areas.push(system.staves[index].ink.text(element, runs, at));
+        }
     }
     for sung in connected {
         let syllable = |start| {

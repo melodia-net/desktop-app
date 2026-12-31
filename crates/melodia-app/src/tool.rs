@@ -10,6 +10,7 @@ pub(crate) enum Choice {
     Tool(Tool),
     Duration(Duration),
     Modifier(Modifier),
+    Shape(Shape),
 }
 
 /// A button in a palette.
@@ -30,16 +31,20 @@ impl Item {
                     | Tool::KeySignature
                     | Tool::TimeSignature
                     | Tool::Clef
+                    | Tool::SmartShape
                     | Tool::Articulation
                     | Tool::Expression
                     | Tool::SimpleEntry
                     | Tool::Lyrics
                     | Tool::Chord
                     | Tool::SpeedyEntry
+                    | Tool::Resize
+                    | Tool::PageLayout
                     | Tool::HandGrabber
                     | Tool::Zoom
             ) | Choice::Duration(_)
                 | Choice::Modifier(_)
+                | Choice::Shape(_)
         )
     }
 }
@@ -111,6 +116,29 @@ choices! {
     Eraser "note-eraser" ERASER,
 }
 
+choices! {
+    /// What the Smart Shape tool draws.
+    Shape, SHAPES:
+    Slur "shape-slur" SHAPE_SLUR,
+    DashedSlur "shape-dashed-slur" SHAPE_DASHED_SLUR,
+    Crescendo "shape-crescendo" SHAPE_CRESCENDO,
+    Diminuendo "shape-diminuendo" SHAPE_DIMINUENDO,
+    Octave "shape-octave" SHAPE_OCTAVE,
+    TwoOctaves "shape-two-octaves" SHAPE_TWO_OCTAVES,
+    Trill "shape-trill" SHAPE_TRILL,
+    TrillExtension "shape-trill-extension" SHAPE_TRILL_EXTENSION,
+    Glissando "shape-glissando" SHAPE_GLISSANDO,
+    Pedal "shape-pedal" SHAPE_PEDAL,
+    Line "shape-line" SHAPE_LINE,
+    DashedLine "shape-dashed-line" SHAPE_DASHED_LINE,
+    Bracket "shape-bracket" SHAPE_BRACKET,
+    DashedBracket "shape-dashed-bracket" SHAPE_DASHED_BRACKET,
+    CrescendoWords "shape-crescendo-words" SHAPE_CRESCENDO_WORDS,
+    DiminuendoWords "shape-diminuendo-words" SHAPE_DIMINUENDO_WORDS,
+    Slower "shape-slower" SHAPE_SLOWER,
+    Faster "shape-faster" SHAPE_FASTER,
+}
+
 impl Tool {
     /// The key of the text that says what the tool does, or its name.
     pub(crate) fn hint(self) -> &'static str {
@@ -119,12 +147,15 @@ impl Tool {
             Self::Clef => "hint-clef",
             Self::KeySignature => "hint-key-signature",
             Self::TimeSignature => "hint-time-signature",
+            Self::SmartShape => "hint-smart-shape",
             Self::Articulation => "hint-articulation",
             Self::Expression => "hint-expression",
             Self::SimpleEntry => "hint-simple-entry",
             Self::Lyrics => "hint-lyrics",
             Self::Chord => "hint-chord",
             Self::SpeedyEntry => "hint-speedy-entry",
+            Self::Resize => "hint-resize",
+            Self::PageLayout => "hint-page-layout",
             Self::HandGrabber => "hint-hand-grabber",
             Self::Zoom => "hint-zoom",
             tool => TOOLS

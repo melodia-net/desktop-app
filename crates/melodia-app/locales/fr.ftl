@@ -1,7 +1,9 @@
 menu-file = Fichier
 menu-edit = Édition
+menu-utilities = Utilitaires
 menu-document = Document
 menu-view = Affichage
+menu-lyrics = Paroles
 menu-window = Fenêtre
 menu-help = Aide
 
@@ -77,6 +79,8 @@ score-label = Partition
 
 key-page-up = Pg préc.
 key-page-down = Pg suiv.
+key-arrow-up = Haut
+key-arrow-down = Bas
 key-home = Début
 key-end = Fin
 key-backspace = Retour arrière
@@ -96,6 +100,43 @@ typing-lyric = { $kind ->
     [section] Syllabe, section { $number }
 }
 typing-chord = Accord
+lyrics-window = Fenêtre des paroles
+lyrics-text = { $kind ->
+   *[verse] Paroles du couplet { $number }
+    [chorus] Paroles du refrain { $number }
+    [section] Paroles de la section { $number }
+}
+lyrics-click = Placer par clic
+lyrics-click-help = Cliquer sur une note lui donne la syllabe suivante. Ctrl+clic continue tant qu’il en reste.
+lyrics-waiting = { $count ->
+    [0] { "" }
+    [one] 1 syllabe sans note
+   *[other] { $count } syllabes sans note
+}
+lyrics-later = Décaler les paroles à droite depuis cette note
+lyrics-later-gap = Décaler à droite jusqu’à la prochaine note libre
+lyrics-earlier = Décaler les paroles à gauche vers cette note
+lyrics-earlier-gap = Décaler à gauche jusqu’à la prochaine note libre
+lyrics-number = Mettre le numéro devant cette syllabe
+lyrics-auto-number = Numéroter automatiquement
+lyrics-number-verses = Couplets
+lyrics-number-choruses = Refrains
+lyrics-number-sections = Sections
+lyrics-text-side = Justification
+lyrics-text-left = Bord gauche de la syllabe
+lyrics-text-centre = Milieu de la syllabe
+lyrics-text-right = Bord droit de la syllabe
+lyrics-note-side = Alignement
+lyrics-note-left = À gauche de la note
+lyrics-note-centre = Au milieu de la note
+lyrics-note-right = À droite de la note
+lyrics-usual-place = Place habituelle
+lyrics-clone = { $kind ->
+   *[verse] Copier le couplet { $number } vers
+    [chorus] Copier le refrain { $number } vers
+    [section] Copier la section { $number } vers
+}
+lyrics-staff = { $name } (portée { $number })
 status-voice = Voix { $number }
 status-tuplet = Ensuite : groupe de { $count }
 status-inserts = Insertion
@@ -131,6 +172,7 @@ refusal-gone = Cet élément n’est plus dans la partition.
 refusal-too-long = Il n’y a plus de place pour cela dans la mesure.
 refusal-out-of-range = Cette note est trop haute ou trop basse.
 refusal-not-possible = Cela n’est pas possible ici.
+refusal-no-words = Il ne reste plus de syllabe pour cette note. En écrire d’autres dans la fenêtre des paroles.
 refusal-no-chord = Un accord commence par une lettre de A à G. N.C. signifie « pas d’accord ».
 
 ask-save-title = Enregistrer les modifications ?
@@ -225,6 +267,11 @@ print-only = Ce qui est ouvert : { $name }
 print-all = Conducteur et parties
 print-each = Copies de chacun (0 pour l’omettre) :
 print-no-copies = Rien ne serait imprimé. Demandez au moins une copie.
+print-sheets = Pages sur le papier
+print-single = Une par face
+print-booklet = Livret, sur le même papier (plus petit)
+print-booklet-full = Livret, sur un papier deux fois plus grand
+print-booklet-how = Pliez toutes les feuilles ensemble au milieu. Si l’imprimante n’imprime que d’un côté, imprimez d’abord les pages impaires, retournez le papier, puis imprimez les pages paires.
 print-sides = Paires ou impaires
 print-both = Toutes les pages
 print-odd = Pages impaires seulement
@@ -381,6 +428,7 @@ part-last = Dernière partie affichée
 part-score = Conducteur
 part-unnamed = Partie sans nom
 parts-manage = Gérer les parties…
+part-link-again = Relier de nouveau les éléments déplacés à la partition
 parts-title = Gérer les parties
 parts-list = Parties
 parts-none = Il n’y a pas encore de parties. « Générer les parties » en crée une pour chaque instrument.
@@ -395,6 +443,65 @@ parts-piece = Pièce { $number }
 parts-staff = Portée { $number }
 parts-staff-of = { $name } (portée { $number })
 parts-without-staves = Chaque partie a besoin d’au moins une portée.
+
+layout-fit = Mesures par système…
+layout-lock = Verrouiller les systèmes
+layout-unlock = Déverrouiller les systèmes
+layout-up = Déplacer les mesures au système précédent
+layout-down = Déplacer les mesures au système suivant
+layout-renew = Refaire et déverrouiller la mise en page
+layout-page-break = Commencer une nouvelle page ici
+layout-blank-pages = Pages blanches…
+layout-space = Répartir les systèmes également
+hint-page-layout = Mise en page : faire glisser un système ou ses extrémités, ou double-cliquer pour entrer des nombres
+hint-resize = Taille : cliquer sur un système pour l’agrandir ou le réduire, lui ou toute la musique
+resize-title = Taille
+system-title = Système
+system-distance = Distance de la musique au-dessus
+system-left = Retrait à gauche
+system-right = Retrait à droite
+system-size = Taille du système
+system-for = Utiliser pour
+system-only = Ce système
+system-page = Tous les systèmes de cette page
+system-rest = Ce système et tous les suivants
+system-all = Tous les systèmes
+system-wrong = Il ne reste pas de place pour la musique.
+ask-measures-title = Mesures par système
+ask-measures = Mesures sur chaque ligne :
+ask-measures-chosen-title = Mesures par système (sélection)
+ask-measures-chosen = Mesures sur chaque ligne :
+ask-blank-before-title = Pages blanches
+ask-blank-before = Avant la mesure sélectionnée :
+ask-blank-after-title = Pages blanches
+ask-blank-after = Après la musique :
+status-locked = Ces systèmes gardent maintenant leurs mesures. U les déverrouille.
+status-unlocked = Les mesures circulent de nouveau librement entre ces systèmes.
+status-renewed = Tous les systèmes sont remis en page.
+page-format = Format de page…
+page-format-title = Format de page
+page-paper = Papier
+page-custom = Personnalisé
+page-portrait = Portrait
+page-landscape = Paysage
+page-width = Largeur
+page-height = Hauteur
+page-size = Taille de la musique
+page-indent = Retrait du premier système
+page-format-for = Utiliser pour
+page-format-open = Ce qui est ouvert
+page-format-parts = Toutes les parties
+page-format-all = Conducteur et toutes les parties
+page-format-wrong = Avec ces marges, il n’y a pas de place pour la musique sur la page.
+margins = Marges
+margins-right-pages = Marges des pages de droite
+margins-left-pages = Marges des pages de gauche
+margins-differ = Autres marges sur les pages de gauche
+margins-first = Autre marge du haut sur la première page
+margin-top = Haut
+margin-bottom = Bas
+margin-left = Gauche
+margin-right = Droite
 
 document-options = Options du document…
 document-options-title = Options du document

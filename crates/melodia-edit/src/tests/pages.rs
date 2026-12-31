@@ -305,3 +305,64 @@ fn a_set_width_goes_when_the_notes_change() {
     editor.redo();
     assert_eq!(**editor.document(), after);
 }
+
+#[test]
+fn indents_leave_room_for_the_music() {
+    let mut editor = duo();
+    let before = Document::clone(editor.document());
+    let all = measures(&editor);
+    let starts = vec![all[0], all[4]];
+    for edit in [
+        SystemEdit::IndentLeft(Some(Length::from_mm(500))),
+        SystemEdit::Distance(Some(Length::from_mm(5000))),
+    ] {
+        let edit = LayoutEdit::System(starts.clone(), edit);
+        assert_eq!(run(&mut editor, edit), Err(Refusal::NotPossible));
+        assert_eq!(**editor.document(), before);
+    }
+    // Music may reach into the margins.
+    let edit = SystemEdit::IndentLeft(Some(Length::from_mm(-9)));
+    run(&mut editor, LayoutEdit::System(starts, edit)).unwrap();
+    goes_both_ways(&mut editor, &before);
+}
+
+#[test]
+fn what_was_moved_is_found_by_where_it_is() {
+    let mut editor = duo();
+    write(&mut editor, 0, "C4:4 D4:4 E4:4 F4:4");
+    write(&mut editor, 1, "G4:4");
+    editor
+        .run(&Command::SetParts(generated(editor.document())))
+        .unwrap();
+    let document = editor.document();
+    let entries: Vec<_> = document.pieces[0].entries().map(|own| own.2.id).collect();
+    let part = document.layouts[1].id;
+    let bars = measures(&editor);
+    let staff = document.pieces[0].staves[0].id;
+    let all = [
+        Element::Stem(entries[1]),
+        Element::Stem(entries[4]),
+        Element::MeasureNumber(bars[0]),
+    ];
+    let offset = Offset {
+        x: Length::ZERO,
+        y: Length::from_evpu(8),
+    };
+    for element in all {
+        let edit = LayoutEdit::Move(element, Handle::End, Some(offset));
+        let command = Command::EditLayout { layout: part, edit };
+        editor.run(&command).unwrap();
+    }
+    let document = editor.document();
+    assert_eq!(moved(document, part, None), all.into());
+    assert!(moved(document, document.layouts[0].id, None).is_empty());
+    let region = |index: usize| Region {
+        staves: vec![staff],
+        from: (bars[index], Fraction::ZERO),
+        to: (bars[index], Fraction::new(1, 1)),
+    };
+    let first = moved(document, part, Some(&region(0)));
+    assert_eq!(first, [all[0], all[2]].into());
+    let second = moved(document, part, Some(&region(1)));
+    assert_eq!(second, [all[1]].into());
+}

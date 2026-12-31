@@ -14,7 +14,7 @@ use crate::{
     preferences::PaletteState,
     text::Text,
     theme,
-    tool::{Choice, DURATIONS, Item, MODIFIERS, TOOLS},
+    tool::{Choice, DURATIONS, Item, MODIFIERS, SHAPES, TOOLS, Tool},
 };
 
 const BUTTON: f32 = 28.0;
@@ -65,6 +65,8 @@ struct Palette {
     items: Vec<&'static Item>,
     place: Place,
     open: bool,
+    /// The tool that it belongs to, if it only shows with one.
+    only_with: Option<Tool>,
     /// The button that Tab stops at. Arrow keys move between the others.
     tab_stop: usize,
 }
@@ -76,8 +78,21 @@ impl Palette {
             items: items.into_iter().collect(),
             place: Place::Left,
             open: true,
+            only_with: None,
             tab_stop: 0,
         }
+    }
+
+    /// Shows it only while a tool is in hand.
+    fn with(self, tool: Tool) -> Self {
+        Self {
+            only_with: Some(tool),
+            ..self
+        }
+    }
+
+    fn is_shown(&self, is_on: &dyn Fn(Choice) -> bool) -> bool {
+        self.open && self.only_with.is_none_or(|tool| is_on(Choice::Tool(tool)))
     }
 
     fn id(&self) -> Id {
@@ -277,6 +292,7 @@ impl Palettes {
         let ready = |item: &&Item| all || item.is_ready();
         let mut palettes = vec![
             Palette::new("palette-main", TOOLS.iter().filter(ready)),
+            Palette::new("palette-smart-shape", SHAPES.iter().filter(ready)).with(Tool::SmartShape),
             Palette::new(
                 "palette-simple-entry",
                 DURATIONS.iter().chain(MODIFIERS).filter(ready),
@@ -316,7 +332,7 @@ impl Palettes {
         let places: Vec<Place> = self.0.iter().map(|palette| palette.place).collect();
         for (side, _) in Place::SIDES {
             let mut docked = std::iter::zip(&mut self.0, &places)
-                .filter(|(palette, place)| palette.open && **place == side)
+                .filter(|(palette, place)| palette.is_shown(is_on) && **place == side)
                 .map(|(palette, _)| palette)
                 .peekable();
             if docked.peek().is_none() {
@@ -353,7 +369,7 @@ impl Palettes {
         }
         for (palette, place) in std::iter::zip(&mut self.0, &places) {
             if let Place::Floating(position) = *place
-                && palette.open
+                && palette.is_shown(is_on)
             {
                 let area = Area::new(palette.id())
                     .order(Order::Middle)

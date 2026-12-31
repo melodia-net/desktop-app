@@ -51,6 +51,28 @@ struct Picture {
     proof: bool,
 }
 
+/// A quartet with a part in which a few notes were moved.
+fn moved() -> Vec<u8> {
+    use melodia_model::{Element, Handle, Layout, Length, Offset};
+    let options = melodia_formats::MusicXmlOptions::default();
+    let score = common::quartet(60).into_bytes();
+    let score = melodia_formats::read_musicxml(&score, options).expect("a score");
+    let mut document = score.document;
+    let mut part = Layout::new(document.ids.next(), "All players");
+    let offset = Offset {
+        x: Length::ZERO,
+        y: Length::from_evpu(-24),
+    };
+    for (_, _, entry) in document.pieces[0].entries().step_by(3).take(9) {
+        let stem = Element::Stem(entry.id);
+        part.adjustments.set(stem, Handle::End, offset);
+        part.adjustments
+            .set(Element::Beam(entry.id), Handle::Whole, offset);
+    }
+    document.layouts.push(part);
+    melodia_formats::write_melodia(&document, "").expect("a file")
+}
+
 fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     let builder = Harness::builder()
         .with_size(picture.size)
@@ -59,6 +81,10 @@ fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     let disk = common::Disk::default();
     let file = ("Quartet.musicxml".into(), common::quartet(60).into_bytes());
     disk.0.borrow_mut().push(file);
+    if picture.name == "part-moved" {
+        let file = ("Quartet.melodia".into(), moved());
+        disk.0.borrow_mut().push(file);
+    }
     let setup = melodia_app::Setup {
         files: Box::new(disk),
         printers: Some(Box::new(Office)),
@@ -209,6 +235,40 @@ fn pictures() {
             egui::pos2(430.0, 420.0),
             "Al-le-lu-ia,  the day is",
         );
+        window.key_press(Key::ArrowDown);
+        window.run();
+        for letter in "come to all".chars() {
+            window.event(egui::Event::Text(letter.to_string()));
+            window.run();
+        }
+        let menu = window.get_all_by_label("Lyrics").next();
+        menu.expect("a menu").click();
+        window.run();
+        window.get_by_label_contains("Auto-Number").click();
+        window.run();
+        window.get_by_label("Verses").click();
+    });
+    let window = Picture {
+        name: "lyrics-window",
+        ..quartet
+    };
+    take(&window, |window| {
+        type_at(window, "Lyrics", egui::pos2(430.0, 420.0), "Al-le-");
+        let menu = window.get_all_by_label("Lyrics").next();
+        menu.expect("a menu").click();
+        window.run();
+        window.get_by_label("Lyrics Window").click();
+        window.run();
+        window.get_by_label("Words of verse 1").click();
+        window.run();
+        for letter in "lu-ia, the day is come".chars() {
+            window.event(egui::Event::Text(letter.to_string()));
+            window.run();
+        }
+        window.get_by_label("Click Assignment").click();
+        window.run();
+        let menu = window.get_all_by_label("Lyrics").next();
+        menu.expect("a menu").click();
     });
     let chords = Picture {
         name: "chords",
@@ -286,6 +346,49 @@ fn pictures() {
             window.run();
         }
         window.key_press_modifiers(Modifiers::COMMAND, Key::CloseBracket);
+        window.key_press(Key::Tab);
+    });
+    let shapes = Picture {
+        name: "smart-shapes",
+        language: "en",
+        ..quartet
+    };
+    take(&shapes, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("Smart Shape").click();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::CloseBracket);
+        window.run();
+        for (key, from, to) in [
+            (Key::S, (367.0, 364.0), (463.0, 345.0)),
+            (Key::Comma, (367.0, 420.0), (553.0, 420.0)),
+            (Key::Num8, (668.0, 320.0), (740.0, 320.0)),
+            (Key::R, (778.0, 320.0), (938.0, 320.0)),
+            (Key::V, (367.0, 500.0), (533.0, 500.0)),
+            (Key::P, (367.0, 620.0), (553.0, 620.0)),
+        ] {
+            let (from, to): ((f32, f32), (f32, f32)) = (from, to);
+            window.key_down(key);
+            window.hover_at(from.into());
+            window.run();
+            let button = |window: &mut Window, at: (f32, f32), pressed| {
+                window.event(egui::Event::PointerButton {
+                    pos: at.into(),
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+                window.step();
+            };
+            button(window, from, true);
+            for _ in 0..2 {
+                window.hover_at(to.into());
+                window.step();
+            }
+            button(window, to, false);
+            window.key_up(key);
+            window.run();
+        }
         window.key_press(Key::Tab);
     });
     let signature = Picture {
@@ -520,6 +623,17 @@ fn pictures() {
         window.run();
         window.get_by_label("Violin 1").click();
     });
+    let moved = Picture {
+        name: "part-moved",
+        ..quartet
+    };
+    take(&moved, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Period);
+        window.run();
+        window.get_by_label("Document").click();
+    });
     let print_parts = Picture {
         name: "print-parts",
         ..quartet
@@ -531,6 +645,59 @@ fn pictures() {
         window.key_press_modifiers(Modifiers::COMMAND, Key::P);
         window.run();
         window.get_by_label("Score and parts").click();
+    });
+    let booklet = Picture {
+        name: "print-booklet",
+        ..quartet
+    };
+    take(&booklet, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::P);
+        window.run();
+        let sheets =
+            window.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Pages on the paper");
+        sheets.click();
+        window.run();
+        window
+            .get_by_label("Booklet, on the same paper (smaller)")
+            .click();
+    });
+    let format = Picture {
+        name: "page-format-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&format, |window| {
+        with_parts(window, "fr");
+        window.get_by_label("OK").click();
+        window.run();
+        window.get_by_label("Document").click();
+        window.run();
+        window.get_by_label("Format de page…").click();
+        window.run();
+        window
+            .get_by_label("Autres marges sur les pages de gauche")
+            .click();
+    });
+    let utilities = Picture {
+        name: "utilities",
+        ..quartet
+    };
+    take(&utilities, |window| {
+        window.get_by_label("Utilities").click();
+    });
+    let placing = Picture {
+        name: "page-layout",
+        ..quartet
+    };
+    take(&placing, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("Page Layout").click();
+        window.run();
+        window.key_press(Key::ArrowDown);
+        window.run();
     });
     let info = Picture {
         name: "file-info",
