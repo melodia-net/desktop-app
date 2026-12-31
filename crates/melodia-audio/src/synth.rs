@@ -9,7 +9,7 @@ use crate::voice::{Note, STEP, Voice};
 /// Notes that can sound at once. A piano note in stereo counts as two.
 const VOICES: usize = 256;
 /// Leaves room for a full orchestra above a single instrument.
-const VOLUME: f32 = 0.5;
+const VOLUME: f32 = 0.9;
 /// How much of each instrument the room gives back, and how much of what its
 /// sound asks for is added to that. The room should be felt more than heard.
 const ROOM: f32 = 0.035;
