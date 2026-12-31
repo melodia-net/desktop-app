@@ -7,7 +7,7 @@ use melodia_model::{
     Tremolo, Tuplet, TupletBracket, TupletNumber, timed,
 };
 
-use super::symbols::{Mark, duration, mark, note_head};
+use super::symbols::{Mark, duration, mark, note_head, squeezed};
 use super::{EDU_PER_WHOLE, ImportedClef, Importer, offset, small, staves};
 use crate::Loss;
 use crate::exchange::{self, Cell};
@@ -200,6 +200,8 @@ impl Importer<'_> {
             }
             if let Some(written) = tremolo_end(&tuplets, order) {
                 made.duration = written;
+            } else if made.tremolo.is_none() && made.grace.is_none() {
+                self.squeeze(entry, &mut made);
             }
             if entry.voice2 {
                 let follows = order > 0 && source.entries[order - 1].voice2;
@@ -232,6 +234,21 @@ impl Importer<'_> {
         }
     }
 
+    /// Makes an entry with an odd duration last as long as in Finale.
+    fn squeeze(&mut self, source: &exchange::Entry, entry: &mut Entry) {
+        if duration(source.edu).1 {
+            return;
+        }
+        if let Some((written, tuplet)) = squeezed(source.edu) {
+            entry.duration = written;
+            entry.tuplets.push(tuplet);
+        }
+        // Its exact shape matters only where it can be seen.
+        if !source.hidden {
+            self.lose(Loss::Duration);
+        }
+    }
+
     fn entry(
         &mut self,
         source: &exchange::Entry,
@@ -239,10 +256,7 @@ impl Importer<'_> {
         owners: &HashMap<StaffId, melodia_model::InstrumentId>,
     ) -> Entry {
         let id = self.entries[&source.id];
-        let (duration, exact) = duration(source.edu);
-        if !exact {
-            self.lose(Loss::Duration);
-        }
+        let (duration, _) = duration(source.edu);
         let notes = source.notes.iter();
         let notes = notes
             .map(|note| self.note(note, state, owners))
@@ -491,7 +505,9 @@ fn arithmetic_fits(layer: &exchange::Layer) -> bool {
         })
         .max()
         .unwrap_or(0);
-    let mut product = 4 * EDU_PER_WHOLE;
+    // Odd durations bring one more ratio, with a power of two below it.
+    let odd = layer.entries.iter().any(|entry| !duration(entry.edu).1);
+    let mut product = 4 * EDU_PER_WHOLE * if odd { 1 << 17 } else { 1 };
     for _ in 0..depth {
         match product.checked_mul(common) {
             Some(larger) if larger < LIMIT => product = larger,

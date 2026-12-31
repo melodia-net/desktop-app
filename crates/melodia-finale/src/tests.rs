@@ -155,6 +155,30 @@ fn a_tremolo_between_two_notes_gets_its_usual_look() {
 }
 
 #[test]
+fn rounded_playback_notes_keep_their_exact_time() {
+    // Finale rounds a 64th note in a triplet to 85 of its units.
+    let third = |id: i64| {
+        json!({
+            "id": id, "edu": 85, "at": [85 * (id - 1), 4096], "lasts": [85, 4096], "hidden": true,
+            "notes": [{"id": 1, "pitch": [0, 4, 0]}],
+        })
+    };
+    let one = json!({
+        "id": 4, "edu": 1, "at": [255, 4096], "lasts": [1, 4096], "hidden": true, "rest": true,
+    });
+    let entries = json!([third(1), third(2), third(3), one, {
+        "id": 5, "edu": 1024, "at": [1, 16], "lasts": [1, 4], "rest": true,
+    }]);
+    let import = read(1, &json!({"cells": [cell(1, &entries)]}));
+    let music = piece(&import).measures[0].music.values().next().unwrap();
+    let entries = &music.layers[0].first;
+    assert_eq!(entries[0].duration, NoteValue::N32nd.into());
+    assert_eq!(entries[3].duration, NoteValue::N4096th.into());
+    assert_eq!(timed(Fraction::ZERO, entries)[4].at, Fraction::new(1, 16));
+    assert_eq!(losses(&import), []);
+}
+
+#[test]
 fn a_second_voice_starts_where_it_did() {
     let mut below = quarter(3, 1);
     below["voice2"] = json!(true);
@@ -349,7 +373,15 @@ fn slurs_hold_on_to_their_notes_and_hairpins_to_a_time() {
                 "kind": "crescendo",
                 "start": {"staff": 1, "measure": 1, "at": [0, 1], "offset": [0, -140]},
                 "end": {"staff": 1, "measure": 1, "at": [3, 4], "offset": [0, -140]},
-            }, {"kind": "bend"}],
+            }, {
+                "kind": "bend",
+                "start": {"staff": 1, "measure": 1, "at": [0, 1]},
+                "end": {"staff": 1, "measure": 1, "at": [1, 4]},
+            }, {
+                "kind": "slur",
+                "start": {"staff": 9, "measure": 1, "at": [0, 1]},
+                "end": {"staff": 9, "measure": 1, "at": [1, 4]},
+            }],
         }),
     );
     let piece = piece(&import);
@@ -359,7 +391,9 @@ fn slurs_hold_on_to_their_notes_and_hairpins_to_a_time() {
     assert_eq!(piece.lines[1].kind, LineKind::Crescendo);
     assert_eq!(piece.lines[1].placement, Placement::Below);
     assert!(matches!(piece.lines[1].end, Anchor::Position(end) if end.at == Fraction::new(3, 4)));
-    // The bend is reported, not lost in silence.
+    // The bend is reported, not lost in silence. The last slur is on a staff
+    // that was deleted, so Finale does not show it either.
+    assert_eq!(import.report.losses[&Loss::Line], 1);
     assert_eq!(losses(&import), [Loss::Line]);
 }
 

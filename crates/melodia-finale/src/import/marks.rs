@@ -206,6 +206,12 @@ impl Importer<'_> {
             if source.hidden || source.kind.starts_with("lyric_") {
                 continue;
             }
+            // Finale keeps the lines of staves that were deleted, such as in a
+            // part that was made from a score, and does not show them.
+            let deleted = |end: &ShapeEnd| self.staff(end.staff).is_none();
+            if deleted(&source.start) || deleted(&source.end) {
+                continue;
+            }
             let Some(kind) = self.line_kind(source) else {
                 self.lose(Loss::Line);
                 continue;

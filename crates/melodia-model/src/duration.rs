@@ -4,6 +4,8 @@ use crate::Fraction;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum NoteValue {
+    N4096th,
+    N2048th,
     N1024th,
     N512th,
     N256th,
@@ -25,7 +27,9 @@ pub enum NoteValue {
 
 impl NoteValue {
     /// All values, from the shortest.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
+        Self::N4096th,
+        Self::N2048th,
         Self::N1024th,
         Self::N512th,
         Self::N256th,
@@ -45,7 +49,7 @@ impl NoteValue {
     /// How long the value lasts.
     #[must_use]
     pub fn length(self) -> Fraction {
-        Fraction::new(1 << self as i64, 1024)
+        Fraction::new(1 << self as i64, 4096)
     }
 
     /// The number of flags or beams: 1 for an eighth note.

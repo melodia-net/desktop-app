@@ -2,6 +2,7 @@
 
 use melodia_model::{
     ArpeggioDirection, ArticulationKind, Duration, Dynamic, FermataLength, NoteHead, NoteValue,
+    Tuplet, TupletBracket, TupletNumber,
 };
 
 use crate::exchange::Symbol;
@@ -184,8 +185,26 @@ pub(super) fn duration(edu: i64) -> (Duration, bool) {
     let nearest = values
         .filter(|value| value.length() <= length)
         .max()
-        .unwrap_or(NoteValue::N1024th);
+        .unwrap_or(NoteValue::N4096th);
     (nearest.into(), false)
+}
+
+/// An odd duration, such as Finale's rounded triplets in notes that are only
+/// played: the next longer value, and a hidden tuplet that makes it last
+/// exactly as long as in Finale.
+pub(super) fn squeezed(edu: i64) -> Option<(Duration, Tuplet)> {
+    let length = melodia_model::Fraction::new(edu, super::EDU_PER_WHOLE);
+    let written = NoteValue::ALL
+        .into_iter()
+        .find(|value| value.length() > length)?;
+    let count = u16::try_from(edu).ok().filter(|&count| count > 0)?;
+    let tuplet = Tuplet {
+        normal_unit: NoteValue::N4096th.into(),
+        number: TupletNumber::Hidden,
+        bracket: TupletBracket::Hidden,
+        ..Tuplet::new(1, count, written)
+    };
+    Some((written.into(), tuplet))
 }
 
 #[cfg(test)]
@@ -243,6 +262,6 @@ mod tests {
             (Duration::dotted(NoteValue::Quarter, 1), true)
         );
         assert_eq!(duration(1025), (NoteValue::Quarter.into(), false));
-        assert_eq!(duration(-5), (NoteValue::N1024th.into(), false));
+        assert_eq!(duration(-5), (NoteValue::N4096th.into(), false));
     }
 }

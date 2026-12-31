@@ -1481,8 +1481,8 @@ private:
                     m_json.field("pages", assign->oddEven == Odd ? "odd" : "even");
                 }
                 const auto side = [&](std::string_view name, auto align) {
-                    using enum options::TextOptions::HorizontalAlignment;
-                    m_json.field(name, align == Left ? "left" : align == Right ? "right" : "center");
+                    using Side = options::TextOptions::HorizontalAlignment;
+                    m_json.field(name, align == Side::Left ? "left" : align == Side::Right ? "right" : "center");
                 };
                 side("horizontal", assign->hPosLp);
                 pair("offset", assign->xDisp, assign->yDisp);

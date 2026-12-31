@@ -91,7 +91,7 @@ pub enum Loss {
     NameChange,
     /// A bracket or name that is only for some measures now covers the piece.
     Group,
-    /// A note value was replaced by the nearest one that Melodia has.
+    /// An odd note value is printed as the nearest one. It lasts as in Finale.
     Duration,
     /// A tuplet was removed, because its numbers make no sense.
     Tuplet,
