@@ -29,6 +29,12 @@ impl Importer<'_> {
                 layout
             };
             self.layout(part, piece, &mut layout);
+            let hidden = if part.id == 0 {
+                &self.only_in_parts
+            } else {
+                &self.only_in_score
+            };
+            layout.hidden_marks = hidden.iter().copied().collect();
             layouts.push(layout);
         }
         layouts[0].adjustments = std::mem::take(&mut self.adjustments);

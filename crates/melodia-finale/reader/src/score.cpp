@@ -50,6 +50,8 @@ public:
             list("measure_texts", [&] { measureTexts(); });
             list("number_regions", [&] { numberRegions(); });
             list("parts", [&] { parts(); });
+            m_json.key("left_out");
+            object([&] { leftOut(); });
             // Last, because reading the rest adds to it.
             list("messages", [&] { messages(); });
         });
@@ -346,6 +348,50 @@ private:
         object([&] { lines(); });
         m_json.key("texts");
         object([&] { textLooks(); });
+    }
+
+    // How often the file has something that nothing else here mentions.
+    //
+    // The adjustments are counted and not sent, because they correct the place
+    // that Finale gives something at first. On Finale's own pages, beams with such
+    // a correction end up where Melodia puts them without it.
+    void leftOut()
+    {
+        const auto& others = m_doc->getOthers();
+        const auto& details = m_doc->getDetails();
+        const auto moved = [](const auto&... distances) { return ((distances != 0) || ...); };
+
+        std::size_t adjusted = 0;
+        for (const auto& change : details->getArray<details::AccidentalAlterations>(SCORE_PARTID)) {
+            adjusted += moved(change->hOffset, change->allowVertPos ? change->vOffset : 0, change->percent ? change->percent - 100 : 0) ? 1 : 0;
+        }
+        for (const auto& change : details->getArray<details::DotAlterations>(SCORE_PARTID)) {
+            adjusted += moved(change->hOffset, change->vOffset, change->interdotSpacing) ? 1 : 0;
+        }
+        for (const auto& change : details->getArray<details::StemAlterations>(SCORE_PARTID)) {
+            adjusted += moved(change->upVertAdjust, change->downVertAdjust, change->upHorzAdjust, change->downHorzAdjust) ? 1 : 0;
+        }
+        const auto ties = [&]<typename Tie>() {
+            for (const auto& tie : details->getArray<Tie>(SCORE_PARTID)) {
+                adjusted += tie->stPtAdjOn || tie->enPtAdjOn || tie->ctlPtAdjOn ? 1 : 0;
+            }
+        };
+        ties.template operator()<details::TieAlterStart>();
+        ties.template operator()<details::TieAlterEnd>();
+        const auto beams = [&]<typename Beam>() {
+            for (const auto& beam : details->getArray<Beam>(SCORE_PARTID)) {
+                adjusted += beam->isActive() && moved(beam->leftOffsetY, beam->rightOffsetY) ? 1 : 0;
+            }
+        };
+        beams.template operator()<details::BeamAlterationsUpStem>();
+        beams.template operator()<details::BeamAlterationsDownStem>();
+        adjusted += details->getArray<details::BeamExtensionUpStem>(SCORE_PARTID).size();
+        adjusted += details->getArray<details::BeamExtensionDownStem>(SCORE_PARTID).size();
+        m_json.optional("adjustments", adjusted);
+        m_json.optional("pictures",
+            others->getArray<others::PageGraphicAssign>(SCORE_PARTID).size() + details->getArray<details::MeasureGraphicAssign>(SCORE_PARTID).size());
+        m_json.optional("ossias",
+            others->getArray<others::PageOssiaAssign>(SCORE_PARTID).size() + details->getArray<details::MeasureOssiaAssign>(SCORE_PARTID).size());
     }
 
     template <typename Options>

@@ -140,6 +140,13 @@ fn a_triplet_is_as_long_as_in_finale() {
 }
 
 #[test]
+fn what_the_helper_only_counts_is_reported() {
+    let import = read(1, &json!({"left_out": {"adjustments": 3, "ossias": 1}}));
+    assert_eq!(losses(&import), [Loss::Adjustment, Loss::Ossia]);
+    assert_eq!(import.report.losses[&Loss::Adjustment], 3);
+}
+
+#[test]
 fn a_tremolo_between_two_notes_gets_its_usual_look() {
     // Two 32nd notes, stretched to a half note.
     let half = |id: i64, at: i64| {
@@ -880,4 +887,37 @@ fn a_clef_change_before_the_first_notes_is_kept() {
     let staff = &piece.staves[0];
     assert_eq!(staff.clef, Clef::TREBLE);
     assert_eq!(piece.clef_at(staff.id, 2, Fraction::ZERO), Clef::BASS);
+}
+
+#[test]
+fn a_tempo_repeated_above_the_strings_is_only_in_the_score() {
+    let tempo = |staff: i64, only_in: Option<&str>| {
+        json!({
+            "measure": 1, "staff": staff, "at": [0, 1], "kind": "tempo", "staff_list": 1,
+            "only_in": only_in, "vertical": "above_staff",
+            "text": [{"text": "Largo", "size": 12}],
+        })
+    };
+    let import = read(
+        1,
+        &json!({
+            "staves": [{"id": 1, "clef": 0, "lines": 5}, {"id": 2, "clef": 1, "lines": 5}],
+            "instruments": [[1], [2]],
+            "parts": [{"id": 0, "staves": [1, 2]}, {"id": 3, "name": "Cello", "staves": [2]}],
+            "expressions": [
+                tempo(2, Some("score")), tempo(-1, None), tempo(-1, None), tempo(-2, Some("parts")),
+            ],
+        }),
+    );
+    let piece = piece(&import);
+    let marks = &piece.measures[0].expressions;
+    let strings = Scope::Staff(piece.staves[1].id);
+    let scopes: Vec<_> = marks.iter().map(|mark| mark.scope).collect();
+    assert_eq!(scopes, [strings, Scope::Piece, strings]);
+    let [score, cello] = import.document.layouts.as_slice() else {
+        panic!("two layouts");
+    };
+    assert!(score.hidden_marks.iter().eq([&marks[2].id]));
+    assert!(cello.hidden_marks.iter().eq([&marks[0].id]));
+    assert_eq!(losses(&import), []);
 }

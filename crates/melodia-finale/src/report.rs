@@ -105,8 +105,6 @@ pub enum Loss {
     ShapeExpression,
     /// The frame around a text was left out.
     Enclosure,
-    /// A mark for only the score, or only the parts, is now in both.
-    OnlySomeLayouts,
     /// The shape that was made by hand for a slur over two systems became
     /// automatic.
     SlurShape,
@@ -116,6 +114,13 @@ pub enum Loss {
     ChordSymbol,
     /// A fretboard diagram was left out.
     Fretboard,
+    /// A stem, beam, accidental, dot or tie that was adjusted by hand is placed
+    /// automatically.
+    Adjustment,
+    /// A picture was left out.
+    Picture,
+    /// A small staff with another way to play some measures was left out.
+    Ossia,
     /// A symbol, or an automatic text such as the date, was left out of a text.
     TextSymbol,
 }

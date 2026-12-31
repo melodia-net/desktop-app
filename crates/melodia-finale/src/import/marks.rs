@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use melodia_model::{
     Anchor, ChordNote, ChordSymbol, Element, Expression, ExpressionKind, Fraction, Handle, Layer,
     Line, LineKind, LineStyle, MeasureText, Metronome, PedalStyle, Piece, Placement, Position,
@@ -21,20 +23,7 @@ const NOTE: i64 = 24;
 
 impl Importer<'_> {
     pub(super) fn marks(&mut self, piece: &mut Piece) {
-        // A mark for a list of staves is there once for each staff.
-        let mut listed = std::collections::HashSet::new();
-        for source in &self.score.expressions {
-            if source.staff_list.is_some() {
-                let said: Vec<&str> = source.text.iter().map(|run| run.text.as_str()).collect();
-                let at = source.at.0;
-                let key = (source.measure, at, source.kind.as_str(), said);
-                let shown = source.staff <= 0 || self.staff(source.staff).is_some();
-                if shown && is_for_all(source) && !listed.insert(key) {
-                    continue;
-                }
-            }
-            self.expression(source, piece);
-        }
+        self.expressions(piece);
         for source in &self.score.measure_texts {
             let place = self.moment(source.measure, source.at);
             let (Some((index, at)), Some(staff)) = (place, self.staff(source.staff)) else {
@@ -60,11 +49,60 @@ impl Importer<'_> {
         }
     }
 
-    fn expression(&mut self, source: &exchange::Expression, piece: &mut Piece) {
-        // Like lines, marks stay behind when their staff is deleted.
-        if source.staff > 0 && self.staff(source.staff).is_none() {
-            return;
+    fn expressions(&mut self, piece: &mut Piece) {
+        // Finale has a tempo or rehearsal mark for a list of staves once for each
+        // staff. The one of the top staff is for all. The others repeat it in the
+        // score, such as above the strings.
+        let is_shared = |source: &exchange::Expression| {
+            let kind = source.kind.as_str();
+            source.staff_list.is_some() && matches!(kind, "tempo" | "tempo_change" | "rehearsal")
+        };
+        let key = |source: &exchange::Expression| {
+            let runs = source.text.iter();
+            let said: String = runs.map(|run| run.text.as_str()).collect();
+            (source.measure, source.at.0, said, source.only_in.clone())
+        };
+        let sources = &self.score.expressions;
+        let mut for_all: HashSet<_> = sources
+            .iter()
+            .filter(|source| is_shared(source) && source.staff == TOP_STAFF)
+            .map(key)
+            .collect();
+        let mut listed = HashSet::new();
+        for source in sources {
+            let own = match source.staff {
+                BOTTOM_STAFF => piece.staves.last().map(|staff| staff.id),
+                staff => self.staff(staff),
+            };
+            // Like lines, marks stay behind when their staff is deleted.
+            if source.staff > 0 && own.is_none() {
+                continue;
+            }
+            let mut scope = own.map_or(Scope::Piece, Scope::Staff);
+            let mut is_repeated = false;
+            if is_shared(source) {
+                let key = key(source);
+                if !listed.insert((key.clone(), source.staff)) {
+                    continue;
+                }
+                let everywhere = (key.0, key.1, key.2.clone(), None);
+                is_repeated = source.staff != TOP_STAFF
+                    && (for_all.contains(&everywhere) || for_all.contains(&key));
+                if !is_repeated {
+                    for_all.insert(key);
+                    scope = Scope::Piece;
+                }
+            }
+            self.expression(source, (scope, is_repeated), piece);
         }
+    }
+
+    fn expression(
+        &mut self,
+        source: &exchange::Expression,
+        (scope, is_repeated): (Scope, bool),
+        piece: &mut Piece,
+    ) {
         if source.kind == "shape" {
             self.lose(Loss::ShapeExpression);
             return;
@@ -72,17 +110,15 @@ impl Importer<'_> {
         let Some((index, at)) = self.moment(source.measure, source.at) else {
             return;
         };
-        let scope = match self.staff(source.staff) {
-            Some(staff) if !is_for_all(source) => Scope::Staff(staff),
-            _ => Scope::Piece,
-        };
         let content = self.expression_kind(source);
         // Some of Finale's own hidden marks have no text at all.
         let Some(content) = content else { return };
-        if source.only_in.is_some() {
-            self.lose(Loss::OnlySomeLayouts);
-        }
         let id = self.ids.next();
+        match source.only_in.as_deref() {
+            Some("parts") => self.only_in_parts.push(id),
+            None if !is_repeated => {}
+            _ => self.only_in_score.push(id),
+        }
         let [x, y] = source.offset.unwrap_or_default();
         let [usual_x, usual_y] = source.default_offset;
         let placement = match source.vertical.as_str() {
@@ -407,13 +443,9 @@ impl From<ExpressionKind> for Content {
     }
 }
 
-/// Whether a mark is for the whole score. Finale puts those above the top
-/// staff, and on more staves by a list.
-fn is_for_all(source: &exchange::Expression) -> bool {
-    let kind = source.kind.as_str();
-    let by_nature = matches!(kind, "tempo" | "tempo_change" | "rehearsal");
-    source.staff <= 0 || (source.staff_list.is_some() && by_nature)
-}
+/// Finale's numbers for the top and the bottom staff of every system.
+const TOP_STAFF: i64 = -1;
+const BOTTOM_STAFF: i64 = -2;
 
 /// The side of a staff that a height above its top line is on, and how far it is
 /// from where Melodia measures the marks that are moved by hand.
@@ -491,11 +523,9 @@ fn split_metronome(runs: &[Run]) -> Option<(Vec<Run>, Metronome)> {
     let dots = dots
         .take_while(|(glyph, _)| matches!(glyph.as_str(), "metAugmentationDot" | "augmentationDot"))
         .count();
-    let after: String = run
-        .text
-        .chars()
+    let after: String = signs(run)
         .skip(at + 1 + dots)
-        .chain(runs[order + 1..].iter().flat_map(|run| run.text.chars()))
+        .chain(runs[order + 1..].iter().flat_map(signs))
         .collect();
     let speed = after.trim().strip_prefix('=')?;
     let speed = speed.trim_end_matches(|c: char| c == ')' || c.is_whitespace());
@@ -518,6 +548,22 @@ fn split_metronome(runs: &[Run]) -> Option<(Vec<Run>, Metronome)> {
             millibeats_per_minute: millibeats,
         },
     ))
+}
+
+/// The letters of a text. A speed can also be spelled with a music font's equals
+/// sign and numbers, such as those of tuplets.
+fn signs(run: &Run) -> impl Iterator<Item = char> {
+    let glyphs = run.glyphs.as_deref().unwrap_or_default();
+    run.text.chars().enumerate().map(|(at, letter)| {
+        let name = glyphs.get(at).map_or("", |(name, _)| name.as_str());
+        if name == "timeSigEquals" {
+            return '=';
+        }
+        let number = ["tuplet", "timeSig"]
+            .iter()
+            .find_map(|kind| name.strip_prefix(kind)?.parse::<u8>().ok());
+        number.map_or(letter, |number| char::from(b'0' + number % 10))
+    })
 }
 
 /// Reads "132" or "66.5" as thousandths, without floating point.
@@ -606,6 +652,12 @@ mod tests {
             melodia_model::Duration::dotted(NoteValue::Quarter, 1)
         );
         assert_eq!(metronome.millibeats_per_minute, 66_500);
+        let symbols = [
+            run("q", &["noteQuarterUp"]),
+            run("ÈÁ££", &["timeSigEquals", "tuplet1", "tuplet3", "tuplet3"]),
+        ];
+        let (_, metronome) = split_metronome(&symbols).unwrap();
+        assert_eq!(metronome.millibeats_per_minute, 133_000);
         // A change of the beat is not a speed.
         let change = [run("q", &["metNoteQuarterUp"]), run(" = e", &[])];
         assert!(split_metronome(&change).is_none());

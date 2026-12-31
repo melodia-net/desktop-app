@@ -329,6 +329,8 @@ fn sample() -> Document {
     moves.set(line, Handle::ControlStart, by(-3, 64));
     moves.set(Element::Note(head), Handle::Whole, by(0, 0));
     moves.set(Element::Tuplet(from, 0), Handle::End, by(1, 2));
+    let mark = document.ids.next();
+    score.hidden_marks.insert(mark);
     let part = document.ids.next();
     document.layouts.push(Layout::new(part, "Part"));
     document

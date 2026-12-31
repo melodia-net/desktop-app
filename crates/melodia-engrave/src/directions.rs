@@ -238,7 +238,10 @@ fn row_items(score: &Score<'_>, system: &System<'_>, index: usize, above: bool) 
             let Scope::Staff(staff) = expression.scope else {
                 continue;
             };
-            if expression.hidden || !belongs(staff, expression.placement) {
+            if expression.hidden
+                || !score.shows(expression.id)
+                || !belongs(staff, expression.placement)
+            {
                 continue;
             }
             let element = Some(Element::Mark(expression.id));
@@ -580,6 +583,7 @@ fn draw_staff_texts(
             if let Some((text, look)) = look_and_text
                 && expression.scope == Scope::Staff(id)
                 && !expression.hidden
+                && score.shows(expression.id)
             {
                 found.push((
                     expression.id,
@@ -591,7 +595,7 @@ fn draw_staff_texts(
             }
         }
         for text in &own.texts {
-            if text.scope == Scope::Staff(id) {
+            if text.scope == Scope::Staff(id) && score.shows(text.id) {
                 found.push((
                     text.id,
                     text.at,
@@ -954,11 +958,13 @@ pub(crate) fn draw_above_system(score: &Score<'_>, system: &mut System<'_>) {
             staff.block(area);
         }
         for expression in &own.expressions {
-            if expression.hidden
-                || (expression.scope != Scope::Piece && !is_tempo(&expression.kind))
-            {
+            let is_here = expression.scope == Scope::Piece || is_tempo(&expression.kind);
+            if expression.hidden || !is_here || !score.shows(expression.id) {
                 continue;
             }
+            let Some(above) = staff_below(system, expression.scope) else {
+                continue;
+            };
             let element = Some(Element::Mark(expression.id));
             let time = score.context.starts[measure] + expression.at;
             let line = match &expression.kind {
@@ -975,17 +981,22 @@ pub(crate) fn draw_above_system(score: &Score<'_>, system: &mut System<'_>) {
                 _ => system.x_of(time),
             };
             let area = text_box(&line).moved(x, Length::ZERO);
-            let staff = &mut system.staves[0];
+            let is_above =
+                expression.scope == Scope::Piece || expression.placement != Placement::Below;
+            let staff = &mut system.staves[above];
             let by = score.moved(expression.id);
             let y = match by {
-                Some(_) => line_by_hand(true),
+                Some(_) => line_by_hand(is_above),
                 None => rest_on(staff, area, true, sp(80), sp(170)),
             };
             let area = staff.ink.text(element, &line, Point { x, y });
             let by = by.unwrap_or_default();
             staff.block(area.moved(by.x, by.y));
         }
-        for text in own.texts.iter().filter(|text| text.scope == Scope::Piece) {
+        for text in own.texts.iter() {
+            if text.scope != Scope::Piece || !score.shows(text.id) {
+                continue;
+            }
             let line = words::line(&text.text, &texts.technique);
             let x = system.x_of(score.context.starts[measure] + text.at);
             let area = text_box(&line).moved(x, Length::ZERO);
@@ -1004,6 +1015,14 @@ pub(crate) fn draw_above_system(score: &Score<'_>, system: &mut System<'_>) {
     }
 }
 
+/// The staff that a tempo or rehearsal mark stands above: the first, or its own.
+fn staff_below(system: &System<'_>, scope: Scope) -> Option<usize> {
+    match scope {
+        Scope::Piece => Some(0),
+        Scope::Staff(id) => system.staves.iter().position(|staff| staff.id == id),
+    }
+}
+
 const fn is_tempo(kind: &ExpressionKind) -> bool {
     matches!(kind, ExpressionKind::Tempo(_))
 }
@@ -1018,9 +1037,12 @@ fn draw_rehearsal_marks(score: &Score<'_>, system: &mut System<'_>, measure: usi
         let ExpressionKind::RehearsalMark(text) = &mark.kind else {
             continue;
         };
-        if mark.hidden {
+        if mark.hidden || !score.shows(mark.id) {
             continue;
         }
+        let Some(above) = staff_below(system, mark.scope) else {
+            continue;
+        };
         let look = &score.context.document.styles.texts.rehearsal_mark;
         let line = if let Some(text) = text {
             words::line(text, look)
@@ -1042,7 +1064,7 @@ fn draw_rehearsal_marks(score: &Score<'_>, system: &mut System<'_>, measure: usi
             inner.bottom + pad,
         );
         let x = left - own.left;
-        let staff = &mut system.staves[0];
+        let staff = &mut system.staves[above];
         let y = rest_on(staff, own.moved(x, Length::ZERO), true, sp(80), sp(150));
         let element = Some(Element::Mark(mark.id));
         staff.ink.text(element, &line, Point { x, y });

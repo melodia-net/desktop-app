@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +39,10 @@ pub struct Layout {
     /// the score, which is always the first layout.
     #[serde(default, skip_serializing_if = "is_default")]
     pub adjustments: Adjustments,
+    /// Expressions and texts that this layout does not show, such as a tempo mark
+    /// that the score repeats above the strings. They still count in playback.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hidden_marks: BTreeSet<MarkId>,
 }
 
 impl Layout {
@@ -55,6 +59,7 @@ impl Layout {
             pieces: BTreeMap::new(),
             texts: Vec::new(),
             adjustments: Adjustments::default(),
+            hidden_marks: BTreeSet::new(),
         }
     }
 }

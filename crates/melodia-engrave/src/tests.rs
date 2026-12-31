@@ -875,3 +875,46 @@ fn marks_placed_by_hand_keep_their_distance_from_the_staff() {
     near((ends[0].0 + ends[1].0) / 2, 433);
     near((ends[0].1 + ends[1].1) / 2, 533);
 }
+
+#[test]
+fn a_layout_can_hide_a_mark_and_a_staff_can_have_its_own_tempo() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let lower = document.pieces[0].staves[1].id;
+    let ids = [Scope::Piece, Scope::Staff(lower)].map(|scope| {
+        let id = document.ids.next();
+        document.pieces[0].measures[0].expressions.push(Expression {
+            id,
+            scope,
+            at: Fraction::ZERO,
+            kind: ExpressionKind::Tempo(Tempo {
+                words: Some("Largo".into()),
+                ..Tempo::default()
+            }),
+            placement: Placement::Above,
+            hidden: false,
+        });
+        Element::Mark(id)
+    });
+    let height = |document: &Document, element| {
+        let pages = layout(document);
+        let found = of(&pages, element).into_iter();
+        found
+            .filter_map(|item| match &item.shape {
+                Shape::Glyphs(run) => Some(run.glyphs[0].at.y),
+                _ => None,
+            })
+            .next()
+    };
+    let [first, second] = ids.map(|id| height(&document, id).unwrap());
+    // It stands above the lower staff, not over the other one.
+    assert!(
+        second > first + Length::from_evpu(96),
+        "{first:?} {second:?}"
+    );
+    let Element::Mark(id) = ids[1] else {
+        unreachable!()
+    };
+    document.layouts[0].hidden_marks.insert(id);
+    assert_eq!(height(&document, ids[1]), None);
+    assert!(height(&document, ids[0]).is_some());
+}

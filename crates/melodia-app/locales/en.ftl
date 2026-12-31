@@ -182,8 +182,8 @@ left-out-note = { $count ->
    *[other] { $count } notes without a length were left out.
 }
 left-out-hidden-mark = { $count ->
-    [one] One hidden playback mark was left out.
-   *[other] { $count } hidden playback marks were left out.
+    [one] One mark that the score hides was left out.
+   *[other] { $count } marks that the score hides were left out.
 }
 left-out-symbol = { $count ->
     [one] One special symbol on a note was left out.
@@ -218,11 +218,13 @@ finale-cross-staff = Notes shown on their own staff instead of another instrumen
 finale-articulation = Drawn or unknown articulations that were left out: { $count }
 finale-shape-expression = Drawn expressions that were left out: { $count }
 finale-enclosure = Frames around text that were left out: { $count }
-finale-only-some-layouts = Marks for only the score or only the parts, now in both: { $count }
 finale-slur-shape = Slurs over two systems that were shaped by hand, now with an automatic curve: { $count }
 finale-line = Lines that could not be drawn as they were: { $count }
 finale-chord-symbol = Chord symbols that are incomplete: { $count }
 finale-fretboard = Fretboard diagrams that were left out: { $count }
+finale-adjustment = Stems, beams, accidentals, dots or ties adjusted by hand, now placed automatically: { $count }
+finale-picture = Pictures that were left out: { $count }
+finale-ossia = Ossias (small alternative staves) that were left out: { $count }
 finale-text-symbol = Symbols or automatic values, such as the date, left out of texts: { $count }
 finale-problem = Problems found in the file itself: { $count }
 

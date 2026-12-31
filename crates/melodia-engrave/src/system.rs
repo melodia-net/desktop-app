@@ -155,6 +155,11 @@ impl<'a> Score<'a> {
             .adjustment(context.layout, Element::Mark(mark), Handle::Whole)
     }
 
+    /// Whether this layout shows an expression or a text.
+    pub(crate) fn shows(&self, mark: MarkId) -> bool {
+        !self.context.layout.hidden_marks.contains(&mark)
+    }
+
     pub(crate) fn new(context: Context<'a>) -> Self {
         let piece = context.piece;
         let first = context.staves.iter().map(|&id| StaffState {

@@ -182,8 +182,8 @@ left-out-note = { $count ->
    *[other] { $count } notes sans durée ont été laissées de côté.
 }
 left-out-hidden-mark = { $count ->
-    [one] { $count } indication de lecture cachée a été laissée de côté.
-   *[other] { $count } indications de lecture cachées ont été laissées de côté.
+    [one] { $count } indication cachée dans la partition a été laissée de côté.
+   *[other] { $count } indications cachées dans la partition ont été laissées de côté.
 }
 left-out-symbol = { $count ->
     [one] { $count } symbole spécial sur une note a été laissé de côté.
@@ -218,11 +218,13 @@ finale-cross-staff = Notes affichées sur leur propre portée au lieu de celle d
 finale-articulation = Articulations dessinées ou inconnues, laissées de côté : { $count }
 finale-shape-expression = Expressions dessinées, laissées de côté : { $count }
 finale-enclosure = Cadres autour de textes, laissés de côté : { $count }
-finale-only-some-layouts = Indications réservées à la partition ou aux parties, maintenant dans les deux : { $count }
 finale-slur-shape = Liaisons sur deux systèmes ajustées à la main, maintenant avec une courbe automatique : { $count }
 finale-line = Lignes qui n’ont pas pu être reprises telles quelles : { $count }
 finale-chord-symbol = Chiffrages d’accord incomplets : { $count }
 finale-fretboard = Diagrammes de guitare laissés de côté : { $count }
+finale-adjustment = Hampes, ligatures, altérations, points ou liaisons ajustés à la main, maintenant placés automatiquement : { $count }
+finale-picture = Images laissées de côté : { $count }
+finale-ossia = Ossias (petites portées avec une variante) laissés de côté : { $count }
 finale-text-symbol = Symboles ou valeurs automatiques, comme la date, absents des textes : { $count }
 finale-problem = Problèmes trouvés dans le fichier lui-même : { $count }
 

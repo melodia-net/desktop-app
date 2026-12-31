@@ -2,7 +2,7 @@
   "format": 1,
   "software": "Test",
   "document": {
-    "ids": 30,
+    "ids": 31,
     "pieces": [
       {
         "id": 2,
@@ -886,10 +886,13 @@
               "y": 64
             }
           }
+        ],
+        "hidden_marks": [
+          30
         ]
       },
       {
-        "id": 30,
+        "id": 31,
         "name": {
           "runs": [
             {

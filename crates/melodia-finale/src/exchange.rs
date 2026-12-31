@@ -67,8 +67,11 @@ exchange! {
         measure_texts: Vec<MeasureText>,
         number_regions: Vec<NumberRegion>,
         parts: Vec<Part>,
+        left_out: LeftOut,
         messages: Vec<Message>,
     }
+    /// How often the file has something that is nowhere else in this answer.
+    struct LeftOut { adjustments: usize, pictures: usize, ossias: usize, }
     /// The programs that made the file.
     struct Source { created: Program, modified: Program, }
     struct Program { version: [i64; 2], year: i64, }

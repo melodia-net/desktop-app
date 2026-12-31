@@ -37,7 +37,7 @@ pub enum LeftOut {
     Line,
     /// A note without any length that is not printed either.
     Note,
-    /// A hidden mark that only changes playback.
+    /// A mark that only changes playback, or that only the parts show.
     HiddenMark,
     /// A special symbol on a note.
     Symbol,
