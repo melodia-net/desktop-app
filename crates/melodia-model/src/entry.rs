@@ -1,38 +1,65 @@
-use crate::{Articulation, Duration, EntryId, NoteId, Pitch, Placement, StaffId, Syllable, Tuplet};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Articulation, Duration, EntryId, NoteId, Pitch, Placement, StaffId, Syllable, Tuplet,
+    is_default,
+};
 
 /// A note, chord or rest: everything that starts together in one voice.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Entry {
     /// Its identity.
     pub id: EntryId,
     /// How long it is written.
     pub duration: Duration,
     /// The notes, from the lowest. A rest has none.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub notes: Vec<Note>,
     /// Tuplets that begin here, from the outside in.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub tuplets: Vec<Tuplet>,
     /// Set for a grace note, which takes no time in the measure and belongs to
     /// the next entry that does.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub grace: Option<Grace>,
     /// The direction of the stem.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub stem: StemDirection,
     /// How it is beamed to the entry before it.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub beam: Beam,
     /// Staff positions from the middle line to a rest, upwards. Automatic when
     /// not set.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub rest_position: Option<i8>,
     /// Repeated strokes.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub tremolo: Option<Tremolo>,
     /// Marks on the note, from the nearest outwards.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub articulations: Vec<Articulation>,
     /// Lyrics sung on it.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub lyrics: Vec<Syllable>,
     /// Size in percent. Usually 100.
+    #[serde(default = "full_size", skip_serializing_if = "is_full_size")]
     pub size: u16,
     /// Takes its time but is not printed.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub hidden: bool,
     /// Printed but not played, as cue notes are.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub silent: bool,
+}
+
+const fn full_size() -> u16 {
+    100
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]
+const fn is_full_size(size: &u16) -> bool {
+    *size == full_size()
 }
 
 impl Entry {
@@ -75,7 +102,8 @@ impl Entry {
 }
 
 /// One notehead of an entry.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Note {
     /// Its identity.
     pub id: NoteId,
@@ -84,16 +112,22 @@ pub struct Note {
     /// The General MIDI drum that it plays, on a percussion staff. The pitch
     /// then only says where it is drawn. Chosen from the position and the
     /// notehead when not set.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub drum: Option<u8>,
     /// A tie that starts here.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub tie: Option<Tie>,
     /// Draws the end of a tie that has no visible start, as in a second ending.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub tie_from_nowhere: bool,
     /// Whether the accidental is printed.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub accidental: AccidentalDisplay,
     /// The shape of the notehead.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub head: NoteHead,
     /// Another staff of the same instrument to draw it on.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub cross_staff: Option<StaffId>,
 }
 
@@ -115,16 +149,20 @@ impl Note {
 }
 
 /// A tie to the next note of the same pitch.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tie {
     /// The side it curves to.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
     /// Rings on without a second note.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub let_ring: bool,
 }
 
 /// Whether an accidental is printed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AccidentalDisplay {
     /// Where the key and the notes before it require one.
     #[default]
@@ -138,7 +176,8 @@ pub enum AccidentalDisplay {
 }
 
 /// The shape of a notehead.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum NoteHead {
     /// The usual shape for the duration.
     #[default]
@@ -156,7 +195,8 @@ pub enum NoteHead {
 }
 
 /// The direction of a stem.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StemDirection {
     /// From the position of the notes and the other voices.
     #[default]
@@ -170,7 +210,8 @@ pub enum StemDirection {
 }
 
 /// How an entry is beamed to the one before it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Beam {
     /// By the time signature.
     #[default]
@@ -184,14 +225,17 @@ pub enum Beam {
 }
 
 /// A grace note.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Grace {
     /// A line through the stem.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub slashed: bool,
 }
 
 /// Repeated strokes on a note, or between two.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Tremolo {
     /// This many strokes through the stem.
     Repeated(u8),

@@ -1944,6 +1944,8 @@ version = "0.0.0"
 dependencies = [
  "melodia-model",
  "roxmltree",
+ "serde",
+ "serde_json",
  "zip",
 ]
 
@@ -1954,6 +1956,9 @@ version = "0.0.0"
 [[package]]
 name = "melodia-model"
 version = "0.0.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "melodia-play"
