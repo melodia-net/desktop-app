@@ -51,6 +51,28 @@ struct Picture {
     proof: bool,
 }
 
+/// A quartet with a part in which a few notes were moved.
+fn moved() -> Vec<u8> {
+    use melodia_model::{Element, Handle, Layout, Length, Offset};
+    let options = melodia_formats::MusicXmlOptions::default();
+    let score = common::quartet(60).into_bytes();
+    let score = melodia_formats::read_musicxml(&score, options).expect("a score");
+    let mut document = score.document;
+    let mut part = Layout::new(document.ids.next(), "All players");
+    let offset = Offset {
+        x: Length::ZERO,
+        y: Length::from_evpu(-24),
+    };
+    for (_, _, entry) in document.pieces[0].entries().step_by(3).take(9) {
+        let stem = Element::Stem(entry.id);
+        part.adjustments.set(stem, Handle::End, offset);
+        part.adjustments
+            .set(Element::Beam(entry.id), Handle::Whole, offset);
+    }
+    document.layouts.push(part);
+    melodia_formats::write_melodia(&document, "").expect("a file")
+}
+
 fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     let builder = Harness::builder()
         .with_size(picture.size)
@@ -59,6 +81,10 @@ fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     let disk = common::Disk::default();
     let file = ("Quartet.musicxml".into(), common::quartet(60).into_bytes());
     disk.0.borrow_mut().push(file);
+    if picture.name == "part-moved" {
+        let file = ("Quartet.melodia".into(), moved());
+        disk.0.borrow_mut().push(file);
+    }
     let setup = melodia_app::Setup {
         files: Box::new(disk),
         printers: Some(Box::new(Office)),
@@ -473,6 +499,35 @@ fn pictures() {
         window.run();
         window.get_by_label_contains("Pictures").click();
     });
+    let again = Picture {
+        name: "export-again-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&again, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        for item in ["MusicXML", "PDF", "nouveau"] {
+            window.get_by_label("Fichier").click();
+            window.run();
+            window.get_by_label("Exporter").click();
+            window.run();
+            window.get_by_label_contains(item).click();
+            window.run();
+        }
+    });
+    let markdown = Picture {
+        name: "export-markdown",
+        ..quartet
+    };
+    take(&markdown, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        for item in ["File", "Export", "Markdown…"] {
+            window.get_by_label(item).click();
+            window.run();
+        }
+    });
     let word = Picture {
         name: "export-word-french",
         language: "fr",
@@ -534,6 +589,17 @@ fn pictures() {
         window.run();
         window.get_by_label("Violin 1").click();
     });
+    let moved = Picture {
+        name: "part-moved",
+        ..quartet
+    };
+    take(&moved, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Period);
+        window.run();
+        window.get_by_label("Document").click();
+    });
     let print_parts = Picture {
         name: "print-parts",
         ..quartet
@@ -545,6 +611,59 @@ fn pictures() {
         window.key_press_modifiers(Modifiers::COMMAND, Key::P);
         window.run();
         window.get_by_label("Score and parts").click();
+    });
+    let booklet = Picture {
+        name: "print-booklet",
+        ..quartet
+    };
+    take(&booklet, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::P);
+        window.run();
+        let sheets =
+            window.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Pages on the paper");
+        sheets.click();
+        window.run();
+        window
+            .get_by_label("Booklet, on the same paper (smaller)")
+            .click();
+    });
+    let format = Picture {
+        name: "page-format-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&format, |window| {
+        with_parts(window, "fr");
+        window.get_by_label("OK").click();
+        window.run();
+        window.get_by_label("Document").click();
+        window.run();
+        window.get_by_label("Format de page…").click();
+        window.run();
+        window
+            .get_by_label("Autres marges sur les pages de gauche")
+            .click();
+    });
+    let utilities = Picture {
+        name: "utilities",
+        ..quartet
+    };
+    take(&utilities, |window| {
+        window.get_by_label("Utilities").click();
+    });
+    let placing = Picture {
+        name: "page-layout",
+        ..quartet
+    };
+    take(&placing, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("Page Layout").click();
+        window.run();
+        window.key_press(Key::ArrowDown);
+        window.run();
     });
     let info = Picture {
         name: "file-info",

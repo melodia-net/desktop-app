@@ -42,11 +42,17 @@ impl ByHand {
     /// a curve that `is_whole`, because they were made for that.
     pub(crate) fn new(context: &Context<'_>, element: Element, is_whole: bool) -> Self {
         let get = |handle| context.document.adjustment(context.layout, element, handle);
+        let controls = [Handle::ControlStart, Handle::ControlEnd].map(get);
+        // Controls at the ends would make a straight line. A part has them there
+        // to take back the shape that the curve has in the score.
+        let zero = Offset::default();
+        let is_shaped = is_whole && controls.iter().flatten().any(|&by| by != zero);
+        let [control_start, control_end] = controls.map(|by| by.filter(|_| is_shaped));
         Self {
             start: get(Handle::Start),
             end: get(Handle::End),
-            control_start: get(Handle::ControlStart).filter(|_| is_whole),
-            control_end: get(Handle::ControlEnd).filter(|_| is_whole),
+            control_start,
+            control_end,
         }
     }
 

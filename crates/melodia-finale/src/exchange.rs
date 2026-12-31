@@ -411,6 +411,7 @@ exchange! {
         at: Time,
         offset: Option<Offset>,
         hidden: bool,
+        in_parts: Vec<MarkInPart>,
         /// Shown on several staves by a list.
         staff_list: Option<i64>,
         only_in: Option<String>,
@@ -426,6 +427,8 @@ exchange! {
         /// The lines of a drawing: both ends and the thickness, in 1/64 EVPU.
         strokes: Vec<[i64; 5]>,
     }
+    /// What a linked part changes about a mark.
+    struct MarkInPart { part: i64, offset: Offset, hidden: bool, }
     /// A slur, hairpin or other line.
     struct Shape {
         kind: String,
@@ -439,8 +442,12 @@ exchange! {
         curve: Option<[i64; 4]>,
         curve_before_break: Option<[i64; 4]>,
         curve_after_break: Option<[i64; 4]>,
+        in_parts: Vec<ShapeInPart>,
         line: Option<CustomLine>,
     }
+    /// What a linked part changes about a line. A curve of zeros has the shape
+    /// that Finale gives it.
+    struct ShapeInPart { part: i64, start: Offset, end: Offset, curve: [i64; 4], }
     struct ShapeEnd {
         staff: i64,
         measure: i64,

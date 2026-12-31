@@ -4,6 +4,7 @@
 //! This is the only crate that builds interface elements.
 
 mod action;
+mod arrange;
 mod backup;
 mod canvas;
 mod choice;
@@ -12,6 +13,7 @@ mod dialog;
 mod export;
 mod expression;
 mod file;
+mod format;
 mod icon;
 mod info;
 mod ink;
@@ -29,10 +31,12 @@ mod palette;
 mod part;
 mod parts;
 mod placeholder;
+mod placing;
 mod player;
 mod preferences;
 mod print;
 mod prompt;
+mod recipe;
 mod save;
 mod selecting;
 mod shape;
@@ -47,20 +51,25 @@ mod wizard;
 mod words;
 mod writing;
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-    mpsc::Receiver,
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::Receiver,
+    },
 };
 
 use action::Action;
 use backup::Safety;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use export::{PictureDialog, WordDialog};
+use export::{PictureDialog, Round, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
+use format::PageDialog;
 use marking::Marking;
+use measure::Unit;
 use melodia_edit::{
     Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke, look_up,
 };
@@ -71,10 +80,12 @@ use melodia_model::{Document, LayoutId, LyricLine};
 use options::OptionsDialog;
 use palette::Palettes;
 use parts::PartsDialog;
+use placing::Placing;
 use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use print::PrintDialog;
 use prompt::{Prompt, Question};
+use recipe::{Exported, Format};
 use selecting::Selecting;
 use sheet::Arrangement;
 use signing::Signing;
@@ -154,6 +165,9 @@ pub struct App {
     /// What was open before.
     last_layout: Option<LayoutId>,
     parts_dialog: Option<PartsDialog>,
+    page_dialog: Option<PageDialog>,
+    /// What lengths are shown in.
+    unit: Unit,
     /// What was edited since the pages were laid out.
     edited: Option<Changed>,
     page_view: Canvas,
@@ -182,6 +196,7 @@ pub struct App {
     lyric_line: LyricLine,
     /// The open dialog for a clef, key or time signature.
     signing: Option<Signing>,
+    placing: Placing,
     marking: Marking,
     /// What the Smart Shape tool draws while no key is held.
     shape: Shape,
@@ -201,7 +216,13 @@ pub struct App {
     test_build: Option<&'static str>,
     wizard: Wizard,
     pictures: PictureDialog,
+    markdown: PictureDialog,
     word: WordDialog,
+    /// What was made from the open score, on this computer.
+    exported: Vec<Exported>,
+    /// Which of those to make again, while the dialog is open.
+    again: Option<Vec<bool>>,
+    round: Option<Round>,
     printers: Option<Box<dyn Printers>>,
     print_dialog: PrintDialog,
     news: Option<News>,
@@ -242,6 +263,8 @@ enum Notice {
         name: String,
         reason: Message,
     },
+    /// Files that could not be made again.
+    NotExported(Vec<(String, Message)>),
     NotPrinted {
         name: String,
         reason: Message,
@@ -326,6 +349,8 @@ impl App {
             layout: file::score_of(&document),
             last_layout: None,
             parts_dialog: None,
+            page_dialog: None,
+            unit: Unit::Centimetres,
             edited: None,
             saving: false,
             save_again: false,
@@ -354,6 +379,7 @@ impl App {
             typing: None,
             lyric_line: LyricLine::Verse(1),
             signing: None,
+            placing: Placing::default(),
             marking: Marking::default(),
             shape: Shape::Slur,
             waits: None,
@@ -369,7 +395,11 @@ impl App {
             test_build: setup.test_build,
             wizard,
             pictures: PictureDialog::default(),
+            markdown: PictureDialog::for_text(),
             word: WordDialog::default(),
+            exported: Vec::new(),
+            again: None,
+            round: None,
             printers: setup.printers,
             print_dialog: PrintDialog::default(),
             news: None,
@@ -437,6 +467,9 @@ impl App {
             self.stay();
             self.press(press);
         }
+        if has_score && self.is_placing() {
+            self.press_system(ui.ctx());
+        }
         if has_score && self.is_signing() {
             self.press_signature(ui.ctx());
         }
@@ -469,11 +502,18 @@ impl App {
             Tool::Zoom => Pointer::Zoom,
             // Without handles, Tab goes on to the buttons as everywhere.
             _ if self.is_marking() && self.marking.has_handles() => Pointer::Handles,
-            _ if self.is_selecting() || self.is_marking() => Pointer::Choose,
+            _ if self.is_selecting() || self.is_marking() || self.is_placing() => Pointer::Choose,
             _ => Pointer::Look,
         };
         let is_marking = self.is_marking();
         let drags = self.drags();
+        let is_placing = self.is_placing();
+        // What a part has in another place than the score.
+        let moved = if self.is_part() {
+            melodia_edit::moved(self.editor.document(), self.layout, None)
+        } else {
+            BTreeSet::new()
+        };
         let (canvas, pages) = if self.in_scroll_view() {
             (&mut self.scroll_view, self.strips.as_slice())
         } else {
@@ -497,17 +537,32 @@ impl App {
             let target = selecting.target(editor, corner);
             ink::of_selection(document, pages, region.as_ref(), target.as_ref())
         };
+        let (placing, layout) = (&self.placing, self.layout);
+        let place = |pages: &[Page], _: Option<canvas::Spot>| {
+            placing::draw(document, layout, placing, pages)
+        };
         let marking = &self.marking;
         let draw_marks =
             |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages, &drags);
         let draw: Option<&canvas::Draw<'_>> = match pointer {
             Pointer::Write if is_writing => Some(&draw),
             Pointer::Write => Some(&draw_frame),
+            Pointer::Choose if is_placing => Some(&place),
             Pointer::Choose | Pointer::Handles if is_marking => Some(&draw_marks),
             Pointer::Choose => Some(&choose),
             // The field for the words is no drawing.
             Pointer::Type => Some(&|_: &[Page], _| Vec::new()),
             _ => None,
+        };
+        let with_moves = |pages: &[Page], hovered: Option<canvas::Spot>| {
+            let mut all = ink::of_elements(pages, &moved);
+            all.extend(draw.into_iter().flat_map(|draw| draw(pages, hovered)));
+            all
+        };
+        let draw = if moved.is_empty() {
+            draw
+        } else {
+            Some(&with_moves as &canvas::Draw<'_>)
         };
         if let Some(touch) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
             self.stay();
@@ -517,6 +572,8 @@ impl App {
                 self.click_to_type(touch);
             } else if self.is_speedy() {
                 self.click_speedy(touch);
+            } else if is_placing {
+                self.touch_system(touch);
             } else if self.is_signing() {
                 self.touch_signature(touch);
             } else if self.is_marking() {
@@ -621,9 +678,10 @@ impl App {
             }
             Action::Save => self.save_score(),
             Action::SaveAs => self.save_score_as(),
-            Action::ExportPdf => self.export_pdf(),
-            Action::ExportAllPdfs if self.has_parts() => self.export_all_pdfs(),
-            Action::ExportAllPdfs => self.export_pdf(),
+            Action::ExportPdf => self.export_whole(Format::Pdf),
+            Action::ExportAgain => self.open_again_dialog(),
+            Action::ExportMarkdown => self.markdown.is_open = true,
+            Action::ExportAllPdfs => self.export_whole(Format::AllPdfs),
             Action::NextPart => self.step_layout(true),
             Action::PreviousPart => self.step_layout(false),
             Action::LastPart => {
@@ -631,11 +689,12 @@ impl App {
                     self.show_layout(last);
                 }
             }
+            Action::LinkAgain => self.link_again(),
             Action::ManageParts if self.proof.is_none() => self.open_parts_dialog(),
             Action::ManageParts => {}
             Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
-            Action::ExportMusicXml => self.export_musicxml(),
+            Action::ExportMusicXml => self.export_whole(Format::MusicXml),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Play => {
                 if let Some(player) = &mut self.player {
@@ -691,6 +750,17 @@ impl App {
                 let now = u32::try_from(self.page_view.current_page() + 1).unwrap_or(1);
                 self.prompt = Some(Prompt::new(Question::Page, now, count));
             }
+            Action::PageFormat if self.proof.is_none() => self.open_page_dialog(),
+            Action::PageFormat => {}
+            Action::FitMeasures
+            | Action::LockSystems
+            | Action::UnlockSystems
+            | Action::MeasuresUp
+            | Action::MeasuresDown
+            | Action::RenewLayout
+            | Action::BreakPage
+            | Action::BlankPages
+            | Action::SpaceSystems => self.arrange_measures(action),
             Action::DocumentOptions => {
                 if let Some(options) = &mut self.proof {
                     options.open();
@@ -737,16 +807,13 @@ impl App {
                         Err(reason) => self.notice = Some(Notice::NotPrinted { name, reason }),
                     }
                 }
-                Delivery::Exported { name, result } => {
-                    self.news = None;
-                    match result {
-                        Err(reason) => self.notice = Some(Notice::NotSaved { name, reason }),
-                        Ok(warnings) if warnings.is_empty() => {
-                            self.news = Some(News::done("status-exported", &name));
-                        }
-                        Ok(warnings) => self.notice = Some(Notice::LeftOut(warnings)),
-                    }
-                }
+                Delivery::Exported {
+                    name,
+                    path,
+                    score,
+                    recipe,
+                    result,
+                } => self.exported(name, path, (score, &recipe), result),
                 Delivery::Saved {
                     state,
                     score,
@@ -792,8 +859,9 @@ impl App {
         self.scroll_view.show_new_score();
         (self.edited, self.strips_are_old) = (None, false);
         self.layout = file::score_of(&opened.document);
-        (self.last_layout, self.parts_dialog) = (None, None);
+        (self.last_layout, self.parts_dialog, self.page_dialog) = (None, None, None);
         self.print_dialog.forget_parts();
+        self.placing.forget();
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
@@ -803,6 +871,8 @@ impl App {
         self.marking.forget();
         self.typing = None;
         self.refusal = None;
+        self.exported.clear();
+        self.again = None;
         self.start_tool();
         if !opened.warnings.is_empty() {
             self.notice = Some(Notice::Warnings(opened.warnings));
@@ -816,6 +886,7 @@ impl App {
         }
         self.path = path;
         self.file_name = Some(name.to_owned());
+        self.follow_exports();
         let title = format!("{name} - {NAME}");
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
     }
@@ -956,7 +1027,12 @@ impl App {
         if let Some(new) = self.preferences_dialog.show(ctx, &self.text) {
             // A score may have finished opening behind the dialog.
             let recent = std::mem::take(&mut self.preferences.recent);
-            self.preferences = Preferences { recent, ..new };
+            let exports = std::mem::take(&mut self.preferences.exports);
+            self.preferences = Preferences {
+                recent,
+                exports,
+                ..new
+            };
             self.preferences.apply(ctx);
             self.text = language(&self.preferences, &self.system_languages);
         }
@@ -973,6 +1049,7 @@ impl App {
                     self.preferences.scroll_view = false;
                     self.page_view.go(Move::Page(number as usize - 1));
                 }
+                Some((question, number)) => self.arrange_with(question, number),
                 None => {}
             }
         }
@@ -981,6 +1058,8 @@ impl App {
         self.show_marking(ctx);
         self.export_dialogs(ctx);
         self.show_parts_dialog(ctx);
+        self.show_page_dialog(ctx);
+        self.show_system_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
         self.ask_about_recovery(ctx);
@@ -1010,6 +1089,12 @@ fn show_notice(ctx: &egui::Context, text: &Text, notice: &Notice) -> bool {
     match notice {
         Notice::Failed { name, reason } => show_failure(ctx, text, "open-failed", name, reason),
         Notice::NotSaved { name, reason } => show_failure(ctx, text, "save-failed", name, reason),
+        Notice::NotExported(files) => dialog::inform(ctx, text, "again-failed", 440.0, |ui| {
+            for (name, reason) in files {
+                ui.strong(name);
+                ui.label(text.message(reason));
+            }
+        }),
         Notice::NotPrinted { name, reason } => {
             show_failure(ctx, text, "print-failed", name, reason)
         }

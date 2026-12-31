@@ -1,8 +1,8 @@
 //! Finds things in a score by their identity.
 
 use melodia_model::{
-    Anchor, Document, Entry, EntryId, Fraction, Interval, LineKind, Measure, MeasureId, Note,
-    NoteId, Piece, StaffId, timed,
+    Anchor, Document, Entry, EntryId, Fraction, Interval, LineKind, MarkId, Measure, MeasureId,
+    Note, NoteId, Piece, StaffId, timed,
 };
 
 use crate::{Place, Refusal};
@@ -154,6 +154,13 @@ pub fn entry_of(document: &Document, id: NoteId) -> Option<EntryId> {
 }
 
 /// The place of an entry in the music.
+/// The entry that carries an articulation.
+pub(crate) fn entry_with(document: &Document, id: MarkId) -> Option<EntryId> {
+    let mut entries = all_slots(document).flat_map(|(_, entries)| entries);
+    let own = entries.find(|entry| entry.articulations.iter().any(|own| own.id == id))?;
+    Some(own.id)
+}
+
 pub(crate) fn place_of(document: &Document, id: EntryId) -> Result<Place, Refusal> {
     let (slot, index) = entry(document, id)?;
     Ok(place_in(document, slot, index))

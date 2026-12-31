@@ -6,7 +6,10 @@ use std::{cell::RefCell, rc::Rc, thread::sleep, time::Duration};
 
 use common::{Disk, setup};
 use egui::{Key, Modifiers};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable as _},
+};
 use melodia_app::{App, KEYPAD, Setup};
 use melodia_formats::read_melodia;
 use melodia_midi::Keyboards;
@@ -686,6 +689,105 @@ fn keys_and_clefs_come_from_their_dialogs() {
     let half = melodia_model::Fraction::new(1, 2);
     assert_eq!(clefs[0].at, half);
     assert_eq!(clefs[0].clef, melodia_model::Clef::TENOR);
+}
+
+fn file(disk: &Disk, name: &str) -> Vec<u8> {
+    let files = disk.0.borrow();
+    let found = files.iter().find(|(other, _)| other == name);
+    found.expect("the file").1.clone()
+}
+
+fn export(window: &mut Window, item: &str) {
+    click(window, "File");
+    click(window, "Export");
+    window.get_by_label_contains(item).click();
+    window.run();
+}
+
+#[test]
+fn a_correction_goes_into_every_file_that_was_exported() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    export(&mut window, "MusicXML");
+    export(&mut window, "Word");
+    click(&mut window, "OK");
+    let first = on_staff(&window, &tune, 0, 0.5, 4);
+    click_at(&mut window, first, Modifiers::NONE);
+    export(&mut window, "Pictures");
+    click(&mut window, "The selected measures");
+    click(&mut window, "OK");
+    let names = ["Untitled.mxl", "Untitled.docx", "Untitled m1.png"];
+    let before = names.map(|name| file(&disk, name));
+    let count = disk.0.borrow().len();
+
+    // The first measure loses its notes, so its picture and the others change.
+    click_at(&mut window, first, Modifiers::NONE);
+    keys(&mut window, &[Key::Backspace]);
+    export(&mut window, "Again");
+    window.get_by_label_contains("measures 1");
+    click(&mut window, "Untitled.docx");
+    click(&mut window, "OK");
+    let after = names.map(|name| file(&disk, name));
+    assert_ne!(after[0], before[0]);
+    assert_eq!(after[1], before[1], "not ticked");
+    assert_ne!(after[2], before[2]);
+    assert_eq!(disk.0.borrow().len(), count);
+    window.get_by_label_contains("Files exported again: 2");
+
+    // The next run still knows them.
+    saved(&mut window, &disk);
+    let remembered = window.state().as_ref().expect("the program").save();
+    let setup = Setup {
+        files: Box::new(disk.clone()),
+        saved: Some(remembered),
+        ..setup("en", false)
+    };
+    let builder = Harness::builder().with_size([1200.0, 800.0]);
+    let mut window = common::open(builder, setup);
+    click(&mut window, "File");
+    click(&mut window, "Export");
+    let again = |window: &Window| {
+        let item = window.get_by_label_contains("Again");
+        NodeT::accesskit_node(&item).is_disabled()
+    };
+    assert!(again(&window), "nothing was made from an empty score");
+    keys(&mut window, &[Key::Escape, Key::Escape]);
+    window
+        .state()
+        .as_ref()
+        .expect("the program")
+        .load("Untitled.melodia");
+    window.run();
+    export(&mut window, "Again");
+    click(&mut window, "Remove Untitled.mxl from the list");
+    assert!(window.query_by_label("Untitled.mxl").is_none());
+    disk.0
+        .borrow_mut()
+        .retain(|(name, _)| name.ends_with(".melodia"));
+    click(&mut window, "OK");
+    assert_eq!(file(&disk, names[1]).get(..2), Some(&b"PK"[..]));
+    file(&disk, names[2]);
+    assert_eq!(disk.0.borrow().len(), 3);
+}
+
+#[test]
+fn a_text_links_to_its_pictures() {
+    let (mut window, disk) = with_a_tune();
+    export(&mut window, "Markdown");
+    click(&mut window, "OK");
+    let text = String::from_utf8(file(&disk, "Untitled.md")).expect("text");
+    assert!(text.contains("(Untitled-music-1.svg)"), "{text}");
+    assert!(file(&disk, "Untitled-music-1.svg").starts_with(b"<"));
+
+    for (kind, name) in [("TIFF", "Untitled.tif"), ("JPEG", "Untitled.jpg")] {
+        export(&mut window, "Pictures");
+        window.get_by_role(egui::Role::ComboBox).click();
+        window.run();
+        window.get_by_label_contains(kind).click();
+        window.run();
+        click(&mut window, "OK");
+        file(&disk, name);
+    }
 }
 
 /// The marks on the notes of the first measure, one text for each note.

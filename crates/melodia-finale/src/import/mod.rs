@@ -29,6 +29,8 @@ struct Importer<'a> {
     report: Report,
     /// What was moved by hand in the score.
     adjustments: Adjustments,
+    /// What was moved by hand in a linked part, by Finale's number of the part.
+    in_parts: HashMap<i64, Adjustments>,
     clefs: Vec<ImportedClef>,
     /// Finale's number of each measure, with its place in the piece.
     places: HashMap<i64, usize>,
@@ -37,6 +39,8 @@ struct Importer<'a> {
     entries: HashMap<i64, EntryId>,
     only_in_score: Vec<MarkId>,
     only_in_parts: Vec<MarkId>,
+    /// Marks that single layouts hide, by Finale's number of the layout.
+    hidden_in: HashMap<i64, Vec<MarkId>>,
     usual: music::Usual,
 }
 
@@ -70,6 +74,7 @@ pub(crate) fn import(score: &Score) -> Import {
                 .collect(),
         },
         adjustments: Adjustments::default(),
+        in_parts: HashMap::new(),
         clefs: Vec::new(),
         places: HashMap::new(),
         measures: Vec::new(),
@@ -77,6 +82,7 @@ pub(crate) fn import(score: &Score) -> Import {
         entries: HashMap::new(),
         only_in_score: Vec::new(),
         only_in_parts: Vec::new(),
+        hidden_in: HashMap::new(),
         usual: music::Usual::new(score),
         ids,
     };

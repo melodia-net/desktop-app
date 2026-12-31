@@ -13,11 +13,20 @@ pub(crate) enum Question {
     Zoom,
     /// A page, counted from 1.
     Page,
+    /// How many measures go on each line, everywhere or where measures are
+    /// selected.
+    Measures,
+    MeasuresChosen,
+    /// How many pages stay empty before the selected measure or after the
+    /// music.
+    BlankPagesBefore,
+    BlankPagesAfter,
 }
 
 pub(crate) struct Prompt {
     question: Question,
     typed: String,
+    least: u32,
     largest: u32,
     fresh: bool,
 }
@@ -27,9 +36,15 @@ impl Prompt {
         Self {
             question,
             typed: now.to_string(),
+            least: 1,
             largest,
             fresh: true,
         }
+    }
+
+    /// Takes 0 for an answer too.
+    pub(crate) fn or_zero(self) -> Self {
+        Self { least: 0, ..self }
     }
 
     /// Returns the button pressed, and the question and number to act on.
@@ -37,8 +52,12 @@ impl Prompt {
         let name = match self.question {
             Question::Zoom => "ask-zoom",
             Question::Page => "ask-page",
+            Question::Measures => "ask-measures",
+            Question::MeasuresChosen => "ask-measures-chosen",
+            Question::BlankPagesBefore => "ask-blank-before",
+            Question::BlankPagesAfter => "ask-blank-after",
         };
-        let pressed = dialog::show(ctx, text, name, 240.0, |ui| {
+        let pressed = dialog::show(ctx, text, name, 300.0, |ui| {
             ui.horizontal(|ui| {
                 let label = ui.label(text.get(name));
                 let id = Id::unique("ask-number");
@@ -62,6 +81,9 @@ impl Prompt {
         }
         let number = self.typed.trim().trim_end_matches('%').trim_end();
         let number: u32 = number.parse().ok()?;
-        Some(Some((self.question, number.clamp(1, self.largest))))
+        Some(Some((
+            self.question,
+            number.clamp(self.least, self.largest),
+        )))
     }
 }

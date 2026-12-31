@@ -1198,10 +1198,12 @@ impl<'a> Score<'a> {
             for (index, staff) in system.staves.iter_mut().enumerate() {
                 use NumberedStaves::{Bottom, Top, TopAndBottom};
                 let is_top = index == 0;
-                let is_here = (is_top
-                    && (self.cut.is_some() || matches!(staves, Top | TopAndBottom)))
-                    || (index == last && matches!(staves, Bottom | TopAndBottom))
-                    || self.context.attributes(index, measure).measure_numbers;
+                let is_here =
+                    (is_top && (self.cut.is_some() || matches!(staves, Top | TopAndBottom)))
+                        || (index == last && matches!(staves, Bottom | TopAndBottom))
+                        || self.context.staff_index(staff.id).is_some_and(|own| {
+                            self.context.attributes(own, measure).measure_numbers
+                        });
                 if !is_here {
                     continue;
                 }
