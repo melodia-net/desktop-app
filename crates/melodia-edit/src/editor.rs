@@ -5,6 +5,7 @@ use melodia_model::{Document, MeasureId};
 
 use crate::change::{Change, Log};
 use crate::command::{Command, Done, Refusal};
+use crate::simple::both;
 
 /// The part of a score that a step changed.
 ///
@@ -35,13 +36,13 @@ struct Step {
     number: u64,
     commands: Vec<Command>,
     /// What to put back to undo it, or to do it again.
-    log: Log,
+    logs: Vec<Log>,
     changed: Changed,
 }
 
 /// Stands for the score as it is after a certain step. Two equal states are the
 /// same score.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct State(u64);
 
 impl Editor {
@@ -81,6 +82,36 @@ impl Editor {
     /// # Errors
     /// If one refuses, none of them changes anything.
     pub fn run_all(&mut self, commands: &[Command]) -> Result<Done, Refusal> {
+        let (log, done) = self.change(commands)?;
+        self.last += 1;
+        self.undone.clear();
+        self.done.push(Step {
+            number: self.last,
+            commands: commands.to_vec(),
+            logs: vec![log],
+            changed: done.changed.clone(),
+        });
+        Ok(done)
+    }
+
+    /// Runs a command as a part of the step before it, so that both are undone
+    /// together.
+    pub(crate) fn add_to_last(&mut self, command: &Command) -> Result<Done, Refusal> {
+        let Some(mut step) = self.done.pop() else {
+            return self.run(command);
+        };
+        let result = self.change(std::slice::from_ref(command));
+        let result = result.map(|(log, done)| {
+            step.logs.push(log);
+            let changed = both(Some(step.changed.clone()), Some(done.changed.clone()));
+            step.changed = changed.unwrap_or(Changed::Everything);
+            done
+        });
+        self.done.push(step);
+        result
+    }
+
+    fn change(&mut self, commands: &[Command]) -> Result<(Log, Done), Refusal> {
         let mut change = Change::new(Arc::make_mut(&mut self.document));
         let mut written = (None, None);
         for command in commands {
@@ -93,20 +124,13 @@ impl Editor {
             }
         }
         let (log, changed) = change.finish().ok_or(Refusal::NothingToDo)?;
-        self.last += 1;
-        self.undone.clear();
-        self.done.push(Step {
-            number: self.last,
-            commands: commands.to_vec(),
-            log,
-            changed: changed.clone(),
-        });
         let (entry, note) = written;
-        Ok(Done {
+        let done = Done {
             changed,
             entry,
             note,
-        })
+        };
+        Ok((log, done))
     }
 
     /// Takes the last step back. Nothing if there is none.
@@ -129,8 +153,9 @@ impl Editor {
 
     fn put_back(&mut self, step: Step) -> Step {
         let document = Arc::make_mut(&mut self.document);
-        let log = step.log.put_back(document);
-        Step { log, ..step }
+        let logs = step.logs.into_iter().rev();
+        let logs = logs.map(|log| log.put_back(document)).collect();
+        Step { logs, ..step }
     }
 
     /// The steps that can be undone, from the last one back.

@@ -6,6 +6,8 @@ use std::sync::{
     mpsc::{Receiver, Sender, channel},
 };
 
+use melodia_edit::State;
+use melodia_engrave::Page;
 use melodia_model::Document;
 
 /// Something to tell people, in words from the translation files.
@@ -96,6 +98,26 @@ pub(crate) fn ending(name: &str) -> String {
         .map_or(String::new(), |(_, ending)| ending.to_lowercase())
 }
 
+/// A score that is ready to show. Laying out a long one takes a while, so this
+/// happens where the file is read. On the desktop that is another thread, so the
+/// window goes on meanwhile.
+pub(crate) struct LaidOut {
+    pub(crate) opened: Opened,
+    pub(crate) pages: Vec<Page>,
+    /// The score as one long system.
+    pub(crate) strips: Vec<Page>,
+}
+
+impl LaidOut {
+    pub(crate) fn new(document: Document, warnings: Vec<Message>) -> Self {
+        Self {
+            pages: melodia_engrave::layout(&document),
+            strips: melodia_engrave::strips(&document),
+            opened: Opened { document, warnings },
+        }
+    }
+}
+
 /// What an [`Inbox`] sends to the app.
 pub(crate) enum Delivery {
     Started {
@@ -104,9 +126,11 @@ pub(crate) enum Delivery {
     Done {
         name: String,
         path: Option<String>,
-        result: Result<Box<Opened>, Message>,
+        result: Result<Box<LaidOut>, Message>,
     },
     Saved {
+        /// The [`Inbox::state`] that was saved.
+        state: State,
         /// The [`Inbox::score`] that was saved.
         score: u64,
         name: String,
@@ -125,6 +149,8 @@ pub struct Inbox {
     /// Counts the scores that were opened. Whoever saves keeps a copy of the
     /// inbox, and so of the count at that time.
     pub(crate) score: u64,
+    /// The state of that score that is being saved.
+    pub(crate) state: State,
 }
 
 impl Inbox {
@@ -135,6 +161,7 @@ impl Inbox {
             readers: readers.into(),
             sender,
             score: 0,
+            state: State::default(),
         };
         (inbox, receiver)
     }
@@ -165,7 +192,7 @@ impl Inbox {
         self.send(Delivery::Done {
             name: name.to_owned(),
             path,
-            result: result.map(Box::new),
+            result: result.map(|opened| Box::new(LaidOut::new(opened.document, opened.warnings))),
         });
     }
 
@@ -174,6 +201,7 @@ impl Inbox {
     pub fn saved(&self, name: &str, path: Option<String>, result: Result<Vec<Message>, Message>) {
         self.send(Delivery::Saved {
             score: self.score,
+            state: self.state,
             name: name.to_owned(),
             path,
             result,

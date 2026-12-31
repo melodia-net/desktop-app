@@ -7,7 +7,7 @@ use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 use lyon_tessellation::math::point;
 use lyon_tessellation::path::Path;
 use lyon_tessellation::{BuffersBuilder, FillOptions, FillTessellator, FillVertex, VertexBuffers};
-use melodia_engrave::{FontId, GlyphId, GlyphRun, Page, Shape as Drawing};
+use melodia_engrave::{FontId, GlyphId, GlyphRun, Instruction, Page, Shape as Drawing};
 use melodia_model::Length;
 use melodia_render::outline;
 use melodia_text::Font;
@@ -19,19 +19,30 @@ const POINTS_PER_INCH: f32 = 96.0;
 /// may depend only on the page, the scale and the fonts, because it is kept
 /// and moved while the score scrolls.
 pub(crate) fn paint(painter: &Painter, paper: Rect, page: &Page, scale: f32) {
+    paint_in(painter, paper, &page.instructions, scale, Color32::BLACK);
+}
+
+/// Draws instructions of a page in a colour.
+pub(crate) fn paint_in(
+    painter: &Painter,
+    paper: Rect,
+    instructions: &[Instruction],
+    scale: f32,
+    color: Color32,
+) {
     let position = |point: &melodia_engrave::Point| -> Pos2 {
         paper.min + Vec2::new(to_points(point.x, scale), to_points(point.y, scale))
     };
     let mut pen = Pen::new(painter.ctx().pixels_per_point());
     let mut all = Mesh::default();
-    for instruction in &page.instructions {
+    for instruction in instructions {
         match &instruction.shape {
             Drawing::Line {
                 from,
                 to,
                 thickness,
             } => {
-                let stroke = Stroke::new(to_points(*thickness, scale), Color32::BLACK);
+                let stroke = Stroke::new(to_points(*thickness, scale), color);
                 painter.line_segment([position(from), position(to)], stroke);
             }
             shape @ Drawing::Fill(_) => {
@@ -45,6 +56,11 @@ pub(crate) fn paint(painter: &Painter, paper: Rect, page: &Page, scale: f32) {
                     append(&mut all, mesh, position(&glyph.at).to_vec2());
                 }
             }
+        }
+    }
+    for vertex in &mut all.vertices {
+        if vertex.color == Color32::BLACK {
+            vertex.color = color;
         }
     }
     painter.add(Shape::mesh(all));

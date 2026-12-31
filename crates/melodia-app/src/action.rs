@@ -4,11 +4,15 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
+    New,
     Open,
     Save,
     SaveAs,
     ExportMusicXml,
+    FileInfo,
     Exit,
+    Undo,
+    Redo,
     /// Starts the music, or stops it where it is.
     Play,
     Rewind,
@@ -51,8 +55,11 @@ const fn keys(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
 const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL_ALT, Key::A), Action::DocumentOptions),
     (keys(CTRL_SHIFT, Key::S), Action::SaveAs),
+    (keys(CTRL, Key::N), Action::New),
     (keys(CTRL, Key::O), Action::Open),
     (keys(CTRL, Key::S), Action::Save),
+    (keys(CTRL, Key::Z), Action::Undo),
+    (keys(CTRL, Key::Y), Action::Redo),
     (keys(Modifiers::NONE, Key::Space), Action::Play),
     (keys(CTRL, Key::E), Action::SwitchView),
     (keys(CTRL, Key::Equals), Action::ZoomIn),
@@ -78,11 +85,15 @@ impl Action {
     /// The key of its name in the translation files.
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Self::New => "file-new",
             Self::Open => "file-open",
             Self::Save => "file-save",
             Self::SaveAs => "file-save-as",
             Self::ExportMusicXml => "file-export-musicxml",
+            Self::FileInfo => "file-info",
             Self::Exit => "file-exit",
+            Self::Undo => "edit-undo",
+            Self::Redo => "edit-redo",
             Self::Play => "play-start",
             Self::Rewind => "play-rewind",
             Self::Preferences => "edit-preferences",
@@ -143,7 +154,7 @@ pub(crate) fn pressed(ctx: &egui::Context, score_has_focus: bool) -> Vec<Action>
                 !alt || keys.modifiers.alt || (!typing && is_bracket(keys.logical_key))
             })
             .filter(|(keys, _)| has_space || keys.logical_key != Key::Space)
-            .filter(|(keys, _)| !(typing && moves_in_text(keys.logical_key)))
+            .filter(|(keys, _)| !(typing && belongs_to_text(keys.logical_key)))
             .filter(|(keys, _)| input.consume_shortcut(keys))
             .map(|(_, action)| *action)
             .collect()
@@ -154,8 +165,11 @@ fn is_bracket(key: Key) -> bool {
     matches!(key, Key::OpenBracket | Key::CloseBracket)
 }
 
-fn moves_in_text(key: Key) -> bool {
-    matches!(key, Key::PageUp | Key::PageDown | Key::Home | Key::End)
+fn belongs_to_text(key: Key) -> bool {
+    matches!(
+        key,
+        Key::PageUp | Key::PageDown | Key::Home | Key::End | Key::Z | Key::Y
+    )
 }
 
 #[cfg(test)]

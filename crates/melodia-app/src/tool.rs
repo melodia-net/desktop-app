@@ -1,5 +1,7 @@
 //! The tools and what the palettes offer.
 
+use melodia_model::NoteValue;
+
 use crate::icon::{self, Icon};
 
 /// What someone can pick in a palette.
@@ -23,7 +25,9 @@ impl Item {
     pub(crate) fn is_ready(&self) -> bool {
         matches!(
             self.choice,
-            Choice::Tool(Tool::Selection | Tool::HandGrabber | Tool::Zoom)
+            Choice::Tool(Tool::Selection | Tool::SimpleEntry | Tool::HandGrabber | Tool::Zoom)
+                | Choice::Duration(_)
+                | Choice::Modifier(_)
         )
     }
 }
@@ -95,55 +99,32 @@ choices! {
     Eraser "note-eraser" ERASER,
 }
 
-/// What is picked now.
-pub(crate) struct Selected {
-    pub(crate) tool: Tool,
-    pub(crate) duration: Duration,
-    modifiers: Vec<Modifier>,
-}
-
-impl Default for Selected {
-    fn default() -> Self {
-        Self {
-            tool: Tool::Selection,
-            duration: Duration::Quarter,
-            modifiers: Vec::new(),
-        }
-    }
-}
-
-impl Selected {
+impl Tool {
     /// The key of the text that says what the tool does, or its name.
-    pub(crate) fn tool_hint(&self) -> &'static str {
-        match self.tool {
-            Tool::HandGrabber => "hint-hand-grabber",
-            Tool::Zoom => "hint-zoom",
+    pub(crate) fn hint(self) -> &'static str {
+        match self {
+            Self::SimpleEntry => "hint-simple-entry",
+            Self::HandGrabber => "hint-hand-grabber",
+            Self::Zoom => "hint-zoom",
             tool => TOOLS
                 .iter()
                 .find(|item| item.choice == Choice::Tool(tool))
                 .map_or("tool-selection", |item| item.name),
         }
     }
+}
 
-    pub(crate) fn has(&self, choice: Choice) -> bool {
-        match choice {
-            Choice::Tool(tool) => self.tool == tool,
-            Choice::Duration(duration) => self.duration == duration,
-            Choice::Modifier(modifier) => self.modifiers.contains(&modifier),
-        }
-    }
-
-    pub(crate) fn pick(&mut self, choice: Choice) {
-        match choice {
-            Choice::Tool(tool) => self.tool = tool,
-            Choice::Duration(duration) => self.duration = duration,
-            Choice::Modifier(modifier) => {
-                if self.has(choice) {
-                    self.modifiers.retain(|other| *other != modifier);
-                } else {
-                    self.modifiers.push(modifier);
-                }
-            }
+impl Duration {
+    pub(crate) const fn value(self) -> NoteValue {
+        match self {
+            Self::DoubleWhole => NoteValue::Breve,
+            Self::Whole => NoteValue::Whole,
+            Self::Half => NoteValue::Half,
+            Self::Quarter => NoteValue::Quarter,
+            Self::Eighth => NoteValue::Eighth,
+            Self::Sixteenth => NoteValue::N16th,
+            Self::ThirtySecond => NoteValue::N32nd,
+            Self::SixtyFourth => NoteValue::N64th,
         }
     }
 }

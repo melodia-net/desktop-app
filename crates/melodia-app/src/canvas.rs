@@ -8,10 +8,11 @@ use egui::{
     epaint::Primitive, vec2,
 };
 use fluent_bundle::FluentArgs;
-use melodia_engrave::Page;
+use melodia_engrave::{Page, Point};
 
 use crate::{
     cursor::{self, Heard, Line},
+    ink::{self, Ink},
     page,
     sheet::{Arrangement, PAGE_GAP, Sheet},
     text::Text,
@@ -54,6 +55,25 @@ pub(crate) enum Pointer {
     Select,
     Pan,
     Zoom,
+    /// Clicks go to [`Shown::click`].
+    Write,
+}
+
+/// A point on a page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Spot {
+    pub(crate) page: usize,
+    pub(crate) at: Point,
+}
+
+/// Makes what a tool draws over the pages, for where the mouse is.
+pub(crate) type Draw<'a> = dyn Fn(&[Page], Option<Spot>) -> Vec<Ink> + 'a;
+
+/// A click for the tool.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Click {
+    pub(crate) spot: Spot,
+    pub(crate) modifiers: egui::Modifiers,
 }
 
 pub(crate) struct Canvas {
@@ -71,9 +91,13 @@ pub(crate) struct Canvas {
     next_move: Option<Move>,
     current_page: usize,
     has_focus: bool,
+    /// A place to bring into the window.
+    revealed: Option<Line>,
     /// The last frame's cursor.
     last_cursor: Option<Cursor>,
     drawings: HashMap<usize, Drawing>,
+    /// The scale in the frame before.
+    drawn_scale: f32,
 }
 
 /// The line that follows the music.
@@ -106,8 +130,10 @@ impl Canvas {
             next_move: None,
             current_page: 0,
             has_focus: false,
+            revealed: None,
             last_cursor: None,
             drawings: HashMap::new(),
+            drawn_scale: 0.0,
         }
     }
 
@@ -138,6 +164,18 @@ impl Canvas {
         self.last_cursor = None;
         self.current_page = 0;
         self.next_move = Some(Move::Start);
+    }
+
+    /// Forgets the drawings of the pages that an edit changed.
+    pub(crate) fn show_edited(&mut self, old: &[Page], new: &[Page]) {
+        self.drawings
+            .retain(|index, _| old.get(*index) == new.get(*index));
+        self.current_page = self.current_page.min(new.len().saturating_sub(1));
+    }
+
+    /// Scrolls just far enough to show a place.
+    pub(crate) fn reveal(&mut self, line: Line) {
+        self.revealed = Some(line);
     }
 
     pub(crate) fn zoom_in(&mut self) {
@@ -188,7 +226,8 @@ impl Canvas {
         pages: &[Page],
         pointer: Pointer,
         heard: Option<Heard>,
-    ) {
+        draw: Option<&Draw<'_>>,
+    ) -> Option<Click> {
         let mut cursor = heard.and_then(|heard| {
             Some(Cursor {
                 line: cursor::find(pages, &heard)?,
@@ -196,6 +235,7 @@ impl Canvas {
                 is_seen: false,
             })
         });
+        let mut click = None;
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let area = ui.max_rect();
             let desk = if self.arrangement == Arrangement::Strips {
@@ -226,6 +266,9 @@ impl Canvas {
             } else if !was_moved || self.is_chosen(cursor) {
                 self.follow(&sheet, cursor);
             }
+            if let Some(line) = self.revealed.take() {
+                self.bring_in(&sheet, line);
+            }
             let mut scroll = ScrollArea::both()
                 .id_salt(self.arrangement == Arrangement::Strips)
                 .auto_shrink(false);
@@ -234,8 +277,25 @@ impl Canvas {
             }
             let output = scroll.show_viewport(ui, |ui, view| {
                 let (content, _) = ui.allocate_exact_size(sheet.size, Sense::hover());
-                self.point(ui, text, area, pointer);
+                let score = self.point(ui, text, area, pointer);
                 self.draw(ui, text, pages, &sheet, view, content.min);
+                if let Some(draw) = draw {
+                    let spot = |at: Pos2| self.spot(&sheet, at - content.min.to_vec2());
+                    let hovered = score.hover_pos().and_then(spot);
+                    for ink in draw(pages, hovered) {
+                        let paper = sheet.pages[ink.page].translate(content.min.to_vec2());
+                        let corner = paper.min.round_to_pixels(ui.pixels_per_point());
+                        let paper = Rect::from_min_size(corner, paper.size());
+                        let painter = ui.painter().with_clip_rect(paper.intersect(ui.clip_rect()));
+                        page::paint_in(&painter, paper, &ink.instructions, self.scale, ink.color);
+                    }
+                    if score.clicked()
+                        && let Some(spot) = score.interact_pointer_pos().and_then(spot)
+                    {
+                        let modifiers = ui.input(|input| input.modifiers);
+                        click = Some(Click { spot, modifiers });
+                    }
+                }
                 if let Some(cursor) = cursor {
                     let line = self
                         .on_sheet(&sheet, cursor.line)
@@ -252,6 +312,44 @@ impl Canvas {
             }
             self.last_cursor = cursor;
         });
+        click
+    }
+
+    /// The page and the place on it at a point of the whole score.
+    fn spot(&self, sheet: &Sheet, at: Pos2) -> Option<Spot> {
+        let page = sheet.pages.iter().position(|paper| paper.contains(at))?;
+        let on_paper = (at - sheet.pages[page].min) / page::inches(1.0, self.scale);
+        Some(Spot {
+            page,
+            at: Point {
+                x: ink::inches(on_paper.x.into()),
+                y: ink::inches(on_paper.y.into()),
+            },
+        })
+    }
+
+    /// Scrolls just far enough to show a line.
+    fn bring_in(&mut self, sheet: &Sheet, line: Line) {
+        if line.page >= sheet.pages.len() {
+            return;
+        }
+        let line = self.on_sheet(sheet, line);
+        // Some room to see what comes next, and for notes above and below.
+        let margin = vec2(self.window.x / 6.0, line.height() / 2.0);
+        let line = line.expand2(margin.min(self.window / 3.0));
+        let into = |offset: f32, window: f32, from: f32, to: f32| {
+            if from < offset || to - from > window {
+                from
+            } else {
+                offset.max(to - window)
+            }
+        };
+        self.offset = vec2(
+            into(self.offset.x, self.window.x, line.left(), line.right()),
+            into(self.offset.y, self.window.y, line.top(), line.bottom()),
+        );
+        let last = (sheet.size - self.window).max(Vec2::ZERO);
+        self.offset = self.offset.clamp(Vec2::ZERO, last);
     }
 
     /// Where a line of the cursor is on the whole score.
@@ -317,7 +415,7 @@ impl Canvas {
     }
 
     /// Reacts to the mouse and to touch.
-    fn point(&mut self, ui: &Ui, text: &Text, area: Rect, pointer: Pointer) {
+    fn point(&mut self, ui: &Ui, text: &Text, area: Rect, pointer: Pointer) -> egui::Response {
         let score = ui.interact(area, ui.scope_id().with("score"), Sense::click_and_drag());
         score.widget_info(|| {
             egui::WidgetInfo::labeled(Role::ScrollView, true, text.get("score-label"))
@@ -325,7 +423,24 @@ impl Canvas {
         if score.clicked() {
             score.request_focus();
         }
+        // Someone who writes goes on with the keyboard right away.
+        if pointer == Pointer::Write
+            && ui.memory(|memory| memory.focused().is_none() && memory.top_modal_layer().is_none())
+            && !egui::Popup::is_any_open(ui.ctx())
+        {
+            score.request_focus();
+        }
         self.has_focus = score.has_focus();
+        if self.has_focus && pointer == Pointer::Write {
+            // Tab writes a rest, and the arrows and Escape have work here too.
+            let keys = egui::EventFilter {
+                tab: true,
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+            };
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(score.id, keys));
+        }
         let at = ui.input(|input| input.pointer.hover_pos());
         let at = at.map_or(self.window / 2.0, |position| position - area.min);
 
@@ -360,10 +475,11 @@ impl Canvas {
             Pointer::Pan => Some(CursorIcon::Grab),
             Pointer::Zoom if ui.input(|input| input.modifiers.command) => Some(CursorIcon::ZoomOut),
             Pointer::Zoom => Some(CursorIcon::ZoomIn),
-            Pointer::Select => None,
+            Pointer::Select | Pointer::Write => None,
         };
-        if let Some(cursor) = cursor {
-            score.on_hover_and_drag_cursor(cursor);
+        match cursor {
+            Some(cursor) => score.on_hover_and_drag_cursor(cursor),
+            None => score,
         }
     }
 
@@ -455,6 +571,13 @@ impl Canvas {
         origin: Pos2,
     ) {
         let visible = sheet.pages_in(view);
+        // While the zoom moves, pages only stretch. They get sharp once it stops.
+        #[expect(clippy::float_cmp, reason = "any other scale needs a new drawing")]
+        let is_zooming = self.scale != self.drawn_scale;
+        self.drawn_scale = self.scale;
+        if is_zooming {
+            ui.ctx().request_repaint();
+        }
         for &index in &visible {
             let paper = sheet.pages[index].translate(origin.to_vec2());
             // The drawing was made for whole pixels, so keep it on them.
@@ -478,11 +601,15 @@ impl Canvas {
                 ui.painter()
                     .rect(paper, 0.0, Color32::WHITE, edge, StrokeKind::Outside);
             }
-            let mut mesh = Mesh::clone(&self.drawing(ui.ctx(), index, &pages[index]));
+            let stretched = is_zooming.then(|| self.stretched(index)).flatten();
+            let mut mesh = stretched
+                .unwrap_or_else(|| Mesh::clone(&self.drawing(ui.ctx(), index, &pages[index])));
             mesh.translate(paper.min.to_vec2());
             ui.painter().with_clip_rect(paper).add(Shape::mesh(mesh));
         }
-        self.prepare_neighbour(ui.ctx(), pages, &visible);
+        if !is_zooming {
+            self.prepare_neighbour(ui.ctx(), pages, &visible);
+        }
     }
 
     /// Draws one page beside the visible ones ahead of time, so that scrolling
@@ -498,6 +625,20 @@ impl Canvas {
             self.drawing(ctx, index, &pages[index]);
             ctx.request_repaint();
         }
+    }
+
+    /// The drawing of a page for another scale, if it still looks right.
+    fn stretched(&self, index: usize) -> Option<Mesh> {
+        let drawing = self.drawings.get(&index)?;
+        let factor = self.scale / drawing.scale;
+        if !(0.5..=2.0).contains(&factor) {
+            return None;
+        }
+        let mut mesh = Mesh::clone(&drawing.mesh);
+        for vertex in &mut mesh.vertices {
+            vertex.pos = (vertex.pos.to_vec2() * factor).to_pos2();
+        }
+        Some(mesh)
     }
 
     fn is_ready(&self, ctx: &Context, index: usize) -> bool {
@@ -607,7 +748,9 @@ mod tests {
         let show = |ui: &mut Ui, score: &mut Score| {
             let heard = Some(score.heard);
             let (text, pages) = (&score.text, &score.pages);
-            score.canvas.show(ui, text, pages, Pointer::Select, heard);
+            score
+                .canvas
+                .show(ui, text, pages, Pointer::Select, heard, None);
         };
         let mut window = Harness::builder()
             .with_size(WINDOW)

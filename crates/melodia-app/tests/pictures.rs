@@ -17,6 +17,8 @@ struct Picture {
     size: Vec2,
     pixels_per_point: f32,
     theme: Theme,
+    /// Shows the interface proof instead of a real score.
+    proof: bool,
 }
 
 fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
@@ -24,9 +26,16 @@ fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
         .with_size(picture.size)
         .with_pixels_per_point(picture.pixels_per_point)
         .with_theme(picture.theme);
+    let disk = common::Disk::default();
+    let file = ("Quartet.musicxml".into(), common::quartet(60).into_bytes());
+    disk.0.borrow_mut().push(file);
     let setup = melodia_app::Setup {
+        files: Box::new(disk),
+        sounds: Some(include_bytes!(
+            "../../melodia-audio/sounds/MuseScore_General_Lite.sf3"
+        )),
         saved: Some(format!(r#"{{"theme":"{:?}"}}"#, picture.theme)),
-        ..common::setup(picture.language, true)
+        ..common::setup(picture.language, picture.proof)
     };
     let mut window = common::open(builder, setup);
     prepare(&mut window);
@@ -48,9 +57,77 @@ fn pictures() {
         size: Vec2::new(1280.0, 720.0),
         pixels_per_point: 1.5,
         theme: Theme::Light,
+        proof: true,
     };
     take(&laptop, |window| {
         window.get_by_label("Speedy Entry").click();
+    });
+    let quartet = Picture {
+        name: "quartet",
+        proof: false,
+        ..laptop
+    };
+    take(&quartet, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::CloseBracket);
+    });
+    let writing = Picture {
+        name: "writing",
+        ..quartet
+    };
+    take(&writing, |window| {
+        window.get_by_label("Simple Entry").click();
+        window.run();
+        for key in [
+            Key::C,
+            Key::Num3,
+            Key::Num3,
+            Key::E,
+            Key::Equals,
+            Key::ArrowUp,
+            Key::ArrowUp,
+            Key::ArrowUp,
+        ] {
+            window.key_press(key);
+            window.run();
+        }
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
+        window.run();
+        window.hover_at(egui::pos2(430.0, 200.0));
+    });
+    let unsaved = Picture {
+        name: "unsaved-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&unsaved, |window| {
+        window.get_by_label("Noire").click();
+        window.run();
+        window.key_press(Key::A);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    });
+    let strip = Picture {
+        name: "quartet-scroll-view",
+        theme: Theme::Dark,
+        ..quartet
+    };
+    take(&strip, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    });
+    let info = Picture {
+        name: "file-info",
+        ..quartet
+    };
+    take(&info, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("File").click();
+        window.run();
+        window.get_by_label_contains("File Info").click();
     });
     let dark = Picture {
         name: "palettes-dark",

@@ -2130,6 +2130,7 @@ dependencies = [
  "kurbo",
  "lyon_tessellation",
  "melodia-audio",
+ "melodia-edit",
  "melodia-engrave",
  "melodia-formats",
  "melodia-model",

@@ -9,6 +9,9 @@ pub(crate) const MARGIN: f32 = 16.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Button {
     Ok,
+    Save,
+    /// Goes on without saving.
+    Discard,
     Cancel,
     Apply,
 }
@@ -26,10 +29,7 @@ pub(crate) fn show(
         ui.set_width(width);
         content(ui);
         ui.separator();
-        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-            buttons(ui, text, &[Button::Cancel, Button::Ok])
-        })
-        .inner
+        row(ui, |ui| buttons(ui, text, &[Button::Cancel, Button::Ok]))
     })
 }
 
@@ -45,10 +45,9 @@ pub(crate) fn inform(
         ui.set_width(width);
         content(ui);
         ui.separator();
-        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+        row(ui, |ui| {
             button(ui, text, "dialog-close").then_some(Button::Cancel)
         })
-        .inner
     })
     .is_some()
 }
@@ -89,12 +88,21 @@ pub(crate) fn modal(
     cancel.then_some(Button::Cancel)
 }
 
+/// A row at the right of a dialog, only as high as a button.
+pub(crate) fn row<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let layout = Layout::right_to_left(egui::Align::Center);
+    ui.horizontal(|ui| ui.with_layout(layout, content).inner)
+        .inner
+}
+
 /// Shows buttons in the order they are given.
 pub(crate) fn buttons(ui: &mut Ui, text: &Text, all: &[Button]) -> Option<Button> {
     let mut pressed = None;
     for which in all {
         let name = match which {
             Button::Ok => "dialog-ok",
+            Button::Save => "dialog-save",
+            Button::Discard => "dialog-discard",
             Button::Cancel => "dialog-cancel",
             Button::Apply => "dialog-apply",
         };

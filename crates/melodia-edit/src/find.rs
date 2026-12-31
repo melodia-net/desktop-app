@@ -94,6 +94,23 @@ pub(crate) fn note(document: &Document, id: NoteId) -> Result<(Slot, EntryId, &N
         .ok_or(Refusal::Gone)
 }
 
+/// An entry by its identity, with its place in the music. Nothing if it is no
+/// longer in the score.
+#[must_use]
+pub fn look_up(document: &Document, id: EntryId) -> Option<(Place, &Entry)> {
+    let (slot, index) = entry(document, id).ok()?;
+    Some((
+        place_of(document, id).ok()?,
+        &slot.entries(document).1[index],
+    ))
+}
+
+/// The entry that a note is in.
+#[must_use]
+pub fn entry_of(document: &Document, id: NoteId) -> Option<EntryId> {
+    note(document, id).ok().map(|(_, entry, _)| entry)
+}
+
 /// The place of an entry in the music.
 pub(crate) fn place_of(document: &Document, id: EntryId) -> Result<Place, Refusal> {
     let (slot, index) = entry(document, id)?;

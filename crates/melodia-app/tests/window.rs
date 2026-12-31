@@ -276,6 +276,27 @@ fn saves_in_its_own_format_and_exports() {
     assert_eq!(import.document.pieces[0].measures.len(), 4);
 }
 
+#[test]
+fn file_info_shows_what_the_score_says() {
+    let named = score(4).replace(
+        "<part-list>",
+        "<work><work-title>Été</work-title></work><identification>\
+         <creator type='composer'>A. Nonyme</creator></identification><part-list>",
+    );
+    let (mut window, _) = open_disk("en", &[("song.musicxml", named)]);
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    click(&mut window, "File");
+    window.get_by_label_contains("File Info").click();
+    window.run();
+    for text in ["Été", "A. Nonyme", "song.musicxml"] {
+        window.get_by_label(text);
+    }
+    // Nothing to say about the lyrics.
+    assert!(window.query_by_label("Lyricist").is_none());
+    click(&mut window, "Close");
+    assert!(window.query_by_label("Composer").is_none());
+}
+
 /// A disk that is slow to save: it keeps what it was asked for.
 #[derive(Clone, Default)]
 struct SlowDisk {

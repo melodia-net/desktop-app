@@ -16,11 +16,14 @@ impl App {
                 &[Action::Exit]
             };
             ui.menu_button(self.text.get("menu-file"), |ui| {
-                self.items(ui, &[&[Action::Open]], &mut chosen);
+                self.items(ui, &[&[Action::New, Action::Open]], &mut chosen);
                 self.recent_files(ui);
                 ui.separator();
-                let save: &[&[Action]] =
-                    &[&[Action::Save, Action::SaveAs], &[Action::ExportMusicXml]];
+                let save: &[&[Action]] = &[
+                    &[Action::Save, Action::SaveAs],
+                    &[Action::ExportMusicXml],
+                    &[Action::FileInfo],
+                ];
                 self.items(ui, save, &mut chosen);
                 if !exit.is_empty() {
                     ui.separator();
@@ -28,7 +31,11 @@ impl App {
                 }
             });
             ui.menu_button(self.text.get("menu-edit"), |ui| {
-                self.items(ui, &[&[Action::Preferences]], &mut chosen);
+                self.items(
+                    ui,
+                    &[&[Action::Undo, Action::Redo], &[Action::Preferences]],
+                    &mut chosen,
+                );
             });
             if self.proof.is_some() {
                 ui.menu_button(self.text.get("menu-document"), |ui| {
@@ -110,7 +117,7 @@ impl App {
                 if let Some(shortcut) = action.shortcut() {
                     item = item.shortcut_text(self.name_of_keys(ui.ctx(), shortcut));
                 }
-                if ui.add(item).clicked() {
+                if ui.add_enabled(self.is_possible(*action), item).clicked() {
                     *chosen = Some(*action);
                 }
             }
@@ -146,6 +153,14 @@ impl App {
             values.set("percent", self.preferences.zooms[index]);
         }
         self.text.get_with(action.name(), &values)
+    }
+
+    fn is_possible(&self, action: Action) -> bool {
+        match action {
+            Action::Undo => self.editor.undo_steps().len() > 0,
+            Action::Redo => self.editor.redo_steps().len() > 0,
+            _ => true,
+        }
     }
 
     /// Whether a choice in the menu is the current one.

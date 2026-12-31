@@ -9,6 +9,9 @@ mod cursor;
 mod dialog;
 mod file;
 mod icon;
+mod info;
+mod ink;
+mod keys;
 mod measure;
 mod menu;
 mod options;
@@ -23,14 +26,16 @@ mod sheet;
 mod text;
 mod theme;
 mod tool;
+mod writing;
 
-use std::sync::{Arc, mpsc::Receiver};
+use std::sync::mpsc::Receiver;
 
 use action::Action;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use file::Delivery;
+use file::{Delivery, LaidOut};
 use fluent_bundle::FluentArgs;
+use melodia_edit::{Editor, Refusal, SimpleEntry};
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_model::Document;
@@ -41,9 +46,11 @@ use preferences::{Preferences, PreferencesDialog};
 use prompt::{Prompt, Question};
 use sheet::Arrangement;
 use text::Text;
-use tool::{Selected, Tool};
+use tool::Tool;
+use writing::{Leaving, Next};
 
 pub use file::{Files, Inbox, Kind, Message, Opened, Read, Reader, Write, Written};
+pub use keys::{KEYPAD, KEYPAD_CHARACTERS};
 
 /// The name of the product, as people see it.
 pub const NAME: &str = "Melodia";
@@ -78,24 +85,43 @@ pub struct App {
     deliveries: Receiver<Delivery>,
     /// The file being read now.
     opening: Option<String>,
-    document: Arc<Document>,
+    /// The score, with everything that can be undone.
+    editor: Editor,
+    /// Whether a file is being written, and is to be written again after that.
+    saving: bool,
+    save_again: bool,
+    /// Unsaved work that something else waits for.
+    leaving: Option<Leaving>,
+    /// Whether someone decided to close the window without saving.
+    may_close: bool,
     /// The name of the open file.
     file_name: Option<String>,
     /// Where the open file is, if the program can find it again.
     path: Option<String>,
     pages: Vec<Page>,
+    /// Whether the score was edited since it was laid out.
+    pages_are_old: bool,
     page_view: Canvas,
     /// The score as one long system, if it can be shown that way.
     strips: Vec<Page>,
+    strips_are_old: bool,
     scroll_view: Canvas,
+    /// Whether to scroll to where someone writes.
+    reveals: bool,
     /// Plays the score, where there are sounds.
     player: Option<Player>,
     palettes: Palettes,
-    selected: Selected,
+    tool: Tool,
+    simple: SimpleEntry,
+    /// Whether clicks in Simple Entry take notes out.
+    erases: bool,
+    /// Why the last key or click did nothing.
+    refusal: Option<Refusal>,
     preferences_dialog: PreferencesDialog,
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
+    info_open: bool,
     test_build: Option<&'static str>,
     proof: Option<OptionsDialog>,
 }
@@ -145,7 +171,7 @@ impl App {
         readers.extend(setup.readers);
         let (inbox, deliveries) = Inbox::new(ctx, readers);
         let proof = setup.interface_proof;
-        let document = Arc::<Document>::default();
+        let document = Document::default();
         let mut player = setup.sounds.and_then(Player::new);
         if let Some(player) = &mut player {
             player.show_new_score(&document);
@@ -164,22 +190,33 @@ impl App {
             } else {
                 melodia_engrave::layout(&document)
             },
-            document,
+            pages_are_old: false,
+            saving: false,
+            save_again: false,
+            leaving: None,
+            may_close: false,
             page_view: Canvas::new(preferences.arrangement),
             strips: if proof {
                 placeholder::orchestral_strips(150)
             } else {
-                Vec::new()
+                melodia_engrave::strips(&document)
             },
+            strips_are_old: false,
+            reveals: false,
             scroll_view: Canvas::new(Arrangement::Strips),
             player,
             palettes: Palettes::new(proof, &preferences.palettes),
             preferences,
-            selected: Selected::default(),
+            tool: Tool::Selection,
+            simple: SimpleEntry::default(),
+            erases: false,
+            refusal: None,
+            editor: Editor::new(document),
             preferences_dialog: PreferencesDialog::default(),
             prompt: None,
             notice: None,
             about_open: false,
+            info_open: false,
             test_build: setup.test_build,
             proof: proof.then(OptionsDialog::new),
         }
@@ -202,9 +239,17 @@ impl App {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.receive(ui.ctx());
         self.take_dropped_files(ui.ctx());
+        self.watch_closing(ui.ctx());
         // A dialog keeps the keyboard to itself.
-        if ui.memory(|memory| memory.top_modal_layer().is_none()) {
-            let score_has_focus = self.canvas().has_focus();
+        let has_keys = ui.memory(|memory| memory.top_modal_layer().is_none());
+        let score_has_focus = self.canvas().has_focus();
+        let has_menu = egui::Popup::is_any_open(ui.ctx());
+        let writes = has_keys && !has_menu && score_has_focus && self.is_writing();
+        for press in keys::pressed(ui.ctx(), writes) {
+            self.stay();
+            self.press(press);
+        }
+        if has_keys {
             for action in action::pressed(ui.ctx(), score_has_focus) {
                 self.run(ui.ctx(), action);
             }
@@ -212,9 +257,12 @@ impl App {
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         self.play(ui);
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
-        self.palettes.show(ui, &self.text, &mut self.selected);
+        self.show_palettes(ui);
+        self.lay_out();
 
-        let pointer = match self.selected.tool {
+        let is_writing = self.is_writing();
+        let pointer = match self.tool {
+            _ if is_writing => Pointer::Write,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
             _ => Pointer::Select,
@@ -224,9 +272,30 @@ impl App {
         } else {
             (&mut self.page_view, &self.pages)
         };
-        let heard = self.player.as_ref().and_then(Player::heard);
-        canvas.show(ui, &self.text, pages, pointer, heard);
+        let player = self.player.as_ref();
+        let heard = player.and_then(|player| player.heard(self.editor.document()));
+        let (document, simple, erases) = (self.editor.document(), &self.simple, self.erases);
+        let draw = |pages: &[Page], hovered| {
+            ink::of_simple_entry(document, pages, simple, erases, hovered)
+        };
+        let draw: Option<&canvas::Draw<'_>> = if is_writing { Some(&draw) } else { None };
+        if let Some(click) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
+            self.stay();
+            self.click(click);
+            // The score is laid out again before it is shown.
+            ui.ctx().request_repaint();
+        }
         self.dialogs(ui.ctx());
+    }
+
+    fn show_palettes(&mut self, ui: &mut Ui) {
+        // The palettes ask the app what is on while they are being changed.
+        let mut palettes = std::mem::take(&mut self.palettes);
+        let picked = palettes.show(ui, &self.text, &|choice| self.has(choice));
+        self.palettes = palettes;
+        if let Some(choice) = picked {
+            self.pick(choice);
+        }
     }
 
     /// Keeps the music going, and shows its controls.
@@ -235,7 +304,7 @@ impl App {
             return;
         };
         let panel = egui::Panel::top("play");
-        let shown = panel.show(ui, |ui| player.show(ui, &self.text));
+        let shown = panel.show(ui, |ui| player.show(ui, &self.text, self.editor.document()));
         if let Some(reason) = player.update(ui.ctx()) {
             self.notice = Some(Notice::NoSound(reason));
         }
@@ -257,7 +326,20 @@ impl App {
     }
 
     fn run(&mut self, ctx: &egui::Context, action: Action) {
+        self.stay();
+        // Whoever writes does not want to look for the caret after zooming.
+        self.reveals |= matches!(
+            action,
+            Action::ZoomIn
+                | Action::ZoomOut
+                | Action::Zoom(_)
+                | Action::FitWidth
+                | Action::SwitchView
+        );
         match action {
+            Action::New => self.leave_for(ctx, Next::New),
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
             Action::Open => {
                 let extensions = self.inbox.extensions();
                 let kind = self.text.get("open-scores");
@@ -269,13 +351,13 @@ impl App {
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Play => {
                 if let Some(player) = &mut self.player {
-                    player.play_or_pause();
+                    player.play_or_pause(self.editor.document());
                     ctx.request_repaint();
                 }
             }
             Action::Rewind => {
                 if let Some(player) = &mut self.player {
-                    player.rewind();
+                    player.rewind(self.editor.document());
                     ctx.request_repaint();
                 }
             }
@@ -326,6 +408,7 @@ impl App {
                     options.open();
                 }
             }
+            Action::FileInfo => self.info_open = true,
             Action::About => self.about_open = true,
         }
     }
@@ -343,50 +426,66 @@ impl App {
                 Delivery::Done { name, path, result } => {
                     self.opening = None;
                     match result {
-                        Ok(opened) => self.show_score(ctx, &name, path, *opened),
+                        Ok(score) => self.leave_for(ctx, Next::Show { name, path, score }),
                         Err(reason) => self.notice = Some(Notice::Failed { name, reason }),
                     }
                 }
                 Delivery::Saved {
+                    state,
                     score,
                     name,
                     path,
                     result,
-                } => match result {
-                    Ok(warnings) => {
-                        // An exported score still belongs to its own file. A
-                        // score that was opened meanwhile must not take over
-                        // the file of the one before.
-                        if score == self.inbox.score && file::ending(&name) == save::OWN {
-                            self.belongs_to(ctx, &name, path);
+                } => {
+                    let is_own = score == self.inbox.score && file::ending(&name) == save::OWN;
+                    self.saving = false;
+                    let is_saved = result.is_ok();
+                    match result {
+                        Ok(warnings) => {
+                            // An exported score still belongs to its own file. A
+                            // score that was opened meanwhile must not take over
+                            // the file of the one before.
+                            if is_own {
+                                self.editor.saved(state);
+                                self.belongs_to(ctx, &name, path);
+                            }
+                            if !warnings.is_empty() {
+                                self.notice = Some(Notice::LeftOut(warnings));
+                            }
                         }
-                        if !warnings.is_empty() {
-                            self.notice = Some(Notice::LeftOut(warnings));
-                        }
+                        Err(reason) => self.notice = Some(Notice::NotSaved { name, reason }),
                     }
-                    Err(reason) => self.notice = Some(Notice::NotSaved { name, reason }),
-                },
+                    if std::mem::take(&mut self.save_again) && is_own && is_saved {
+                        self.save_score();
+                    } else if is_own || !is_saved {
+                        self.after_saving(ctx, is_saved);
+                    }
+                }
             }
         }
     }
 
-    fn show_score(
-        &mut self,
-        ctx: &egui::Context,
-        name: &str,
-        path: Option<String>,
-        opened: Opened,
-    ) {
-        self.pages = melodia_engrave::layout(&opened.document);
+    fn show_score(&mut self, score: LaidOut) {
+        let LaidOut {
+            opened,
+            pages,
+            strips,
+        } = score;
+        self.pages = pages;
+        self.strips = strips;
         if let Some(player) = &mut self.player {
             player.show_new_score(&opened.document);
         }
-        self.strips = melodia_engrave::strips(&opened.document);
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
-        self.document = Arc::new(opened.document);
+        (self.pages_are_old, self.strips_are_old) = (false, false);
+        self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
-        self.belongs_to(ctx, name, path);
+        self.simple.forget();
+        self.refusal = None;
+        if self.is_writing() {
+            self.simple.start(&self.editor);
+        }
         if !opened.warnings.is_empty() {
             self.notice = Some(Notice::Warnings(opened.warnings));
         }
@@ -419,7 +518,8 @@ impl App {
                 values.set("name", name.as_str());
                 ui.label(self.text.get_with("status-opening", &values));
             } else {
-                ui.label(self.text.get(self.selected.tool_hint()));
+                let hint = self.refusal().unwrap_or(self.tool.hint());
+                ui.label(self.text.get(hint));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut values = FluentArgs::new();
@@ -428,6 +528,7 @@ impl App {
                 if ui.add(egui::Button::new(zoom).frame(false)).clicked() {
                     self.run(ui.ctx(), Action::ZoomTo);
                 }
+                self.layers(ui);
                 if self.in_scroll_view() {
                     return;
                 }
@@ -441,6 +542,24 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Chooses the layer to write in.
+    fn layers(&mut self, ui: &mut Ui) {
+        if !self.is_writing() {
+            return;
+        }
+        ui.separator();
+        // From the right.
+        for layer in (0..melodia_model::LAYERS).rev() {
+            let mut values = FluentArgs::new();
+            values.set("number", layer + 1);
+            let name = self.text.get_with("status-layer", &values);
+            let button = ui.selectable_label(self.simple.layer() == layer, name);
+            if button.clicked() {
+                self.simple.choose_layer(layer);
+            }
+        }
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -459,7 +578,10 @@ impl App {
         {
             self.prompt = None;
             match answer {
-                Some((Question::Zoom, percent)) => self.canvas().zoom_to(from_percent(percent)),
+                Some((Question::Zoom, percent)) => {
+                    self.canvas().zoom_to(from_percent(percent));
+                    self.reveals = true;
+                }
                 Some((Question::Page, number)) => {
                     self.preferences.scroll_view = false;
                     self.page_view.go(Move::Page(number as usize - 1));
@@ -467,10 +589,14 @@ impl App {
                 None => {}
             }
         }
+        self.ask_about_leaving(ctx);
         if let Some(notice) = &self.notice
             && show_notice(ctx, &self.text, notice)
         {
             self.notice = None;
+        }
+        if self.info_open {
+            self.info_open = !self.show_file_info(ctx);
         }
         if self.about_open {
             self.about_open = !dialog::inform(ctx, &self.text, "about", 280.0, |ui| {
