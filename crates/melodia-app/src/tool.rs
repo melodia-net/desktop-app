@@ -32,6 +32,8 @@ impl Item {
                     | Tool::Clef
                     | Tool::SimpleEntry
                     | Tool::SpeedyEntry
+                    | Tool::Resize
+                    | Tool::PageLayout
                     | Tool::HandGrabber
                     | Tool::Zoom
             ) | Choice::Duration(_)
@@ -117,6 +119,8 @@ impl Tool {
             Self::TimeSignature => "hint-time-signature",
             Self::SimpleEntry => "hint-simple-entry",
             Self::SpeedyEntry => "hint-speedy-entry",
+            Self::Resize => "hint-resize",
+            Self::PageLayout => "hint-page-layout",
             Self::HandGrabber => "hint-hand-grabber",
             Self::Zoom => "hint-zoom",
             tool => TOOLS

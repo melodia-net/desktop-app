@@ -305,3 +305,23 @@ fn a_set_width_goes_when_the_notes_change() {
     editor.redo();
     assert_eq!(**editor.document(), after);
 }
+
+#[test]
+fn indents_leave_room_for_the_music() {
+    let mut editor = duo();
+    let before = Document::clone(editor.document());
+    let all = measures(&editor);
+    let starts = vec![all[0], all[4]];
+    for edit in [
+        SystemEdit::IndentLeft(Some(Length::from_mm(500))),
+        SystemEdit::Distance(Some(Length::from_mm(5000))),
+    ] {
+        let edit = LayoutEdit::System(starts.clone(), edit);
+        assert_eq!(run(&mut editor, edit), Err(Refusal::NotPossible));
+        assert_eq!(**editor.document(), before);
+    }
+    // Music may reach into the margins.
+    let edit = SystemEdit::IndentLeft(Some(Length::from_mm(-9)));
+    run(&mut editor, LayoutEdit::System(starts, edit)).unwrap();
+    goes_both_ways(&mut editor, &before);
+}

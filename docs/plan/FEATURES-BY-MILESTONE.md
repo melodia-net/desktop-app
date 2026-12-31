@@ -11,9 +11,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
-| Milestone 1: Open and look | 32 | 27 | 1 |
+| Milestone 1: Open and look | 33 | 26 | 1 |
 | Milestone 2: Write a piece | 4 | 14 | 25 |
-| Milestone 3: Everyday work | 0 | 1 | 37 |
+| Milestone 3: Everyday work | 7 | 4 | 27 |
 | Milestone 4: Book | 1 | 1 | 26 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
 | After 1.0 | 0 | 0 | 50 |
@@ -71,7 +71,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-01 | Page size, portrait and landscape, custom sizes | T1 | S | working |
 | PAG-02 | Page margins: all pages, one page, **different left and right pages**, first page | T1 | M | working |
 | PAG-03 | System margins, distances, indents, for the first and later systems | T1 | M | working |
-| PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | started |
+| PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | working |
 | PAG-10 | Automatic layout, or update only when asked | T1 | M | started |
 | PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | |
 | PLY-01 | Play, pause, stop, from any measure, for chosen staves, with a moving cursor | T1 | L | working |
@@ -163,16 +163,16 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | OPT-04 | Music spacing, layers, alternate notation, piano braces and brackets | T1 | M | |
 | OPT-05 | Fonts for every kind of element | T1 | M | |
 | OPT-06 | Text, lyrics, chords | T1 | S | |
-| PAG-04 | Reduce or enlarge a page, system, staff or note | T1 | M | |
-| PAG-06 | Fit measures: a set number per line | T1 | S | |
-| PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | |
-| PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | |
-| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | |
-| PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | |
-| PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | |
-| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | |
-| PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | |
-| PRT-06 | Switch between score and parts by shortcut | T2 | S | |
+| PAG-04 | Reduce or enlarge a page, system, staff or note | T1 | M | started |
+| PAG-06 | Fit measures: a set number per line | T1 | S | working |
+| PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | working |
+| PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | working |
+| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | started |
+| PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | working |
+| PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | started |
+| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | working |
+| PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | working |
+| PRT-06 | Switch between score and parts by shortcut | T2 | S | working |
 | IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | started |
 
 ## Milestone 4: Book (28)

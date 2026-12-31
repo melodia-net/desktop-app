@@ -290,6 +290,7 @@ impl App {
             return;
         }
         self.last_layout = Some(self.layout);
+        self.placing.forget();
         self.layout = layout;
         let document = self.editor.document();
         self.pages = Pages::new(document, layout);

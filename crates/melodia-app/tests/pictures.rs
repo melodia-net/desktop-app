@@ -311,6 +311,42 @@ fn pictures() {
         window.run();
         window.get_by_label("Score and parts").click();
     });
+    let format = Picture {
+        name: "page-format-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&format, |window| {
+        with_parts(window, "fr");
+        window.get_by_label("OK").click();
+        window.run();
+        window.get_by_label("Document").click();
+        window.run();
+        window.get_by_label("Format de page…").click();
+        window.run();
+        window
+            .get_by_label("Autres marges sur les pages de gauche")
+            .click();
+    });
+    let utilities = Picture {
+        name: "utilities",
+        ..quartet
+    };
+    take(&utilities, |window| {
+        window.get_by_label("Utilities").click();
+    });
+    let placing = Picture {
+        name: "page-layout",
+        ..quartet
+    };
+    take(&placing, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("Page Layout").click();
+        window.run();
+        window.key_press(Key::ArrowDown);
+        window.run();
+    });
     let info = Picture {
         name: "file-info",
         ..quartet

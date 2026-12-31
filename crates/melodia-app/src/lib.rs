@@ -4,6 +4,7 @@
 //! This is the only crate that builds interface elements.
 
 mod action;
+mod arrange;
 mod backup;
 mod canvas;
 mod choice;
@@ -11,6 +12,7 @@ mod cursor;
 mod dialog;
 mod export;
 mod file;
+mod format;
 mod icon;
 mod info;
 mod ink;
@@ -24,6 +26,7 @@ mod palette;
 mod part;
 mod parts;
 mod placeholder;
+mod placing;
 mod player;
 mod preferences;
 mod print;
@@ -51,6 +54,8 @@ use egui::Ui;
 use export::{PictureDialog, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
+use format::PageDialog;
+use measure::Unit;
 use melodia_edit::{
     Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke, look_up,
 };
@@ -61,6 +66,7 @@ use melodia_model::{Document, LayoutId};
 use options::OptionsDialog;
 use palette::Palettes;
 use parts::PartsDialog;
+use placing::Placing;
 use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use print::PrintDialog;
@@ -142,6 +148,9 @@ pub struct App {
     /// What was open before.
     last_layout: Option<LayoutId>,
     parts_dialog: Option<PartsDialog>,
+    page_dialog: Option<PageDialog>,
+    /// What lengths are shown in.
+    unit: Unit,
     /// What was edited since the pages were laid out.
     edited: Option<Changed>,
     page_view: Canvas,
@@ -166,6 +175,7 @@ pub struct App {
     selecting: Selecting,
     /// The open dialog for a clef, key or time signature.
     signing: Option<Signing>,
+    placing: Placing,
     /// The letter or digit that is held down in a tool that knows such keys.
     held: Option<char>,
     /// Whether clicks in Simple Entry take notes out.
@@ -303,6 +313,8 @@ impl App {
             layout: file::score_of(&document),
             last_layout: None,
             parts_dialog: None,
+            page_dialog: None,
+            unit: Unit::Centimetres,
             edited: None,
             saving: false,
             save_again: false,
@@ -329,6 +341,7 @@ impl App {
             letters: speedy::Letters::default(),
             selecting: Selecting::default(),
             signing: None,
+            placing: Placing::default(),
             held: None,
             erases: false,
             refusal: None,
@@ -405,6 +418,9 @@ impl App {
             self.stay();
             self.press(press);
         }
+        if has_score && self.is_placing() {
+            self.press_system(ui.ctx());
+        }
         if has_score && self.is_signing() {
             self.press_signature(ui.ctx());
         }
@@ -430,9 +446,10 @@ impl App {
             _ if is_writing || self.is_speedy() => Pointer::Write,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
-            _ if self.is_selecting() => Pointer::Choose,
+            _ if self.is_selecting() || self.is_placing() => Pointer::Choose,
             _ => Pointer::Look,
         };
+        let is_placing = self.is_placing();
         let (canvas, pages) = if self.in_scroll_view() {
             (&mut self.scroll_view, self.strips.as_slice())
         } else {
@@ -456,9 +473,14 @@ impl App {
             let target = selecting.target(editor, corner);
             ink::of_selection(document, pages, region.as_ref(), target.as_ref())
         };
+        let (placing, layout) = (&self.placing, self.layout);
+        let place = |pages: &[Page], _: Option<canvas::Spot>| {
+            placing::draw(document, layout, placing, pages)
+        };
         let draw: Option<&canvas::Draw<'_>> = match pointer {
             Pointer::Write if is_writing => Some(&draw),
             Pointer::Write => Some(&draw_frame),
+            Pointer::Choose if is_placing => Some(&place),
             Pointer::Choose => Some(&choose),
             _ => None,
         };
@@ -468,6 +490,8 @@ impl App {
                 self.click(touch);
             } else if self.is_speedy() {
                 self.click_speedy(touch);
+            } else if is_placing {
+                self.touch_system(touch);
             } else if self.is_signing() {
                 self.touch_signature(touch);
             } else {
@@ -634,6 +658,17 @@ impl App {
                 let now = u32::try_from(self.page_view.current_page() + 1).unwrap_or(1);
                 self.prompt = Some(Prompt::new(Question::Page, now, count));
             }
+            Action::PageFormat if self.proof.is_none() => self.open_page_dialog(),
+            Action::PageFormat => {}
+            Action::FitMeasures
+            | Action::LockSystems
+            | Action::UnlockSystems
+            | Action::MeasuresUp
+            | Action::MeasuresDown
+            | Action::RenewLayout
+            | Action::BreakPage
+            | Action::BlankPages
+            | Action::SpaceSystems => self.arrange_measures(action),
             Action::DocumentOptions => {
                 if let Some(options) = &mut self.proof {
                     options.open();
@@ -735,8 +770,9 @@ impl App {
         self.scroll_view.show_new_score();
         (self.edited, self.strips_are_old) = (None, false);
         self.layout = file::score_of(&opened.document);
-        (self.last_layout, self.parts_dialog) = (None, None);
+        (self.last_layout, self.parts_dialog, self.page_dialog) = (None, None, None);
         self.print_dialog.forget_parts();
+        self.placing.forget();
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
@@ -909,12 +945,15 @@ impl App {
                     self.preferences.scroll_view = false;
                     self.page_view.go(Move::Page(number as usize - 1));
                 }
+                Some((question, number)) => self.arrange_with(question, number),
                 None => {}
             }
         }
         self.show_signing(ctx);
         self.export_dialogs(ctx);
         self.show_parts_dialog(ctx);
+        self.show_page_dialog(ctx);
+        self.show_system_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
         self.ask_about_recovery(ctx);

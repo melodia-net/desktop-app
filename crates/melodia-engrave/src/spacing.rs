@@ -115,6 +115,7 @@ impl Row {
         if let Some(last) = places.last_mut() {
             *last = (*last).max(width);
         }
+        squeeze(&mut places, width);
         places
     }
 }
@@ -191,7 +192,19 @@ impl Stretches {
         let last = rest.last().copied().unwrap_or_default();
         let left = left.max(width - last);
         places.extend(rest.into_iter().map(|x| left + x));
+        squeeze(&mut places, width);
         places
+    }
+}
+
+/// Lets things touch when someone wants more on a line than fits. Better that
+/// than to run off the page.
+fn squeeze(places: &mut [Length], width: Length) {
+    let last = places.last().copied().unwrap_or_default();
+    if last > width && width > Length::ZERO {
+        for place in places {
+            *place = place.scale(width.units(), last.units());
+        }
     }
 }
 
@@ -262,7 +275,8 @@ pub(crate) fn break_lines(
         for end in start + 1..=count {
             natural += needs[end - 1].natural;
             least += needs[end - 1].least;
-            if end > start + 1 && least > room {
+            let is_kept = needs[end - 1].keep && !needs[end - 1].breaks;
+            if end > start + 1 && least > room && !is_kept {
                 break;
             }
             if end < count && needs[end].keep && !needs[end].breaks {
