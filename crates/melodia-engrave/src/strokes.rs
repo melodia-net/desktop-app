@@ -17,18 +17,31 @@ use crate::{PathStep, Point};
 const ROLL_GAP: Length = sp(30);
 const ROLL_WIDTH: Length = sp(50);
 
-/// The mark that rolls a chord, with a direction, or that says not to.
-type Roll = (MarkId, Option<ArpeggioDirection>);
+/// The mark that rolls a chord, or that says not to.
+#[derive(Clone, Copy)]
+struct Roll {
+    id: MarkId,
+    /// None for all notes at once.
+    direction: Option<ArpeggioDirection>,
+    joins_below: bool,
+}
 
 fn roll(chord: &Chord<'_>) -> Option<Roll> {
     if chord.heads.is_empty() || chord.is_hidden {
         return None;
     }
     let mut marks = chord.entry.articulations.iter();
-    marks.find_map(|mark| match mark.kind {
-        ArticulationKind::Arpeggio(direction) => Some((mark.id, Some(direction))),
-        ArticulationKind::NonArpeggio => Some((mark.id, None)),
-        _ => None,
+    marks.find_map(|mark| {
+        let direction = match mark.kind {
+            ArticulationKind::Arpeggio(direction) => Some(direction),
+            ArticulationKind::NonArpeggio => None,
+            _ => return None,
+        };
+        Some(Roll {
+            id: mark.id,
+            direction,
+            joins_below: mark.joins_below,
+        })
     })
 }
 
@@ -43,8 +56,8 @@ pub(crate) fn roll_box(chord: &Chord<'_>, others: &[Rect]) -> Option<Rect> {
     Some(Rect::new(right - ROLL_WIDTH, top, right, bottom))
 }
 
-/// Draws the lines of rolled chords. A chord that is spread over the staves of
-/// an instrument gets one line.
+/// Draws the lines of rolled chords. Each staff has its own, unless the roll
+/// goes on over the staves of an instrument.
 pub(crate) fn draw_rolls(score: &Score<'_>, system: &mut System<'_>) {
     let engraving = score.context.engraving();
     let piece = score.context.piece;
@@ -76,7 +89,8 @@ pub(crate) fn draw_rolls(score: &Score<'_>, system: &mut System<'_>) {
         };
         if let Some((last, start, known, whole)) = joined.last_mut()
             && *start == note.start
-            && known.1 == mark.1
+            && known.joins_below
+            && known.direction == mark.direction
             && instrument(*last) == instrument(index)
         {
             *whole = Rect::new(
@@ -85,12 +99,18 @@ pub(crate) fn draw_rolls(score: &Score<'_>, system: &mut System<'_>) {
                 whole.left.min(area.left) + ROLL_WIDTH,
                 whole.bottom.max(area.bottom),
             );
-            *last = index;
+            (*last, *known) = (
+                index,
+                Roll {
+                    id: known.id,
+                    ..mark
+                },
+            );
             continue;
         }
         joined.push((index, note.start, mark, area));
     }
-    for (_, _, (id, direction), area) in joined {
+    for (_, _, Roll { id, direction, .. }, area) in joined {
         let element = Some(Element::Mark(id));
         let ink = &mut system.ink;
         let x = (area.left + area.right) / 2;

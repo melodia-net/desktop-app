@@ -347,10 +347,11 @@ fn marks_moved_by_hand_stay_where_they_were_put() {
         }
     ));
     assert_eq!(expressions[0].placement, Placement::Below);
-    // Finale counts upwards, and Melodia downwards.
+    // Finale counts upwards from 96 EVPU below the staff, and Melodia downwards
+    // from 80.
     let moved = Offset {
         x: Length::from_evpu(10),
-        y: Length::from_evpu(20),
+        y: Length::from_evpu(36),
     };
     let score = import.document.score().unwrap();
     let element = Element::Mark(expressions[0].id);
@@ -396,6 +397,13 @@ fn slurs_hold_on_to_their_notes_and_hairpins_to_a_time() {
     assert_eq!(piece.lines[1].kind, LineKind::Crescendo);
     assert_eq!(piece.lines[1].placement, Placement::Below);
     assert!(matches!(piece.lines[1].end, Anchor::Position(end) if end.at == Fraction::new(3, 4)));
+    // It is 44 EVPU below the staff, and Melodia counts from 80 below.
+    let element = Element::Line(piece.lines[1].id, Segment::default());
+    let score = import.document.score().unwrap();
+    for handle in [Handle::Start, Handle::End] {
+        let moved = score.adjustments.get(element, handle).unwrap();
+        assert_eq!(moved.y, Length::from_evpu(-36));
+    }
     // The bend is reported, not lost in silence. The last slur is on a staff
     // that was deleted, so Finale does not show it either.
     assert_eq!(import.report.losses[&Loss::Line], 1);
@@ -532,6 +540,135 @@ fn pages_keep_their_systems_and_distances() {
     assert_eq!(layout.texts[2].side, PageSide::Left);
     let content = &layout.texts[1].text.runs[0].content;
     assert_eq!(*content, TextContent::Insert(Insert::PageNumber));
+}
+
+#[test]
+fn page_texts_follow_the_size_of_the_page() {
+    let import = read(
+        1,
+        &json!({"parts": [{
+            "id": 0, "staves": [1],
+            "texts": [{
+                "from_page": 1, "horizontal": "left", "vertical": "top", "percent": 65,
+                "offset": [200, -40],
+                "text": [
+                    {"text": "Elegy", "size": 20},
+                    {"text": "2013", "size": 20, "absolute": true},
+                ],
+            }],
+        }]}),
+    );
+    let text = &import.document.score().unwrap().texts[0];
+    assert_eq!(text.offset.x, Length::from_evpu(130));
+    assert_eq!(text.offset.y, Length::from_evpu(26));
+    let sizes: Vec<_> = text.text.runs.iter().map(|run| run.style.size).collect();
+    assert_eq!(
+        sizes,
+        [13, 20].map(|points| Some(Length::from_evpu(points * 4)))
+    );
+}
+
+#[test]
+fn text_of_a_fixed_size_does_not_shrink_with_the_staves() {
+    let import = read(
+        1,
+        &json!({
+            "expressions": [{
+                "measure": 1, "staff": 1, "at": [0, 1], "kind": "tempo",
+                "text": [{"text": "a", "size": 12}, {"text": "b", "size": 12, "absolute": true}],
+            }],
+            "parts": [{"id": 0, "staves": [1], "systems": [
+                {"id": 1, "from_measure": 1, "percent": 50, "staves": [[1, 0, 100]]},
+            ]}],
+        }),
+    );
+    let json = serde_json::to_string(piece(&import)).unwrap();
+    let size = |points: i32| format!("\"size\":{}", points * 4 * 64);
+    assert!(
+        json.contains(&size(12)) && json.contains(&size(24)),
+        "{json}"
+    );
+}
+
+#[test]
+fn measure_numbers_keep_their_look() {
+    let import = read(
+        1,
+        &json!({"number_regions": [{
+            "from_measure": 1, "to_measure": 9, "first_number": 1, "at_system_start": true,
+            "font": "Times New Roman", "size": 16, "italic": true,
+        }]}),
+    );
+    let look = &import.document.styles.texts.measure_number;
+    assert_eq!(look.family.as_deref(), Some("Times New Roman"));
+    assert_eq!(look.size, Length::from_evpu(16 * 4));
+    assert!(look.italic && !look.bold && !look.fixed_size);
+}
+
+/// The numbers come from a score and the pages that Finale made from it.
+#[test]
+fn the_helper_gives_distances_and_signs_as_printed() {
+    if std::env::var_os(Reader::VARIABLE).is_none() {
+        eprintln!("skipped: {} is not set", Reader::VARIABLE);
+        return;
+    }
+    let staves = |system: i32| {
+        format!(
+            "<instUsed cmper=\"{system}\" inci=\"0\"><inst>1</inst><trackType>staff</trackType>\
+             <distFromTop>0</distFromTop><range><startMeas>1</startMeas><startEdu>0</startEdu>\
+             <endMeas>32767</endMeas><endEdu>2147483647</endEdu></range></instUsed>"
+        )
+    };
+    let system = |number: i32, start: i32, more: &str| {
+        format!(
+            "<staffSystemSpec cmper=\"{number}\"><startMeas>{start}</startMeas>\
+             <endMeas>{}</endMeas><ssysPercent>100</ssysPercent><staffHeight>5248</staffHeight>\
+             <top>-68</top><bottom>-200</bottom><scaleVert/><scaleContentOnly/>{more}\
+             </staffSystemSpec>",
+            start + 1
+        )
+    };
+    let measure = |number: i32| {
+        format!(
+            "<measSpec cmper=\"{number}\"><width>600</width><beats>4</beats>\
+             <divbeat>1024</divbeat></measSpec>"
+        )
+    };
+    let xml = [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><finale version=\"27.4\" \
+         xmlns=\"http://www.makemusic.com/2012/finale\"><others>\
+         <pageSpec cmper=\"1\"><height>3168</height><width>2448</width><percent>65</percent>\
+         <firstSystem>1</firstSystem><scaleContentOnly/></pageSpec>\
+         <fontName cmper=\"1\"><name>Times New Roman</name></fontName>\
+         <staffSpec cmper=\"1\"><staffLines>5</staffLines><lineSpace>24</lineSpace></staffSpec>\
+         <textBlock cmper=\"1\"><textID>1</textID><textTag>block</textTag></textBlock>\
+         <partDef cmper=\"0\"><copies>1</copies></partDef>\
+         <pageTextAssign cmper=\"1\" inci=\"0\"><block>1</block><startPage>1</startPage><endPage>1</endPage></pageTextAssign>",
+        &staves(0),
+        &staves(1),
+        &staves(2),
+        &measure(1),
+        &measure(2),
+        &system(1, 1, ""),
+        &system(2, 2, "<distanceToPrev>-110</distanceToPrev>"),
+        "</others><texts><blockText number=\"1\">^fontid(1)^size(10)^nfx(0)^cprsym() 2013</blockText></texts></finale>",
+    ]
+    .concat();
+    let answer = Reader::find()
+        .unwrap()
+        .read(crate::container::Kind::EnigmaXml, xml.into_bytes())
+        .unwrap();
+    let import = from_reader(&answer).unwrap();
+    let layout = import.document.score().unwrap();
+    assert_eq!(layout.texts[0].text.to_plain(), "\u{a9} 2013");
+    let systems = layout.pieces.values().next().unwrap().systems.values();
+    let distance = systems.last().unwrap().distance.unwrap();
+    // 226 EVPU from staff to staff on Finale's page, of which 53 are the staff.
+    let printed = Length::from_evpu(226 - 53);
+    assert!(
+        (distance - printed).abs() < Length::from_evpu(2),
+        "{distance:?}"
+    );
 }
 
 #[test]

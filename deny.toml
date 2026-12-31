@@ -38,7 +38,7 @@ deny = [
     { crate = "melodia-text", wrappers = ["melodia-engrave", "melodia-render", "melodia-app"] },
     { crate = "melodia-edit", wrappers = ["melodia-app"] },
     { crate = "melodia-engrave", wrappers = ["melodia-render", "melodia-app", "melodia-cli"] },
-    { crate = "melodia-render", wrappers = ["melodia-app", "melodia-cli"] },
+    { crate = "melodia-render", wrappers = ["melodia-app", "melodia-cli", "melodia-desktop"] },
     { crate = "melodia-play", wrappers = ["melodia-audio", "melodia-midi", "melodia-app", "melodia-cli"] },
     { crate = "melodia-formats", wrappers = ["melodia-app", "melodia-cli"] },
     { crate = "melodia-audio", wrappers = ["melodia-app", "melodia-cli", "melodia-desktop", "melodia-web"] },

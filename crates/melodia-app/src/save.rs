@@ -50,7 +50,7 @@ impl App {
         });
         let document = Arc::clone(self.editor.document());
         let write = Box::new(move |ending: &str| musicxml(&document, ending));
-        let inbox = self.inbox();
+        let inbox = self.outbox();
         self.files
             .save_as(&self.suggested_name(), kinds.into(), write, inbox);
     }
@@ -62,20 +62,25 @@ impl App {
         inbox
     }
 
+    /// The inbox for a copy in another kind of file. The score still belongs to
+    /// its own file.
+    pub(crate) fn outbox(&self) -> Inbox {
+        let mut inbox = self.inbox.clone();
+        inbox.exports = true;
+        inbox
+    }
+
     fn own_file(&self) -> Write {
         let document = Arc::clone(self.editor.document());
         Box::new(move |_| {
             let contents = write_melodia(&document, &software())
                 .map_err(|_| Message::new("open-too-large"))?;
-            Ok(Written {
-                contents,
-                warnings: Vec::new(),
-            })
+            Ok(Written::new(contents))
         })
     }
 
     /// The name of the open file, or the title of the score.
-    fn suggested_name(&self) -> String {
+    pub(crate) fn suggested_name(&self) -> String {
         let file = self.file_name.as_deref().map(|name| {
             name.rsplit_once('.')
                 .map_or(name, |(name, _)| name)
@@ -122,7 +127,7 @@ fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
         count: Some(count),
     });
     Ok(Written {
-        contents,
         warnings: warnings.collect(),
+        ..Written::new(contents)
     })
 }

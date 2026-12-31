@@ -324,7 +324,10 @@ impl Part<'_, '_> {
     ) {
         let (mut marks, mut technical) = (Xml::default(), Xml::default());
         for Articulation {
-            kind, placement, ..
+            id,
+            kind,
+            placement,
+            ..
         } in &entry.articulations
         {
             // These two are around the whole chord. The rest is on its first note.
@@ -335,7 +338,9 @@ impl Part<'_, '_> {
                         ArpeggioDirection::Up => Some("up"),
                         ArpeggioDirection::Down => Some("down"),
                     };
-                    inside.empty("arpeggiate", &[("direction", direction)]);
+                    let number = self.rolls.get(id).map(ToString::to_string);
+                    let number = ("number", number.as_deref());
+                    inside.empty("arpeggiate", &[number, ("direction", direction)]);
                 }
                 Kind::NonArpeggio if is_first || is_last => {
                     let end = if is_first { "bottom" } else { "top" };

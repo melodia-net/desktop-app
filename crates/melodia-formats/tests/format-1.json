@@ -367,7 +367,8 @@
                             "kind": {
                               "fermata": "long"
                             },
-                            "placement": "above"
+                            "placement": "above",
+                            "joins_below": true
                           },
                           {
                             "id": 19,
@@ -620,7 +621,7 @@
         "tie_middle": 323,
         "tie_end": 138,
         "hairpin": 200,
-        "hairpin_opening": 1843,
+        "hairpin_opening": 2304,
         "tuplet_bracket": 200,
         "octave_line": 200,
         "ending_line": 215,

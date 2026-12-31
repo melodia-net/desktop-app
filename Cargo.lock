@@ -2184,6 +2184,7 @@ dependencies = [
  "melodia-app",
  "melodia-finale",
  "melodia-midi",
+ "melodia-render",
  "pollster 0.4.0",
  "rfd",
  "sys-locale",
@@ -2261,6 +2262,7 @@ dependencies = [
  "melodia-text",
  "png",
  "vello_cpu 0.5.0",
+ "windows",
 ]
 
 [[package]]

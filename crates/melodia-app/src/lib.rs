@@ -5,8 +5,10 @@
 
 mod action;
 mod canvas;
+mod choice;
 mod cursor;
 mod dialog;
+mod export;
 mod file;
 mod icon;
 mod info;
@@ -20,6 +22,7 @@ mod palette;
 mod placeholder;
 mod player;
 mod preferences;
+mod print;
 mod prompt;
 mod save;
 mod selecting;
@@ -39,6 +42,7 @@ use std::sync::{
 use action::Action;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
+use export::PictureDialog;
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke};
@@ -50,6 +54,7 @@ use options::OptionsDialog;
 use palette::Palettes;
 use player::Player;
 use preferences::{Preferences, PreferencesDialog};
+use print::PrintDialog;
 use prompt::{Prompt, Question};
 use selecting::Selecting;
 use sheet::Arrangement;
@@ -57,8 +62,9 @@ use text::Text;
 use tool::Tool;
 use writing::{Leaving, Next};
 
-pub use file::{Files, Inbox, Kind, Message, Opened, Read, Reader, Write, Written};
+pub use file::{Files, Inbox, Kind, Message, More, Opened, Read, Reader, Write, Written};
 pub use keys::{KEYPAD, KEYPAD_CHARACTERS};
+pub use print::{PrintJob, Printers};
 
 /// The name of the product, as people see it.
 pub const NAME: &str = "Melodia";
@@ -77,6 +83,8 @@ pub struct Setup {
     pub saved: Option<String>,
     /// How to get at files.
     pub files: Box<dyn Files>,
+    /// The computer's printers. Without them there is no Print in the menu.
+    pub printers: Option<Box<dyn Printers>>,
     /// Readers for more kinds of files than `MusicXML`.
     pub readers: Vec<Reader>,
     /// The instruments, as a SoundFont. Without them there are no play
@@ -146,7 +154,35 @@ pub struct App {
     about_open: bool,
     info_open: bool,
     test_build: Option<&'static str>,
+    pictures: PictureDialog,
+    printers: Option<Box<dyn Printers>>,
+    print_dialog: PrintDialog,
+    news: Option<News>,
     proof: Option<OptionsDialog>,
+}
+
+/// What the status bar says about an export or a print.
+struct News {
+    key: &'static str,
+    name: String,
+    is_busy: bool,
+}
+
+impl News {
+    fn busy(key: &'static str, name: &str) -> Self {
+        Self {
+            key,
+            name: name.to_owned(),
+            is_busy: true,
+        }
+    }
+
+    fn done(key: &'static str, name: &str) -> Self {
+        Self {
+            is_busy: false,
+            ..Self::busy(key, name)
+        }
+    }
 }
 
 /// What a dialog says after opening or saving a file.
@@ -156,6 +192,10 @@ enum Notice {
         reason: Message,
     },
     NotSaved {
+        name: String,
+        reason: Message,
+    },
+    NotPrinted {
         name: String,
         reason: Message,
     },
@@ -264,6 +304,10 @@ impl App {
             about_open: false,
             info_open: false,
             test_build: setup.test_build,
+            pictures: PictureDialog::default(),
+            printers: setup.printers,
+            print_dialog: PrintDialog::default(),
+            news: None,
             proof: proof.then(OptionsDialog::new),
         }
     }
@@ -430,6 +474,8 @@ impl App {
     }
 
     fn run(&mut self, ctx: &egui::Context, action: Action) {
+        // News that something is done has been seen by now.
+        self.news.take_if(|news| !news.is_busy);
         self.stay();
         // Whoever writes does not want to look for the caret after zooming.
         self.reveals |= matches!(
@@ -458,6 +504,8 @@ impl App {
             }
             Action::Save => self.save_score(),
             Action::SaveAs => self.save_score_as(),
+            Action::ExportPdf => self.export_pdf(),
+            Action::ExportPictures => self.pictures.is_open = true,
             Action::ExportMusicXml => self.export_musicxml(),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Play => {
@@ -520,6 +568,7 @@ impl App {
                 }
             }
             Action::FileInfo => self.info_open = true,
+            Action::Print => self.open_print_dialog(),
             Action::About => self.about_open = true,
         }
     }
@@ -541,6 +590,27 @@ impl App {
                         Err(reason) => self.notice = Some(Notice::Failed { name, reason }),
                     }
                 }
+                Delivery::Exporting { name } => {
+                    self.news = Some(News::busy("status-exporting", &name));
+                }
+                Delivery::Printed { name, result } => {
+                    self.news = None;
+                    match result {
+                        Ok(true) => self.news = Some(News::done("status-printed", &name)),
+                        Ok(false) => {}
+                        Err(reason) => self.notice = Some(Notice::NotPrinted { name, reason }),
+                    }
+                }
+                Delivery::Exported { name, result } => {
+                    self.news = None;
+                    match result {
+                        Err(reason) => self.notice = Some(Notice::NotSaved { name, reason }),
+                        Ok(warnings) if warnings.is_empty() => {
+                            self.news = Some(News::done("status-exported", &name));
+                        }
+                        Ok(warnings) => self.notice = Some(Notice::LeftOut(warnings)),
+                    }
+                }
                 Delivery::Saved {
                     state,
                     score,
@@ -548,22 +618,17 @@ impl App {
                     path,
                     result,
                 } => {
-                    let is_own = score == self.inbox.score && file::ending(&name) == save::OWN;
+                    let is_own = score == self.inbox.score;
                     self.saving = false;
                     let is_saved = result.is_ok();
                     match result {
-                        Ok(warnings) => {
-                            // An exported score still belongs to its own file. A
-                            // score that was opened meanwhile must not take over
-                            // the file of the one before.
-                            if is_own {
-                                self.editor.saved(state);
-                                self.belongs_to(ctx, &name, path);
-                            }
-                            if !warnings.is_empty() {
-                                self.notice = Some(Notice::LeftOut(warnings));
-                            }
+                        // A score that was opened meanwhile must not take over
+                        // the file of the one before.
+                        Ok(_) if is_own => {
+                            self.editor.saved(state);
+                            self.belongs_to(ctx, &name, path);
                         }
+                        Ok(_) => {}
                         Err(reason) => self.notice = Some(Notice::NotSaved { name, reason }),
                     }
                     if std::mem::take(&mut self.save_again) && is_own && is_saved {
@@ -655,6 +720,13 @@ impl App {
             let mut values = FluentArgs::new();
             values.set("name", name.as_str());
             self.text.get_with("status-opening", &values)
+        } else if let Some(news) = &self.news {
+            if news.is_busy {
+                ui.spinner();
+            }
+            let mut values = FluentArgs::new();
+            values.set("name", news.name.as_str());
+            self.text.get_with(news.key, &values)
         } else {
             self.text.get(self.refusal().unwrap_or(self.tool.hint()))
         };
@@ -732,6 +804,8 @@ impl App {
                 None => {}
             }
         }
+        self.picture_dialog(ctx);
+        self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
         if let Some(notice) = &self.notice
             && show_notice(ctx, &self.text, notice)
@@ -759,6 +833,9 @@ fn show_notice(ctx: &egui::Context, text: &Text, notice: &Notice) -> bool {
     match notice {
         Notice::Failed { name, reason } => show_failure(ctx, text, "open-failed", name, reason),
         Notice::NotSaved { name, reason } => show_failure(ctx, text, "save-failed", name, reason),
+        Notice::NotPrinted { name, reason } => {
+            show_failure(ctx, text, "print-failed", name, reason)
+        }
         Notice::Warnings(warnings) => show_list(ctx, text, "open-report", warnings),
         Notice::LeftOut(warnings) => show_list(ctx, text, "save-report", warnings),
         Notice::NoSound(reason) => dialog::inform(ctx, text, "play-failed", 380.0, |ui| {

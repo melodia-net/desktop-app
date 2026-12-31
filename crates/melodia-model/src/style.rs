@@ -259,7 +259,7 @@ impl Default for Engraving {
             tie_middle: spaces(21),
             tie_end: spaces(9),
             hairpin: spaces(13),
-            hairpin_opening: spaces(120),
+            hairpin_opening: spaces(150),
             tuplet_bracket: spaces(13),
             octave_line: spaces(13),
             ending_line: spaces(14),
