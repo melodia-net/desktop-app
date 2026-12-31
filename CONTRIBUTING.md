@@ -40,6 +40,6 @@ To see the interface without opening it, `cargo test -p melodia-app --test pictu
 
 Keep pull requests small, with tests. The **Ready to merge** check must pass. The macOS check runs too, but it does not hold up a merge.
 
-You don't have to update your branch each time `main` moves. Do it when GitHub reports a conflict, or when `main` changed something that your change uses. Every merge is checked again on `main`, and if that fails, repairing `main` comes first.
+If `main` moved after the checks of your pull request began, and there is no conflict, you don't have to run them all again. Merge `main` into your branch on your own computer and run `cargo clippy --workspace --all-targets` and the tests of the crates that both sides changed. If they pass, merge the pull request as it is. Two changes can each pass alone and still not fit together. Every merge is checked in full on `main`, and if that fails, repairing `main` comes first.
 
 This repository uses Git's SHA-256 format. You need Git 2.30 or newer, and some graphical Git programs cannot open it yet.

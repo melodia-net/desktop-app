@@ -87,6 +87,7 @@ mod tests {
             top_left: point(left, 288),
             bottom_right: point(right, 576),
             moments: moments.to_vec(),
+            staves: Vec::new(),
         };
         let page = |measures| Page {
             width: Length::from_evpu(2000),
