@@ -40,4 +40,6 @@ To see the interface without opening it, `cargo test -p melodia-app --test pictu
 
 Keep pull requests small, with tests. The **Ready to merge** check must pass. The macOS check runs too, but it does not hold up a merge.
 
+You don't have to update your branch each time `main` moves. Do it when GitHub reports a conflict, or when `main` changed something that your change uses. Every merge is checked again on `main`, and if that fails, repairing `main` comes first.
+
 This repository uses Git's SHA-256 format. You need Git 2.30 or newer, and some graphical Git programs cannot open it yet.

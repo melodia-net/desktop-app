@@ -109,10 +109,11 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: reader
         with:
-          path: |
-            ${{ env.BUILD }}/bin
-            ${{ env.BUILD }}/_deps/finale_mus_reader-src/tests/evidence
-          key: finale-reader-${{ matrix.os }}-${{ hashFiles('crates/melodia-finale/reader/**') }}
+          path: ${{ env.BUILD }}
+          key: finale-reader-build-${{ matrix.os }}-${{ hashFiles('crates/melodia-finale/reader/CMakeLists.txt') }}-${{ hashFiles('crates/melodia-finale/reader/**') }}
+          # A change to Melodia's own files keeps the libraries, which take
+          # minutes to build. CMakeLists.txt sets the libraries' versions.
+          restore-keys: finale-reader-build-${{ matrix.os }}-${{ hashFiles('crates/melodia-finale/reader/CMakeLists.txt') }}-
       - name: Build the reader
         if: steps.reader.outputs.cache-hit != 'true'
         run: |
