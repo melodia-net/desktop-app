@@ -261,6 +261,20 @@ fn reads_what_is_heard_but_not_printed() {
 }
 
 #[test]
+fn volume_and_place_come_back() {
+    let mut document = Document::with_instrument("Flute", &[Clef::TREBLE], 1);
+    let mix = melodia_model::Mix {
+        volume: 65,
+        pan: -40,
+        ..Default::default()
+    };
+    document.pieces[0].instruments[0].mix = mix;
+    let xml = write_musicxml(&document, &document.pieces[0], "Test").xml;
+    let import = read_musicxml(xml.as_bytes(), MusicXmlOptions::default()).unwrap();
+    assert_eq!(import.document.pieces[0].instruments[0].mix, mix);
+}
+
+#[test]
 fn reads_drums_and_cue_notes() {
     let xml = "<score-partwise><part-list><score-part id='P1'><part-name>Drums</part-name>
         <midi-instrument id='a'><midi-channel>10</midi-channel>

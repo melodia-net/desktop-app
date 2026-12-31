@@ -575,11 +575,17 @@ fn pages_keep_their_systems_and_distances() {
             "top": top, "bottom": 9216, "first_system": first,
         })
     };
+    let blank = || {
+        json!({
+            "width": 152_000, "height": 215_000, "left": 9216, "right": 9216,
+            "top": 9216, "bottom": 9216,
+        })
+    };
     let import = read(
         6,
         &json!({"parts": [{
             "id": 0, "staves": [1], "layout_known": true,
-            "pages": [page(20_000, 1), page(9216, 3)],
+            "pages": [page(20_000, 1), blank(), page(9216, 3), blank(), blank()],
             "systems": [system(1, 1, 80), system(2, 3, 80), system(3, 5, 60)],
             "texts": [{
                 "from_page": 1, "to_page": 1, "horizontal": "center", "vertical": "top",
@@ -594,6 +600,7 @@ fn pages_keep_their_systems_and_distances() {
         }]}),
     );
     let layout = import.document.score().unwrap();
+    assert_eq!(layout.blank_pages_after, 2);
     assert_eq!(layout.page.size, 80);
     assert_eq!(layout.page.margins.top, Length::from_units(9216));
     assert_eq!(layout.page.first_page_top, Some(Length::from_units(20_000)));
@@ -611,6 +618,8 @@ fn pages_keep_their_systems_and_distances() {
         starts,
         [SystemStart::Page, SystemStart::System, SystemStart::Page]
     );
+    let blank: Vec<_> = systems.iter().map(|system| system.blank_pages).collect();
+    assert_eq!(blank, [0, 0, 1]);
     assert_eq!(systems[0].indent_left, Some(Length::from_units(640)));
     assert_eq!(systems[1].distance, Some(Length::from_units(7000)));
     assert_eq!(systems[2].distance, Some(Length::from_units(5000)));

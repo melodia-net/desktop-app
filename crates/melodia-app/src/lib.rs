@@ -14,12 +14,16 @@ mod file;
 mod icon;
 mod info;
 mod ink;
+mod instruments;
 mod keys;
 mod measure;
 mod menu;
+mod mixer;
 mod options;
 mod page;
 mod palette;
+mod part;
+mod parts;
 mod placeholder;
 mod player;
 mod preferences;
@@ -33,6 +37,7 @@ mod speedy;
 mod text;
 mod theme;
 mod tool;
+mod wizard;
 mod writing;
 
 use std::sync::{
@@ -45,7 +50,7 @@ use action::Action;
 use backup::Safety;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use export::PictureDialog;
+use export::{PictureDialog, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{
@@ -54,9 +59,10 @@ use melodia_edit::{
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_midi::{Chords, KeyEvent, Keyboards};
-use melodia_model::Document;
+use melodia_model::{Document, LayoutId};
 use options::OptionsDialog;
 use palette::Palettes;
+use parts::PartsDialog;
 use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use print::PrintDialog;
@@ -66,6 +72,7 @@ use sheet::Arrangement;
 use signing::Signing;
 use text::Text;
 use tool::Tool;
+use wizard::Wizard;
 use writing::{Leaving, Next};
 
 pub use backup::{Backup, Backups};
@@ -133,6 +140,11 @@ pub struct App {
     /// Where the open file is, if the program can find it again.
     path: Option<String>,
     pages: Pages,
+    /// Whether the pages are those of the score or of a part.
+    layout: LayoutId,
+    /// What was open before.
+    last_layout: Option<LayoutId>,
+    parts_dialog: Option<PartsDialog>,
     /// What was edited since the pages were laid out.
     edited: Option<Changed>,
     page_view: Canvas,
@@ -169,7 +181,9 @@ pub struct App {
     about_open: bool,
     info_open: bool,
     test_build: Option<&'static str>,
+    wizard: Wizard,
     pictures: PictureDialog,
+    word: WordDialog,
     printers: Option<Box<dyn Printers>>,
     print_dialog: PrintDialog,
     news: Option<News>,
@@ -250,10 +264,12 @@ impl App {
         ];
         readers.extend(setup.readers);
         let (inbox, deliveries) = Inbox::new(ctx, readers);
+        let wizard = Wizard::new(&setup.languages);
         let proof = setup.interface_proof;
         let document = Document::default();
         let mut player = setup.sounds.and_then(Player::new);
         if let Some(player) = &mut player {
+            player.metronome = preferences.metronome;
             player.show_new_score(&document);
         }
         let hands = player.as_ref().map(Player::hands);
@@ -287,8 +303,11 @@ impl App {
             pages: if proof {
                 Pages::Proof(placeholder::orchestral_score(100))
             } else {
-                Pages::new(&document)
+                Pages::new(&document, file::score_of(&document))
             },
+            layout: file::score_of(&document),
+            last_layout: None,
+            parts_dialog: None,
             edited: None,
             saving: false,
             save_again: false,
@@ -325,7 +344,9 @@ impl App {
             about_open: false,
             info_open: false,
             test_build: setup.test_build,
+            wizard,
             pictures: PictureDialog::default(),
+            word: WordDialog::default(),
             printers: setup.printers,
             print_dialog: PrintDialog::default(),
             news: None,
@@ -338,6 +359,9 @@ impl App {
     pub fn save(&self) -> String {
         let mut preferences = self.preferences.clone();
         self.palettes.save(&mut preferences.palettes);
+        if let Some(player) = &self.player {
+            preferences.metronome = player.metronome;
+        }
         preferences.write()
     }
 
@@ -482,6 +506,12 @@ impl App {
         if let Some(reason) = player.update(ui.ctx()) {
             self.notice = Some(Notice::NoSound(reason));
         }
+        let mixed = player.show_mixer(ui.ctx(), &self.text, self.editor.document());
+        if !mixed.is_empty()
+            && let Ok(done) = self.editor.run_all(&mixed)
+        {
+            self.score_changed(done.changed);
+        }
         if let Some(action) = shown.inner {
             self.run(ui.ctx(), action);
         }
@@ -524,6 +554,7 @@ impl App {
         );
         match action {
             Action::New => self.leave_for(ctx, Next::New),
+            Action::NewEmpty => self.leave_for(ctx, Next::NewEmpty),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::Cut
@@ -541,6 +572,18 @@ impl App {
             Action::Save => self.save_score(),
             Action::SaveAs => self.save_score_as(),
             Action::ExportPdf => self.export_pdf(),
+            Action::ExportAllPdfs if self.has_parts() => self.export_all_pdfs(),
+            Action::ExportAllPdfs => self.export_pdf(),
+            Action::NextPart => self.step_layout(true),
+            Action::PreviousPart => self.step_layout(false),
+            Action::LastPart => {
+                if let Some(last) = self.last_layout() {
+                    self.show_layout(last);
+                }
+            }
+            Action::ManageParts if self.proof.is_none() => self.open_parts_dialog(),
+            Action::ManageParts => {}
+            Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
             Action::ExportMusicXml => self.export_musicxml(),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -601,6 +644,11 @@ impl App {
             Action::DocumentOptions => {
                 if let Some(options) = &mut self.proof {
                     options.open();
+                }
+            }
+            Action::Mixer => {
+                if let Some(player) = &mut self.player {
+                    player.mixer.is_open = !player.mixer.is_open;
                 }
             }
             Action::FileInfo => self.info_open = true,
@@ -693,6 +741,9 @@ impl App {
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
         (self.edited, self.strips_are_old) = (None, false);
+        self.layout = file::score_of(&opened.document);
+        (self.last_layout, self.parts_dialog) = (None, None);
+        self.print_dialog.forget_parts();
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
@@ -747,9 +798,34 @@ impl App {
                     self.run(ui.ctx(), Action::GoToPage);
                 }
             }
+            self.part_button(ui);
             let layout = egui::Layout::left_to_right(egui::Align::Center);
             ui.with_layout(layout, |ui| self.hint(ui));
         });
+    }
+
+    /// Says which part is open, and lets someone choose another.
+    fn part_button(&mut self, ui: &mut Ui) {
+        if !self.has_parts() {
+            return;
+        }
+        let Some(layout) = self.open_layout() else {
+            return;
+        };
+        ui.separator();
+        let mut name = parts::name(&self.text, self.editor.document(), layout);
+        // The hint needs some room too.
+        if let Some((end, _)) = name.char_indices().nth(30) {
+            name.truncate(end);
+            name.push('…');
+        }
+        let button = egui::Button::new(name).frame(false);
+        let (_, menu) = egui::containers::menu::MenuButton::from_button(button)
+            .ui(ui, |ui| self.layout_items(ui));
+        if let Some(layout) = menu.and_then(|menu| menu.inner) {
+            self.stay();
+            self.show_layout(layout);
+        }
     }
 
     /// Says what the tool does, or why it did nothing.
@@ -843,8 +919,10 @@ impl App {
                 None => {}
             }
         }
+        self.show_wizard(ctx);
         self.show_signing(ctx);
-        self.picture_dialog(ctx);
+        self.export_dialogs(ctx);
+        self.show_parts_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
         self.ask_about_recovery(ctx);

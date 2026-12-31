@@ -24,6 +24,7 @@ use crate::{
 /// What waits until someone decided about unsaved work.
 pub(crate) enum Next {
     New,
+    NewEmpty,
     Show {
         name: String,
         path: Option<String>,
@@ -121,6 +122,7 @@ impl App {
         } else if self.is_speedy() {
             self.speedy.start(&self.editor);
         }
+        self.keep_to_layout();
         self.reveals = true;
     }
 
@@ -271,6 +273,12 @@ impl App {
 
     /// Notes that the pages no longer show the score as it is.
     pub(crate) fn score_changed(&mut self, changed: Changed) {
+        if changed.is_unseen() {
+            if let Some(player) = &mut self.player {
+                player.mix_changed(self.editor.document());
+            }
+            return;
+        }
         self.edited = Some(match self.edited.take() {
             Some(before) => before.and(changed),
             None => changed,
@@ -284,10 +292,15 @@ impl App {
     /// Lays out what is about to be shown, if it was edited. The other view waits
     /// until someone looks at it.
     pub(crate) fn lay_out(&mut self) {
+        self.keep_to_layout();
         let document = self.editor.document();
         let scroll = self.in_scroll_view();
         if scroll && self.strips_are_old {
-            let new = melodia_engrave::strips(document);
+            let new = document
+                .layout(self.layout)
+                .map_or_else(Vec::new, |layout| {
+                    melodia_engrave::strips_of(document, layout)
+                });
             let count = new.len();
             let is_other = |index: &usize| self.strips.get(*index) != new.get(*index);
             let changed: Vec<_> = (0..count).filter(is_other).collect();
@@ -295,7 +308,7 @@ impl App {
             self.strips = new;
             self.strips_are_old = false;
         } else if !scroll && let Some(edited) = self.edited.take() {
-            let changed = self.pages.update(document, &edited);
+            let changed = self.pages.update(document, self.layout, &edited);
             self.page_view.show_edited(&changed, self.pages.all().len());
         }
         if std::mem::take(&mut self.reveals) {
@@ -338,12 +351,9 @@ impl App {
 
     fn go_on(&mut self, ctx: &Context, next: Next) {
         match next {
-            Next::New => {
-                let document = Document::default();
-                let score = LaidOut::new(document, Vec::new());
-                self.show_score(score);
-                (self.file_name, self.path) = (None, None);
-                ctx.send_viewport_cmd(ViewportCommand::Title(NAME.to_owned()));
+            Next::New => self.wizard.open(),
+            Next::NewEmpty => {
+                self.show_unnamed(ctx, LaidOut::new(Document::default(), Vec::new()));
             }
             Next::Show { name, path, score } => {
                 self.show_score(*score);
@@ -354,6 +364,13 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         }
+    }
+
+    /// Shows a score that belongs to no file yet.
+    pub(crate) fn show_unnamed(&mut self, ctx: &Context, score: LaidOut) {
+        self.show_score(score);
+        (self.file_name, self.path) = (None, None);
+        ctx.send_viewport_cmd(ViewportCommand::Title(NAME.to_owned()));
     }
 
     /// Asks before the window closes on unsaved work.

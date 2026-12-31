@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Write as _};
 
 use melodia_model::{
-    Document, GroupSymbol, Instrument, Length, Margins, NoteValue, PageFormat, Piece, Placement,
-    Sound, StaffId, Text, TextContent,
+    Document, GroupSymbol, Instrument, Length, Margins, Mix, NoteValue, PageFormat, Piece,
+    Placement, Sound, StaffId, Text, TextContent,
 };
 use zip::write::SimpleFileOptions;
 
@@ -47,6 +47,8 @@ pub enum LeftOut {
     TextSymbol,
     /// A region where a staff looks different, such as with slashes.
     StaffStyle,
+    /// The reverb of an instrument, or that it is muted or heard alone.
+    Mix,
 }
 
 /// Writes one piece as MusicXML. `software` is the name of the program, which
@@ -72,6 +74,10 @@ pub fn write_musicxml(document: &Document, piece: &Piece, software: &str) -> Exp
             xml.element("part", &[("id", Some(&id))], |xml| {
                 writer.part(xml, instrument, index);
             });
+            let mix = instrument.mix;
+            if mix.muted || mix.solo || mix.reverb != Mix::REVERB {
+                writer.leave_out(LeftOut::Mix);
+            }
         }
     });
     Export {
@@ -102,6 +108,16 @@ pub fn compress_musicxml(xml: &str) -> Result<Vec<u8>, zip::result::ZipError> {
     archive.start_file("score.musicxml", options)?;
     archive.write_all(xml.as_bytes())?;
     Ok(archive.finish()?.into_inner())
+}
+
+fn mixed(xml: &mut Xml, mix: Mix) {
+    if mix.volume != Mix::VOLUME {
+        xml.text("volume", &[], mix.volume);
+    }
+    if mix.pan != 0 {
+        let side = f64::from(mix.pan) / 100.0;
+        xml.text("pan", &[], format!("{:.1}", side.asin().to_degrees()));
+    }
 }
 
 struct Writer<'a> {
@@ -277,12 +293,14 @@ impl Writer<'_> {
                 if let Sound::Program(program) = instrument.sound {
                     xml.text("midi-program", &[], i32::from(program) + 1);
                 }
+                mixed(xml, instrument.mix);
             });
             for &key in &drums {
                 let id = drum_id(&id, key);
                 xml.element("midi-instrument", &[("id", Some(&id))], |xml| {
                     xml.text("midi-channel", &[], channel);
                     xml.text("midi-unpitched", &[], i32::from(key) + 1);
+                    mixed(xml, instrument.mix);
                 });
             }
         });

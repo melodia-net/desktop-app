@@ -1,16 +1,19 @@
 //! Printing: the dialog, and what the program around the app has to do.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
-use egui::{Context, DragValue, Grid};
+use egui::{Context, DragValue, Grid, ScrollArea, Ui};
+use fluent_bundle::FluentArgs;
 use melodia_engrave::Page;
-use melodia_model::Length;
+use melodia_model::{Layout, LayoutId, Length};
 
 use crate::{
     App, News,
     choice::Choice,
     dialog::{self, Button},
+    export::lay_out,
     file::Inbox,
+    parts,
     text::Text,
 };
 
@@ -39,8 +42,9 @@ pub trait Printers {
     /// for the answer.
     fn set_up(&self, printer: &str, page: (Length, Length));
 
-    /// Prints on another thread, and tells the inbox when it is done.
-    fn print(&self, job: PrintJob, inbox: Inbox);
+    /// Prints one after the other on another thread, and tells the inbox under
+    /// this name when all are done. A job may turn out to have no pages.
+    fn print(&self, name: &str, jobs: Vec<PrintJob>, inbox: Inbox);
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,6 +83,10 @@ pub(crate) struct PrintDialog {
     sides: Sides,
     reverse: bool,
     fit: bool,
+    /// Prints the score and the parts instead of what is open.
+    all: bool,
+    /// How often to print the score and each part, if not once.
+    each: BTreeMap<LayoutId, u16>,
 }
 
 impl Default for PrintDialog {
@@ -92,6 +100,8 @@ impl Default for PrintDialog {
             sides: Sides::Both,
             reverse: false,
             fit: false,
+            all: false,
+            each: BTreeMap::new(),
         }
     }
 }
@@ -107,12 +117,45 @@ impl PrintDialog {
 
     /// The pages in the order to print them.
     fn order(&self, current: usize, count: usize) -> Option<Vec<usize>> {
-        let mut pages = self.pages.pages(current, count)?;
-        pages.retain(|index| self.sides.has(*index));
-        if self.reverse {
-            pages.reverse();
-        }
+        let pages = sort(self.pages.pages(current, count)?, self.sides, self.reverse);
         (!pages.is_empty()).then_some(pages)
+    }
+
+    fn copies_of(&self, layout: LayoutId) -> u16 {
+        self.each.get(&layout).copied().unwrap_or(1)
+    }
+
+    /// Another score has other parts.
+    pub(crate) fn forget_parts(&mut self) {
+        self.each.clear();
+    }
+
+    /// Lets someone choose between what is open and all parts, with copies for
+    /// each.
+    fn show_parts(&mut self, ui: &mut Ui, text: &Text, open: &str, parts: &[(LayoutId, String)]) {
+        let mut values = FluentArgs::new();
+        values.set("name", open);
+        ui.radio_value(&mut self.all, false, text.get_with("print-only", &values));
+        ui.radio_value(&mut self.all, true, text.get("print-all"));
+        if !self.all {
+            return;
+        }
+        ui.label(text.get("print-each"));
+        ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+            Grid::new("parts").num_columns(2).show(ui, |ui| {
+                for (layout, name) in parts {
+                    let label = ui.label(name);
+                    let copies = self.each.entry(*layout).or_insert(1);
+                    ui.add(DragValue::new(copies).range(0..=999))
+                        .labelled_by(label.id);
+                    ui.end_row();
+                }
+            });
+        });
+        if parts.iter().all(|(layout, _)| self.copies_of(*layout) == 0) {
+            let nothing = text.get("print-no-copies");
+            ui.colored_label(ui.visuals().error_fg_color, nothing);
+        }
     }
 
     /// Returns the button pressed, and whether to show the printer's own dialog.
@@ -120,9 +163,11 @@ impl PrintDialog {
         &mut self,
         ctx: &Context,
         text: &Text,
-        current: usize,
-        count: usize,
+        (current, count): (usize, usize),
+        open: &str,
+        parts: &[(LayoutId, String)],
     ) -> (Option<Button>, bool) {
+        let all = self.all && parts.len() > 1;
         let mut set_up = false;
         let pressed = dialog::show(ctx, text, "print", 440.0, |ui| {
             if self.printers.is_empty() {
@@ -145,8 +190,14 @@ impl PrintDialog {
                 set_up = ui.button(text.get("print-set-up")).clicked();
             });
             ui.separator();
-            self.pages.show(ui, text, count);
-            ui.separator();
+            if parts.len() > 1 {
+                self.show_parts(ui, text, open, parts);
+                ui.separator();
+            }
+            if !all {
+                self.pages.show(ui, text, count);
+                ui.separator();
+            }
             Grid::new("print").num_columns(2).show(ui, |ui| {
                 let label = ui.label(text.get("print-sides"));
                 let named = Sides::ALL.iter().find(|(sides, _)| *sides == self.sides);
@@ -161,17 +212,16 @@ impl PrintDialog {
                     .response
                     .labelled_by(label.id);
                 ui.end_row();
-                let label = ui.label(text.get("print-copies"));
-                ui.add(DragValue::new(&mut self.copies).range(1..=999))
-                    .labelled_by(label.id);
-                ui.end_row();
+                if !all {
+                    let label = ui.label(text.get("print-copies"));
+                    ui.add(DragValue::new(&mut self.copies).range(1..=999))
+                        .labelled_by(label.id);
+                    ui.end_row();
+                }
             });
             let has_some = |pages: Vec<usize>| pages.iter().any(|index| self.sides.has(*index));
-            if self
-                .pages
-                .pages(current, count)
-                .is_some_and(|pages| !has_some(pages))
-            {
+            let pages = self.pages.pages(current, count);
+            if !all && pages.is_some_and(|pages| !has_some(pages)) {
                 let nothing = text.get("print-nothing");
                 ui.colored_label(ui.visuals().error_fg_color, nothing);
             }
@@ -197,7 +247,14 @@ impl App {
             return;
         }
         let (current, count) = (self.page_view.current_page(), self.pages.all().len());
-        let (pressed, set_up) = self.print_dialog.show(ctx, &self.text, current, count);
+        let document = self.editor.document();
+        let named = |layout: &Layout| parts::name(&self.text, document, layout);
+        let open = self.open_layout().map(named).unwrap_or_default();
+        let list = document.layouts.iter();
+        let list: Vec<_> = list.map(|layout| (layout.id, named(layout))).collect();
+        let (pressed, set_up) =
+            self.print_dialog
+                .show(ctx, &self.text, (current, count), &open, &list);
         if set_up && let Some(page) = self.pages.all().first() {
             printers.set_up(&self.print_dialog.printer, (page.width, page.height));
         }
@@ -207,31 +264,76 @@ impl App {
             Some(Button::Cancel) => dialog.is_open = false,
             Some(_) if dialog.printers.is_empty() => dialog.is_open = false,
             Some(_) => {
-                let Some(order) = dialog.order(current, count) else {
+                let is_all = dialog.all && list.len() > 1;
+                let order = dialog.order(current, count);
+                let jobs: Vec<PrintJob> = if is_all {
+                    let copies =
+                        |(layout, name)| (layout, name, self.print_dialog.copies_of(layout));
+                    let wanted = list
+                        .into_iter()
+                        .map(copies)
+                        .filter(|(.., copies)| *copies > 0);
+                    wanted
+                        .map(|(layout, name, copies)| {
+                            let title = format!("{} - {name}", self.suggested_name());
+                            self.print_job(layout, title, copies, None)
+                        })
+                        .collect()
+                } else if order.is_some() {
+                    let copies = self.print_dialog.copies;
+                    vec![self.print_job(self.layout, self.suggested_part_name(), copies, order)]
+                } else {
+                    Vec::new()
+                };
+                if jobs.is_empty() {
                     return;
+                }
+                let name = if is_all {
+                    self.suggested_name()
+                } else {
+                    self.suggested_part_name()
                 };
-                dialog.is_open = false;
-                let job = PrintJob {
-                    printer: dialog.printer.clone(),
-                    title: self.suggested_name(),
-                    copies: self.print_dialog.copies,
-                    fit: self.print_dialog.fit,
-                    pages: self.pages_to_print(order),
-                };
-                self.news = Some(News::busy("status-printing", &job.title));
-                printers.print(job, self.inbox.clone());
+                self.print_dialog.is_open = false;
+                self.news = Some(News::busy("status-printing", &name));
+                printers.print(&name, jobs, self.inbox.clone());
             }
         }
     }
 
-    fn pages_to_print(&self, order: Vec<usize>) -> Box<dyn FnOnce() -> Vec<Page> + Send> {
+    /// Prints the pages in this order, or else all that the dialog allows.
+    fn print_job(
+        &self,
+        layout: LayoutId,
+        title: String,
+        copies: u16,
+        order: Option<Vec<usize>>,
+    ) -> PrintJob {
+        let dialog = &self.print_dialog;
+        let (sides, reverse) = (dialog.sides, dialog.reverse);
         let document = Arc::clone(self.editor.document());
-        Box::new(move || {
-            let pages = melodia_engrave::layout(&document);
-            let page = |index: usize| pages.get(index).cloned();
-            order.into_iter().filter_map(page).collect()
-        })
+        PrintJob {
+            printer: dialog.printer.clone(),
+            title,
+            copies,
+            fit: dialog.fit,
+            pages: Box::new(move || {
+                let pages = lay_out(&document, layout);
+                let all = || sort((0..pages.len()).collect(), sides, reverse);
+                let order = order.unwrap_or_else(all);
+                let page = |index: usize| pages.get(index).cloned();
+                order.into_iter().filter_map(page).collect()
+            }),
+        }
     }
+}
+
+/// Keeps the odd or the even pages, in the order to print them.
+fn sort(mut pages: Vec<usize>, sides: Sides, reverse: bool) -> Vec<usize> {
+    pages.retain(|index| sides.has(*index));
+    if reverse {
+        pages.reverse();
+    }
+    pages
 }
 
 #[cfg(test)]

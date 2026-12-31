@@ -1,20 +1,24 @@
 //! The play controls, and what they control.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{DragValue, Role, Sense, StrokeKind, Ui, Vec2, WidgetInfo};
 use fluent_bundle::FluentArgs;
 use melodia_audio::{Hands, Instrument, Playback, PlaybackError, SoundBank, State};
-use melodia_model::{Document, Fraction, InstrumentId, MeasureId, Note, Piece, StaffId};
-use melodia_play::{Place, Timeline, perform, sound_of, try_notes};
+use melodia_edit::Command;
+use melodia_model::{Document, Fraction, MeasureId, Note, Piece, StaffId};
+use melodia_play::{
+    Level, Place, Swing, Timeline, count_in, levels, perform_with, sound_of, try_notes,
+};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Message,
     action::Action,
     cursor::Heard,
     icon::{self, Icon},
+    mixer::Mixer,
     text::Text,
     theme,
 };
@@ -34,6 +38,16 @@ struct Kept {
     is_over: bool,
 }
 
+/// What someone chose about the metronome.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Metronome {
+    /// Whether it plays along.
+    pub(crate) clicks: bool,
+    /// Whether it counts a measure before the music starts.
+    pub(crate) counts_in: bool,
+}
+
 /// Plays the first piece of a score. The score comes along with each call, so
 /// that nothing here has to keep a copy while someone edits it.
 pub(crate) struct Player {
@@ -47,8 +61,14 @@ pub(crate) struct Player {
     /// Tells after an edit where each measure went.
     measures: Vec<MeasureId>,
     timeline: Timeline,
-    /// The instruments that someone switched off.
-    muted: BTreeSet<InstrumentId>,
+    /// The staff that each part of the performance plays.
+    staves: Vec<StaffId>,
+    pub(crate) mixer: Mixer,
+    pub(crate) metronome: Metronome,
+    /// How the piece swings, unless the score decides.
+    swing: Option<Swing>,
+    /// Where the last count-in leads.
+    counts_to: Option<Duration>,
     /// The measure in the field while someone changes it.
     edited: Option<i32>,
     /// Whether the performance fits the score and the instruments.
@@ -69,7 +89,11 @@ impl Player {
             numbers: Vec::new(),
             measures: Vec::new(),
             timeline: Timeline::default(),
-            muted: BTreeSet::new(),
+            staves: Vec::new(),
+            mixer: Mixer::default(),
+            metronome: Metronome::default(),
+            swing: None,
+            counts_to: None,
             edited: None,
             is_ready: false,
             place: None,
@@ -85,7 +109,7 @@ impl Player {
     /// Takes the first piece of a new score.
     pub(crate) fn show_new_score(&mut self, document: &Document) {
         self.score_changed(document);
-        self.muted.clear();
+        self.swing = None;
         self.starts = 0;
         self.place = None;
         self.prepare(document);
@@ -131,6 +155,7 @@ impl Player {
         self.playback.leave();
         self.live.leave();
         self.trial.set_performance(Arc::new(notes));
+        self.trial.set_levels(vec![level(piece, staff)]);
         self.trial.play(Duration::ZERO);
     }
 
@@ -166,19 +191,46 @@ impl Player {
         let Some(piece) = document.pieces.first() else {
             return;
         };
-        let is_heard = |staff| {
-            let instrument = piece.instrument_of(staff);
-            instrument.is_none_or(|instrument| !self.muted.contains(&instrument.id))
-        };
-        let rendition = perform(piece, is_heard);
+        let rendition = perform_with(piece, |_| true, self.swing);
+        let rendition = rendition.with_metronome(piece, self.metronome.clicks);
+        self.staves = rendition.staves;
         self.timeline = rendition.timeline;
         self.playback
             .set_performance(Arc::new(rendition.performance));
+        self.mix_changed(document);
         if let Some(Kept { place, pass, .. }) = kept {
             // The measure may be one that no repeat or jump reaches any more.
             let moment = self.timeline.moment_in_pass(place, pass);
             self.playback.go_to(moment.unwrap_or_default());
         }
+    }
+
+    /// Mixes the instruments as the score says now. The music goes on.
+    pub(crate) fn mix_changed(&mut self, document: &Document) {
+        if self.is_ready
+            && let Some(piece) = document.pieces.first()
+        {
+            let mix = |one: &melodia_model::Instrument| self.mixer.mix(one.id, one.mix);
+            let levels = levels(piece, &self.staves, mix);
+            self.playback.set_levels(levels);
+        }
+    }
+
+    /// Shows the mixer if it is open, and returns what to change in the score.
+    pub(crate) fn show_mixer(
+        &mut self,
+        ctx: &egui::Context,
+        text: &Text,
+        document: &Document,
+    ) -> Vec<Command> {
+        let Some(piece) = document.pieces.first().filter(|_| self.mixer.is_open) else {
+            return Vec::new();
+        };
+        let (commands, is_different) = self.mixer.show(ctx, text, piece);
+        if is_different {
+            self.mix_changed(document);
+        }
+        commands
     }
 
     pub(crate) fn is_playing(&self) -> bool {
@@ -197,15 +249,37 @@ impl Player {
         self.starts += 1;
         let from = self.playback.position();
         let is_over = self.is_over();
-        self.playback
-            .play(if is_over { Duration::ZERO } else { from });
+        let from = if is_over { Duration::ZERO } else { from };
+        self.start(document, from, true);
+    }
+
+    /// Plays from a moment, after a count-in if someone wants to have one.
+    fn start(&mut self, document: &Document, from: Duration, may_count: bool) {
+        let place = self.timeline.place(from);
+        self.counts_to = None;
+        if may_count
+            && self.metronome.counts_in
+            && let (Some(piece), Some(place)) = (document.pieces.first(), place)
+        {
+            let performance = self.playback.performance();
+            let count_in = count_in(piece, performance, &self.timeline, place, from);
+            self.playback.play_after(Arc::new(count_in), from);
+            self.counts_to = Some(from);
+        } else {
+            self.playback.play(from);
+        }
+    }
+
+    /// Whether the count-in still goes on.
+    fn is_counting(&self) -> bool {
+        self.is_playing() && self.counts_to == Some(self.playback.position())
     }
 
     /// Goes to a moment, and plays on if the music plays.
-    fn go_to(&mut self, moment: Duration) {
+    fn go_to(&mut self, document: &Document, moment: Duration) {
         self.starts += 1;
         if self.is_playing() {
-            self.playback.play(moment);
+            self.start(document, moment, self.is_counting());
         } else {
             self.playback.go_to(moment);
         }
@@ -213,7 +287,7 @@ impl Player {
 
     pub(crate) fn rewind(&mut self, document: &Document) {
         self.prepare(document);
-        self.go_to(Duration::ZERO);
+        self.go_to(document, Duration::ZERO);
     }
 
     /// Goes to the first measure with a number.
@@ -225,23 +299,19 @@ impl Player {
             self.timeline.moment(Place { measure, at })
         });
         if let Some(moment) = moment {
-            self.go_to(moment);
+            self.go_to(document, moment);
         }
     }
 
-    fn mute(&mut self, document: &Document, instrument: InstrumentId, muted: bool) {
-        self.prepare(document);
-        if muted {
-            self.muted.insert(instrument);
-        } else {
-            self.muted.remove(&instrument);
-        }
+    /// Takes other choices about who plays. The music goes on.
+    fn perform_again(&mut self, document: &Document) {
         // The tempo stays, so the place does too.
         let (was_playing, place) = (self.is_playing(), self.playback.position());
+        let is_counting = self.is_counting();
         self.is_ready = false;
         self.prepare(document);
         if was_playing {
-            self.playback.play(place);
+            self.start(document, place, is_counting);
         } else {
             self.playback.go_to(place);
         }
@@ -283,6 +353,7 @@ impl Player {
             && let Some(staff) = staff.or_else(|| Some(piece.staves.first()?.id))
         {
             self.live.set_sound(sound_of(piece, staff));
+            self.live.set_level(level(piece, staff));
         }
         if self.live.is_waiting() && !self.is_playing() {
             // Some sound cards serve only one at a time.
@@ -350,7 +421,13 @@ impl Player {
                 ui.label(text.get_with("play-beat", &values));
                 ui.separator();
             }
-            self.instruments(ui, text, document);
+            let mixer =
+                egui::Button::new(text.get(Action::Mixer.name())).selected(self.mixer.is_open);
+            if ui.add(mixer).clicked() {
+                chosen = Some(Action::Mixer);
+            }
+            self.metronome(ui, text, document);
+            self.swing(ui, text, document);
         });
         chosen
     }
@@ -374,44 +451,54 @@ impl Player {
         self.edited = field.has_focus().then_some(number);
     }
 
-    /// The menu that chooses which instruments play.
-    fn instruments(&mut self, ui: &mut Ui, text: &Text, document: &Document) {
-        let Some(piece) = document.pieces.first() else {
-            return;
-        };
-        let names = (1..).zip(&piece.instruments).map(|(number, instrument)| {
-            let name = instrument.name.to_plain();
-            let name = name.trim();
-            let name = if name.is_empty() {
-                let mut values = FluentArgs::new();
-                values.set("number", number);
-                text.get_with("play-instrument", &values)
-            } else {
-                name.to_owned()
-            };
-            (instrument.id, name)
+    /// The menu for the metronome.
+    fn metronome(&mut self, ui: &mut Ui, text: &Text, document: &Document) {
+        let before = self.metronome;
+        lasting_menu(ui, &text.get("play-metronome"), |ui| {
+            let Metronome { clicks, counts_in } = &mut self.metronome;
+            ui.checkbox(clicks, text.get("play-clicks"));
+            ui.checkbox(counts_in, text.get("play-count-in"));
         });
-        let names: Vec<(InstrumentId, String)> = names.collect();
-        let mut changed = None;
-        let menu = egui::containers::menu::MenuButton::new(text.get("play-instruments"));
-        let stay = egui::containers::menu::MenuConfig::new()
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        menu.config(stay).ui(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(400.0)
-                .show(ui, |ui| {
-                    for (id, name) in &names {
-                        let mut is_heard = !self.muted.contains(id);
-                        if ui.checkbox(&mut is_heard, name).changed() {
-                            changed = Some((*id, !is_heard));
-                        }
-                    }
-                });
-        });
-        if let Some((instrument, muted)) = changed {
-            self.mute(document, instrument, muted);
+        if self.metronome.clicks != before.clicks {
+            self.prepare(document);
+            self.perform_again(document);
         }
     }
+
+    /// The menu that chooses how much the music swings.
+    fn swing(&mut self, ui: &mut Ui, text: &Text, document: &Document) {
+        let before = self.swing;
+        ui.menu_button(text.get("play-swing"), |ui| {
+            for (swing, name) in [
+                (None, "swing-written"),
+                (Some(Swing::Straight), "swing-straight"),
+                (Some(Swing::Light), "swing-light"),
+                (Some(Swing::Standard), "swing-standard"),
+                (Some(Swing::Hard), "swing-hard"),
+            ] {
+                ui.radio_value(&mut self.swing, swing, text.get(name));
+            }
+        });
+        if self.swing != before {
+            self.prepare(document);
+            self.perform_again(document);
+        }
+    }
+}
+
+/// How a staff is mixed. Whoever writes on it hears it also when it is muted.
+fn level(piece: &Piece, staff: StaffId) -> Level {
+    let instrument = piece.instrument_of(staff);
+    instrument.map_or_else(Level::default, |instrument| instrument.mix.into())
+}
+
+/// A menu that stays open while someone makes several choices.
+fn lasting_menu(ui: &mut Ui, name: &str, content: impl FnOnce(&mut Ui)) {
+    let stay = egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    egui::containers::menu::MenuButton::new(name)
+        .config(stay)
+        .ui(ui, content);
 }
 
 /// The number of each measure, with those of an upbeat and other measures that
@@ -465,11 +552,9 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_keeps_the_place_and_the_muted_instruments() {
+    fn an_edit_keeps_the_place() {
         let mut document = score(4);
         let mut player = player(&document);
-        let flute = document.pieces[0].instruments[0].id;
-        player.mute(&document, flute, true);
         player.go_to_measure(&document, 3);
         let (place, moment) = (player.place(), player.playback.position());
         assert_eq!(place.map(|place| place.measure), Some(2));
@@ -484,7 +569,6 @@ mod tests {
         player.prepare(&document);
         assert_eq!(player.place(), place);
         assert_eq!(player.playback.position(), moment / 2);
-        assert!(player.muted.contains(&flute));
     }
 
     #[test]
@@ -530,8 +614,13 @@ mod tests {
         let note = Note::new(Ids::default().next(), pitch);
         player.sound(&document, staff, std::slice::from_ref(&note));
         assert_eq!(player.trial.state(), State::Preparing);
+        player.metronome.counts_in = true;
         player.play_or_pause(&document);
         assert_eq!(player.trial.state(), State::Stopped);
+        // Other choices do not cut the count-in off.
+        player.swing = Some(Swing::Hard);
+        player.perform_again(&document);
+        assert!(player.is_counting());
         player.sound(&document, staff, &[note]);
         assert_eq!(player.trial.state(), State::Stopped);
     }

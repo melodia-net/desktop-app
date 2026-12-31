@@ -21,13 +21,17 @@ Usage:
                                      .docx, 300 if left out
       --music-font NAME              'Finale Maestro' or 'Bravura', instead of the
                                      font of the score
+      --lines                        Draw each line of music by itself, without
+                                     the white around it
+      --measures NUMBERS             Draw only these measures, such as 5-8,
+                                     without time signature and last barline
       --new-breaks                   Find new line and page breaks instead of
                                      keeping those of the score
   melodia-cli sound SCORE FILE.wav   Play a score into a sound file
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
 A score is a Melodia, MusicXML or Finale file. A .svg, .png or .webp file
-holds one page, so a longer score gives numbered files.";
+holds one page or line, so a longer score gives numbered files.";
 
 /// The instruments that come with Melodia.
 static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
@@ -103,6 +107,9 @@ fn sound(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
 
     let mut bank = SoundBank::new(SOUNDS)?;
     let mut renderer = Renderer::new(&mut bank, Arc::new(rendition.performance), RATE)?;
+    renderer.set_levels(&melodia_play::levels(piece, &rendition.staves, |one| {
+        one.mix
+    }));
     let mut frames = Vec::new();
     let mut ending = ENDING * RATE as usize;
     let (mut left, mut right) = ([0.0; 1024], [0.0; 1024]);

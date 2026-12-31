@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Articulation, ArticulationKind, Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument,
-    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, Offset, PieceId,
-    Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature, is_default,
-    timed,
+    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, Mix, Offset,
+    PieceId, Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature,
+    is_default, timed,
 };
 
 /// One piece of music, such as a song or a movement.
@@ -145,6 +145,7 @@ impl Piece {
             short_name: Text::default(),
             transposition: Interval::UNISON,
             sound: Sound::Unset,
+            mix: Mix::default(),
             staves: staves.iter().map(|staff| staff.id).collect(),
         });
         self.staves.extend(staves);

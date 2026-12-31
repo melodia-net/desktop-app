@@ -17,11 +17,16 @@ pub(crate) fn apply(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     let inter = FontData::from_static(include_bytes!("../fonts/Inter.ttf"));
     fonts.font_data.insert("Inter".to_owned(), Arc::new(inter));
-    fonts
-        .families
-        .entry(FontFamily::Proportional)
-        .or_default()
-        .insert(0, "Inter".to_owned());
+    // The interface's own font has no flats and sharps.
+    let serif = melodia_text::Font::get(melodia_text::FontId::Serif);
+    let serif = FontData::from_static(serif.data()).tweak(egui::FontTweak {
+        // Its signs are small beside Inter's letters.
+        scale: 1.4,
+        ..Default::default()
+    });
+    fonts.font_data.insert("Serif".to_owned(), Arc::new(serif));
+    let fallbacks = fonts.families.entry(FontFamily::Proportional).or_default();
+    fallbacks.splice(0..0, ["Inter".to_owned(), "Serif".to_owned()]);
     ctx.set_fonts(fonts);
 
     ctx.set_visuals_of(Theme::Light, light());

@@ -19,7 +19,7 @@ impl melodia_app::Printers for Office {
 
     fn set_up(&self, _printer: &str, _page: (melodia_model::Length, melodia_model::Length)) {}
 
-    fn print(&self, _job: melodia_app::PrintJob, _inbox: melodia_app::Inbox) {}
+    fn print(&self, _: &str, _jobs: Vec<melodia_app::PrintJob>, _inbox: melodia_app::Inbox) {}
 }
 
 /// A program that ended while someone wrote the quartet.
@@ -215,6 +215,99 @@ fn pictures() {
         ..quartet
     };
     take(&recover, |_| {});
+    let wizard = Picture {
+        name: "wizard-ensemble",
+        language: "en",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("String quartet").click();
+    });
+    let wizard = Picture {
+        name: "wizard-instruments",
+        language: "fr",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("Orchestre symphonique").scroll_to_me();
+        window.run();
+        window.get_by_label("Orchestre symphonique").click();
+        window.run();
+        window
+            .get_all_by_label("Instruments")
+            .last()
+            .expect("the page")
+            .click();
+    });
+    let wizard = Picture {
+        name: "wizard-titles",
+        language: "fr",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("Quatuor à cordes").click();
+        window.run();
+        window.get_by_label("Titres").click();
+    });
+    let wizard = Picture {
+        name: "wizard-music",
+        language: "en",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("String quartet").click();
+        window.run();
+        window.get_by_label("Key and time").click();
+    });
+    let wizard = Picture {
+        name: "new-orchestra",
+        language: "fr",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("Orchestre symphonique").scroll_to_me();
+        window.run();
+        window.get_by_label("Orchestre symphonique").click();
+        window.run();
+        window.get_by_label("Créer").click();
+    });
+    let wizard = Picture {
+        name: "new-quartet",
+        language: "en",
+        ..quartet
+    };
+    take(&wizard, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+        window.run();
+        window.get_by_label("String quartet").click();
+        window.run();
+        window.get_by_label("Titles").click();
+        window.run();
+        for (field, words) in [
+            ("Title", "String Quartet"),
+            ("Subtitle", "in D minor"),
+            ("Composer", "A. Composer"),
+            ("Arranger", "arr. B. Arranger"),
+        ] {
+            window
+                .get_by_role_and_label(egui::Role::TextInput, field)
+                .click();
+            window.run();
+            window.event(egui::Event::Text(words.to_owned()));
+            window.run();
+        }
+        window.get_by_label("Create").click();
+    });
     let strip = Picture {
         name: "quartet-scroll-view",
         theme: Theme::Dark,
@@ -238,6 +331,24 @@ fn pictures() {
         window.run();
         window.get_by_label_contains("Pictures").click();
     });
+    let word = Picture {
+        name: "export-word-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&word, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.run();
+        window.get_by_label("Fichier").click();
+        window.run();
+        window.get_by_label("Exporter").click();
+        window.run();
+        window.get_by_label_contains("Word").click();
+        window.run();
+        window.get_by_label("Les mesures sélectionnées").click();
+    });
     let print = Picture {
         name: "print",
         language: "fr",
@@ -247,6 +358,51 @@ fn pictures() {
         window.key_press_modifiers(Modifiers::COMMAND, Key::O);
         window.run();
         window.key_press_modifiers(Modifiers::COMMAND, Key::P);
+    });
+    let with_parts = |window: &mut Window, language: &str| {
+        let (document, manage, generate) = if language == "fr" {
+            ("Document", "Gérer les parties…", "Générer les parties")
+        } else {
+            ("Document", "Manage Parts…", "Generate Parts")
+        };
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label(document).click();
+        window.run();
+        window.get_by_label(manage).click();
+        window.run();
+        window.get_by_label(generate).click();
+        window.run();
+    };
+    let manage = Picture {
+        name: "manage-parts",
+        ..quartet
+    };
+    take(&manage, |window| with_parts(window, "en"));
+    let part = Picture {
+        name: "part-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&part, |window| {
+        with_parts(window, "fr");
+        window.get_by_label("OK").click();
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Period);
+        window.run();
+        window.get_by_label("Violin 1").click();
+    });
+    let print_parts = Picture {
+        name: "print-parts",
+        ..quartet
+    };
+    take(&print_parts, |window| {
+        with_parts(window, "en");
+        window.get_by_label("OK").click();
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::P);
+        window.run();
+        window.get_by_label("Score and parts").click();
     });
     let info = Picture {
         name: "file-info",
