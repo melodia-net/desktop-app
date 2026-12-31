@@ -213,6 +213,24 @@ fn pictures() {
         window.run();
         window.get_by_label_contains("Pictures").click();
     });
+    let word = Picture {
+        name: "export-word-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&word, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.run();
+        window.get_by_label("Fichier").click();
+        window.run();
+        window.get_by_label("Exporter").click();
+        window.run();
+        window.get_by_label_contains("Word").click();
+        window.run();
+        window.get_by_label("Les mesures sélectionnées").click();
+    });
     let print = Picture {
         name: "print",
         language: "fr",

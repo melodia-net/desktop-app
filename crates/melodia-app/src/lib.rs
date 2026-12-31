@@ -20,6 +20,7 @@ mod menu;
 mod options;
 mod page;
 mod palette;
+mod part;
 mod placeholder;
 mod player;
 mod preferences;
@@ -44,7 +45,7 @@ use action::Action;
 use backup::Safety;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use export::PictureDialog;
+use export::{PictureDialog, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{
@@ -164,6 +165,7 @@ pub struct App {
     info_open: bool,
     test_build: Option<&'static str>,
     pictures: PictureDialog,
+    word: WordDialog,
     printers: Option<Box<dyn Printers>>,
     print_dialog: PrintDialog,
     news: Option<News>,
@@ -318,6 +320,7 @@ impl App {
             info_open: false,
             test_build: setup.test_build,
             pictures: PictureDialog::default(),
+            word: WordDialog::default(),
             printers: setup.printers,
             print_dialog: PrintDialog::default(),
             news: None,
@@ -528,6 +531,7 @@ impl App {
             Action::Save => self.save_score(),
             Action::SaveAs => self.save_score_as(),
             Action::ExportPdf => self.export_pdf(),
+            Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
             Action::ExportMusicXml => self.export_musicxml(),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -830,7 +834,7 @@ impl App {
                 None => {}
             }
         }
-        self.picture_dialog(ctx);
+        self.export_dialogs(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
         self.ask_about_recovery(ctx);
