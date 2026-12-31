@@ -48,15 +48,7 @@ impl<'a> Paper<'a> {
     }
 
     fn margins(&self, index: usize) -> Margins {
-        let is_left = self.number(index) % 2 == 0;
-        let usual = self.format.margins;
-        let mut margins = self.format.left_pages.filter(|_| is_left).unwrap_or(usual);
-        if index == 0
-            && let Some(top) = self.format.first_page_top
-        {
-            margins.top = top;
-        }
-        margins
+        margins(self.format, self.number(index), index)
     }
 
     /// The width between the margins.
@@ -279,6 +271,28 @@ pub(crate) fn fill_pages(blocks: &[&Block], paper: &Paper<'_>, title_height: Len
     }
     sheets.extend((0..paper.blank_after).map(|_| Sheet::blank(count)));
     sheets
+}
+
+/// The margins of a page of a layout, counted from 0.
+#[must_use]
+pub fn margins_of(layout: &Layout, page: usize) -> Margins {
+    let index = i32::try_from(page).unwrap_or(i32::MAX);
+    let number = layout.first_page_number.saturating_add(index);
+    margins(&layout.page, number, page)
+}
+
+fn margins(format: &PageFormat, number: i32, index: usize) -> Margins {
+    let is_left = number % 2 == 0;
+    let mut margins = format
+        .left_pages
+        .filter(|_| is_left)
+        .unwrap_or(format.margins);
+    if index == 0
+        && let Some(top) = format.first_page_top
+    {
+        margins.top = top;
+    }
+    margins
 }
 
 pub(crate) const fn mm(mm: i32) -> Length {

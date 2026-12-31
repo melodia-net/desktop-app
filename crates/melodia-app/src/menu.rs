@@ -62,6 +62,16 @@ impl App {
                     &mut chosen,
                 );
             });
+            ui.menu_button(self.text.get("menu-utilities"), |ui| {
+                let groups: &[&[Action]] = &[
+                    &[Action::FitMeasures],
+                    &[Action::MeasuresUp, Action::MeasuresDown],
+                    &[Action::LockSystems, Action::UnlockSystems],
+                    &[Action::BreakPage, Action::BlankPages],
+                    &[Action::SpaceSystems, Action::RenewLayout],
+                ];
+                self.items(ui, groups, &mut chosen);
+            });
             ui.menu_button(self.text.get("menu-document"), |ui| {
                 if self.proof.is_some() {
                     self.items(ui, &[&[Action::DocumentOptions]], &mut chosen);
@@ -73,7 +83,15 @@ impl App {
                     });
                 });
                 let step = [Action::NextPart, Action::PreviousPart, Action::LastPart];
-                self.items(ui, &[&step, &[Action::ManageParts]], &mut chosen);
+                self.items(
+                    ui,
+                    &[
+                        &[Action::PageFormat],
+                        &step,
+                        &[Action::ManageParts, Action::LinkAgain],
+                    ],
+                    &mut chosen,
+                );
             });
             let arrangements: &[Action] = if self.in_scroll_view() {
                 &[]
@@ -169,6 +187,8 @@ impl App {
         let key = match shortcut.logical_key {
             Key::PageUp => self.text.get("key-page-up"),
             Key::PageDown => self.text.get("key-page-down"),
+            Key::ArrowUp => self.text.get("key-arrow-up"),
+            Key::ArrowDown => self.text.get("key-arrow-down"),
             Key::Home => self.text.get("key-home"),
             Key::End => self.text.get("key-end"),
             Key::Backspace => self.text.get("key-backspace"),
@@ -205,7 +225,17 @@ impl App {
             Action::ExportAgain => !self.exported.is_empty() && self.round.is_none(),
             Action::ExportAllPdfs | Action::NextPart | Action::PreviousPart => self.has_parts(),
             Action::ExportSound => self.player.is_some(),
+            Action::FitMeasures
+            | Action::LockSystems
+            | Action::UnlockSystems
+            | Action::MeasuresUp
+            | Action::MeasuresDown
+            | Action::RenewLayout
+            | Action::BreakPage
+            | Action::BlankPages
+            | Action::SpaceSystems => self.can_arrange(action),
             Action::LastPart => self.last_layout().is_some(),
+            Action::LinkAgain => !self.moved_in_part().is_empty(),
             Action::Cut
             | Action::Copy
             | Action::Paste
@@ -220,6 +250,7 @@ impl App {
     /// Whether a choice in the menu is the current one.
     fn is_on(&self, action: Action) -> Option<bool> {
         let arrangement = match action {
+            Action::BreakPage => return Some(self.breaks_page()),
             Action::SwitchView => return Some(self.preferences.scroll_view),
             Action::Mixer => return self.player.as_ref().map(|player| player.mixer.is_open),
             Action::PagesSingle => Arrangement::Single,

@@ -111,15 +111,11 @@ impl Row {
             }
         }
         let mut places = self.places_at(low);
-        squeeze(
-            &mut places,
-            |places| *places.last().unwrap_or(&width),
-            width,
-        );
         // What is left is less than anyone can see, but the edge must be exact.
         if let Some(last) = places.last_mut() {
             *last = (*last).max(width);
         }
+        squeeze(&mut places, width);
         places
     }
 }
@@ -185,17 +181,7 @@ impl Stretches {
     pub(crate) fn places(&self, width: Length) -> Vec<Length> {
         let mut places = Vec::new();
         let mut left = Length::ZERO;
-        let mut widths = self.widths(width);
-        // A score that was set tighter than notes should be stays on its page.
-        let room = (width - self.rest.natural_width()).max(Length::ZERO);
-        squeeze(&mut widths, |widths| widths.iter().copied().sum(), room);
-        for (own, width) in self.all.iter().zip(widths) {
-            let mut own_places = own.row.places(width);
-            squeeze(
-                &mut own_places,
-                |places| *places.last().unwrap_or(&width),
-                width,
-            );
+        for (own, width) in self.all.iter().zip(self.widths(width)) {
             places.truncate(own.stops.start);
             places.extend(own.row.places(width).into_iter().map(|x| left + x));
             left += width;
@@ -206,16 +192,18 @@ impl Stretches {
         let last = rest.last().copied().unwrap_or_default();
         let left = left.max(width - last);
         places.extend(rest.into_iter().map(|x| left + x));
+        squeeze(&mut places, width);
         places
     }
 }
 
-/// Makes lengths smaller together when they reach further than they may.
-fn squeeze(lengths: &mut [Length], reach: impl Fn(&[Length]) -> Length, most: Length) {
-    let reach = reach(lengths);
-    if reach > most {
-        for length in lengths {
-            *length = length.scale(most.units(), reach.units());
+/// Lets things touch when someone wants more on a line than fits. Better that
+/// than to run off the page.
+fn squeeze(places: &mut [Length], width: Length) {
+    let last = places.last().copied().unwrap_or_default();
+    if last > width && width > Length::ZERO {
+        for place in places {
+            *place = place.scale(width.units(), last.units());
         }
     }
 }
@@ -287,8 +275,8 @@ pub(crate) fn break_lines(
         for end in start + 1..=count {
             natural += needs[end - 1].natural;
             least += needs[end - 1].least;
-            // Measures that were put on one line are squeezed instead.
-            if end > start + 1 && least > room && !needs[end - 1].keep {
+            let is_kept = needs[end - 1].keep && !needs[end - 1].breaks;
+            if end > start + 1 && least > room && !is_kept {
                 break;
             }
             if end < count && needs[end].keep && !needs[end].breaks {

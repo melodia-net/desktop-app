@@ -327,7 +327,12 @@ fn lengths(ui: &mut Ui, text: &Text, unit: Unit, name: &str, items: &mut [(&'sta
 }
 
 /// A field for a length, in any unit.
-fn length_field(ui: &mut Ui, text: &Text, unit: Unit, length: &mut Length) -> egui::Response {
+pub(crate) fn length_field(
+    ui: &mut Ui,
+    text: &Text,
+    unit: Unit,
+    length: &mut Length,
+) -> egui::Response {
     let id = ui.next_auto_id();
     let typed = ui.data(|data| data.get_temp::<String>(id));
     let mut value = typed.unwrap_or_else(|| unit.format(*length, text.decimal()));

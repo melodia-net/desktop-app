@@ -60,9 +60,15 @@ impl Unit {
     /// Writes a length in this unit, such as "0.25".
     pub(crate) fn format(self, length: Length, decimal: char) -> String {
         let value = f64::from(length.units()) / 64.0 / self.evpu();
-        let number = format!("{value:.4}");
-        let number = number.trim_end_matches('0').trim_end_matches('.');
-        let number = if number == "-0" { "0" } else { number };
+        // Nobody wants to read 21.0001 where 21 means the same length.
+        let written = |decimals: &usize| {
+            let number = format!("{value:.decimals$}");
+            let read = self.parse(&number)?;
+            ((read - length).abs() <= Length::from_units(1)).then_some(number)
+        };
+        let number = (0..=4).find_map(|decimals| written(&decimals));
+        let number = number.unwrap_or_else(|| format!("{value:.4}"));
+        let number = if number == "-0" { "0" } else { &number };
         number.replace('.', &decimal.to_string())
     }
 
@@ -117,6 +123,7 @@ mod tests {
     #[test]
     fn writing_and_reading_gives_the_same_length() {
         for unit in Unit::ALL {
+            assert_eq!(Unit::Centimetres.format(Length::from_mm(210), ','), "21");
             for units in [0, 1, -1, 63, 4608, 152_391] {
                 let length = Length::from_units(units);
                 let text = unit.format(length, ',');
