@@ -109,7 +109,8 @@ pub enum Loss {
     Enclosure,
     /// A mark for only the score, or only the parts, is now in both.
     OnlySomeLayouts,
-    /// The hand-made shape of a slur became automatic.
+    /// The shape that was made by hand for a slur over two systems became
+    /// automatic.
     SlurShape,
     /// A line or its text could not be drawn as it was.
     Line,

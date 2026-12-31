@@ -4,8 +4,8 @@
 use melodia_model::{
     Alteration, Anchor, Beam, Clef, ClefSign, Duration, Dynamic, Element, ExpressionKind, Fraction,
     GroupSymbol, Handle, Insert, Interval, Length, LineKind, LyricConnection, NoteValue, Offset,
-    PageSide, PageTextKind, Piece, Pitch, Placement, Scope, ShowNumbers, Step, SystemStart,
-    TextContent, TimeSymbol, Tremolo, TupletNumber, timed,
+    PageSide, PageTextKind, Piece, Pitch, Placement, Scope, Segment, ShowNumbers, Step,
+    SystemStart, TextContent, TimeSymbol, Tremolo, TupletNumber, timed,
 };
 use serde_json::{Value, json};
 
@@ -400,6 +400,47 @@ fn slurs_hold_on_to_their_notes_and_hairpins_to_a_time() {
     // that was deleted, so Finale does not show it either.
     assert_eq!(import.report.losses[&Loss::Line], 1);
     assert_eq!(losses(&import), [Loss::Line]);
+}
+
+#[test]
+fn slurs_shaped_by_hand_keep_their_shape() {
+    let slur = |more: &Value| {
+        let mut slur = json!({
+            "kind": "slur", "on_notes": true,
+            "start": {"staff": 1, "measure": 1, "at": [0, 1], "entry": 5, "offset": [0, -12]},
+            "end": {"staff": 1, "measure": 1, "at": [1, 4], "entry": 6},
+        });
+        slur.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        slur
+    };
+    let import = read(
+        1,
+        &json!({
+            "cells": [cell(1, &json!([quarter(5, 0), quarter(6, 1)]))],
+            "shapes": [
+                slur(&json!({"curve": [455, -95, -440, -90]})),
+                slur(&json!({"curve_after_break": [100, 50, -100, 50]})),
+            ],
+        }),
+    );
+    let lines = &piece(&import).lines;
+    assert_eq!(lines[0].placement, Placement::Below);
+    let moved = |line: &melodia_model::Line, handle| {
+        let element = Element::Line(line.id, Segment(0));
+        let moves = &import.document.score().unwrap().adjustments;
+        let moved = moves.get(element, handle)?;
+        Some([moved.x, moved.y])
+    };
+    let evpu = |x, y| Some([Length::from_evpu(x), Length::from_evpu(y)]);
+    // Heights go down here, and up in Finale.
+    assert_eq!(moved(&lines[0], Handle::Start), evpu(0, 12));
+    assert_eq!(moved(&lines[0], Handle::ControlStart), evpu(455, 95));
+    assert_eq!(moved(&lines[0], Handle::ControlEnd), evpu(-440, 90));
+    // Only the shape after a line break is left out.
+    assert_eq!(moved(&lines[1], Handle::ControlStart), None);
+    assert_eq!(losses(&import), [Loss::SlurShape]);
 }
 
 #[test]
