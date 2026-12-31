@@ -263,7 +263,7 @@ pub(crate) fn text_box(runs: &[Run]) -> Rect {
     Ink::default().text(None, runs, origin)
 }
 
-fn glyph_box(font: &Font, size: Length, glyph: &PlacedGlyph) -> Rect {
+pub(crate) fn glyph_box(font: &Font, size: Length, glyph: &PlacedGlyph) -> Rect {
     let unit = |units: i32| size.scale(units, font.units_per_em());
     let bounds = font.bounds(glyph.id);
     Rect::new(

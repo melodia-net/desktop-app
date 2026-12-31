@@ -45,10 +45,14 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let pages = melodia_engrave::layout(&document);
+    let title = document.pieces.first();
+    let title = title.map_or("", |piece| piece.info.title.as_str());
     match kind.as_str() {
+        "docx" => {
+            let describe = |index| format!("{title} ({})", index + 1);
+            std::fs::write(file, melodia_render::word(&pages, title, describe, &image)?)?;
+        }
         "pdf" => {
-            let title = document.pieces.first();
-            let title = title.map_or("", |piece| piece.info.title.as_str());
             std::fs::write(file, melodia_render::pdf(&pages, title)?)?;
         }
         "svg" => {
@@ -71,7 +75,8 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "The file must end in .pdf, .svg, .png, .webp, .musicxml, .mxl or .melodia".into(),
+                "The file must end in .pdf, .docx, .svg, .png, .webp, .musicxml, .mxl or .melodia"
+                    .into(),
             );
         }
     }

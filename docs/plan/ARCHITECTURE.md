@@ -28,7 +28,7 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-edit` | Commands, undo and redo, selection, clipboard, filters, transposition |
 | `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions. `Layouter` lays out only the systems that an edit changed |
 | `melodia-text` | Fonts, shaping and lyric hyphenation (Parley, HarfRust) |
-| `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF and printers. The app draws the same instructions on screen, as triangles that egui can show |
+| `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF, Word files and printers. The app draws the same instructions on screen, as triangles that egui can show |
 | `melodia-play` | Turns a score into a performance: tempo, dynamics, swing, repeats, human feel |
 | `melodia-audio` | Sound output, synthesizer, mixer, plug-in host connection |
 | `melodia-midi` | MIDI devices, recording and quantising, MIDI files |
@@ -123,7 +123,7 @@ Played keys go from the MIDI thread straight to the sound thread, with the instr
 | MNX | Read and write once it settles. The W3C group is still changing it, so it is not our own format |
 | MIDI files | Read and write |
 | PDF, SVG, PNG, WebP, JPEG, TIFF, EPS | Write. Needed for the book work |
-| Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
+| Word (`.docx`) | Write. Each page of music goes in as an SVG drawing with a PNG copy for older versions of Word, at its true size and without the white around it. The paper and margins of the Word page follow the score, so both look alike. The drawing uses only plain shapes, because Word knows less of SVG than browsers do. It is not editable as notes there. Checked against the published schema and in LibreOffice; how Word itself shows and prints it is still **(to prove)** |
 | Markdown | Write. Text with linked pictures |
 
 **Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. What it cannot hold is counted, as with Finale files. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices. Its JSON is the score model itself, under the same names and with a version number, so nothing is lost and other programs can read it. A test compares it with a saved file, so the format cannot change unnoticed.

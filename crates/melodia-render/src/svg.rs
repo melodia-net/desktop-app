@@ -57,18 +57,8 @@ pub fn svg(page: &Page) -> String {
             }
         }
     }
-    let millimetres = |length: Length| length.to_inches() * 25.4;
-    let mut file = String::new();
-    push(
-        &mut file,
-        format_args!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{:.1}mm\" height=\"{:.1}mm\" viewBox=\"0 0 {} {}\">\n<defs>\n",
-            millimetres(page.width),
-            millimetres(page.height),
-            unit(page.width),
-            unit(page.height),
-        ),
-    );
+    let mut file = start(page);
+    file.push_str("<defs>\n");
     for ((font, glyph), path) in glyphs {
         // A space has no outline, but may be used all the same.
         push(
@@ -80,6 +70,31 @@ pub fn svg(page: &Page) -> String {
     file.push_str(&body);
     file.push_str("</svg>\n");
     file
+}
+
+/// Draws a page as an SVG file of nothing but shapes, for programs that only
+/// know the simplest parts of SVG.
+pub(crate) fn shapes(page: &Page) -> String {
+    let mut file = start(page);
+    for instruction in &page.instructions {
+        let path = outline(&instruction.shape, UNITS_PER_INCH);
+        if !path.is_empty() {
+            push(&mut file, format_args!("<path d=\"{}\"/>\n", steps(&path)));
+        }
+    }
+    file.push_str("</svg>\n");
+    file
+}
+
+fn start(page: &Page) -> String {
+    let millimetres = |length: Length| number(length.to_inches() * 25.4);
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">\n",
+        millimetres(page.width),
+        millimetres(page.height),
+        unit(page.width),
+        unit(page.height),
+    )
 }
 
 /// CSS pixels, which other programs expect in an SVG file.
