@@ -1,0 +1,17 @@
+# Which licence texts cargo-about collects for the installer. The licences that
+# are allowed are the same as in deny.toml.
+accepted = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0", # the clipboard on Windows
+    "ISC",
+    "MIT",
+    "OFL-1.1", # egui's built-in fonts
+    "Ubuntu-font-1.0", # egui's built-in fonts
+    "Unicode-3.0",
+    "Zlib",
+]
+targets = ["x86_64-pc-windows-msvc"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }

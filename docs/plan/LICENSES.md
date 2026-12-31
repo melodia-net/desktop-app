@@ -34,7 +34,8 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | image, image-webp | 0.25.10, 0.2.5 | MIT or Apache-2.0 | Yes |
 | hyphenation | 0.8.4 | Apache-2.0/MIT | Yes. Last released in 2021. Check the licence of each language's patterns |
 | fluent-bundle (translations) | 0.16.0 | Apache-2.0 or MIT | Yes |
-| velopack (installer, updates) | 1.2.161 | MIT | Yes |
+| velopack (installer, updates) | 1.2.161 | MIT | Yes, but not used yet: it depends on a vulnerable `zip` |
+| Inno Setup (Windows installer) | 6.7 | Inno Setup License | Yes. Free for this use; its author asks commercial users to buy a licence |
 | musxdom, finale-mus-reader, smufl-mapping | pinned commits | MIT | Yes. They are in the Finale helper program |
 | pugixml, zlib, blast | 1.15, pinned, 1.3 | MIT, zlib, zlib | Yes. In the same helper |
 | flate2, serde, serde_json | 1.2, 1.0, 1.0 | MIT or Apache-2.0 | Yes |
