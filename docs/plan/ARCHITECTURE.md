@@ -126,6 +126,8 @@ Played keys go from the MIDI thread straight to the sound thread, with the instr
 | Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
 | Markdown | Write. Text with linked pictures |
 
+Work that is not saved is copied to the user's own data folder ten seconds after a change, by the program around the app. Each running program locks its copy, so a copy without a lock was left by a crash, and the next start offers it.
+
 **Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. What it cannot hold is counted, as with Finale files. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices. Its JSON is the score model itself, under the same names and with a version number, so nothing is lost and other programs can read it. A test compares it with a saved file, so the format cannot change unnoticed.
 
 **Finale files.** [finale-mus-reader](https://github.com/openmusx/finale-mus-reader) (MIT) says it reads `.mus` files from Finale 1 to 2012, with ossias the only score content it does not yet read. [musxdom](https://github.com/openmusx/musxdom) and [denigma](https://github.com/openmusx/denigma) (both MIT) cover `.musx` and already run in browsers. We read their document model directly rather than converting through MusicXML, because that keeps manual positions, page layout and staff styles.
