@@ -1,18 +1,16 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-use melodia_play::{Performance, Sound};
+use melodia_play::Performance;
 use web_time::Instant;
 
-use crate::bank::{BankError, Font, Keys, SoundBank};
+use crate::bank::{BankError, Font, SoundBank};
 use crate::clock::Clock;
 use crate::output::{Command, Output};
 use crate::player::Player;
 use crate::renderer::keys_used;
 use crate::synth::Synth;
+use crate::unpacker::Unpacker;
 
 /// How long the sound card stays open without music. The last notes ring out in
 /// this time, and playing again starts at once.
@@ -247,90 +245,5 @@ impl Playback {
     fn clock(&self) -> Option<(bool, Duration)> {
         let output = self.output.as_ref()?;
         output.is_up_to_date(&self.clock).then(|| self.clock.read())
-    }
-}
-
-type Sounds = BTreeMap<Sound, Keys>;
-type Unpacked = Result<Arc<Font>, BankError>;
-
-/// Unpacks sounds beside the interface. A browser has no threads for this, so
-/// there it happens in between.
-#[cfg(not(target_arch = "wasm32"))]
-struct Unpacker {
-    requests: std::sync::mpsc::Sender<Sounds>,
-    results: std::sync::mpsc::Receiver<Unpacked>,
-    /// Requests without a result. Only the last one matters.
-    open: usize,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Unpacker {
-    fn new(mut bank: SoundBank) -> Self {
-        let (requests, incoming) = std::sync::mpsc::channel::<Sounds>();
-        let (outgoing, results) = std::sync::mpsc::channel();
-        // It ends when the requests do.
-        std::thread::spawn(move || {
-            while let Ok(sounds) = incoming.recv() {
-                if outgoing.send(bank.unpack(&sounds).map(Arc::new)).is_err() {
-                    break;
-                }
-            }
-        });
-        Self {
-            requests,
-            results,
-            open: 0,
-        }
-    }
-
-    fn request(&mut self, sounds: Sounds) {
-        self.open += 1;
-        // If this fails, so will looking for the result.
-        let _ = self.requests.send(sounds);
-    }
-
-    fn result(&mut self) -> Option<Unpacked> {
-        let mut last = None;
-        while self.open > 0 {
-            match self.results.try_recv() {
-                Ok(font) => {
-                    self.open -= 1;
-                    last = Some(font);
-                }
-                Err(TryRecvError::Empty) => break,
-                // A sound so damaged that unpacking it failed altogether.
-                Err(TryRecvError::Disconnected) => {
-                    self.open = 0;
-                    last = Some(Err(BankError::Invalid));
-                }
-            }
-        }
-        last.filter(|_| self.open == 0)
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-struct Unpacker {
-    bank: SoundBank,
-    request: Option<Sounds>,
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Unpacker {
-    fn new(bank: SoundBank) -> Self {
-        Self {
-            bank,
-            request: None,
-        }
-    }
-
-    fn request(&mut self, sounds: Sounds) {
-        self.request = Some(sounds);
-    }
-
-    fn result(&mut self) -> Option<Unpacked> {
-        self.request
-            .take()
-            .map(|sounds| self.bank.unpack(&sounds).map(Arc::new))
     }
 }

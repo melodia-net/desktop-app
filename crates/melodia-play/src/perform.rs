@@ -604,7 +604,9 @@ impl Swell {
     }
 }
 
-fn sound_of(piece: &Piece, staff: StaffId) -> Sound {
+/// The sound of the instrument that plays a staff.
+#[must_use]
+pub fn sound_of(piece: &Piece, staff: StaffId) -> Sound {
     let instrument = piece.instrument_of(staff);
     match instrument.map(|instrument| instrument.sound) {
         Some(melodia_model::Sound::Program(program)) => Sound::instrument(program.min(127)),

@@ -11,6 +11,7 @@ use egui_kittest::{
     kittest::{NodeT as _, Queryable},
 };
 use melodia_app::{App, Files, Inbox, Kind, Setup, Write};
+use melodia_midi::Keyboards;
 
 type Window = Harness<'static, Option<App>>;
 
@@ -459,4 +460,22 @@ fn instruments_can_be_switched_off() {
     let flute = window.get_by_label("Flute");
     let heard = flute.accesskit_node().toggled();
     assert_eq!(heard, Some(egui::accesskit::Toggled::False));
+}
+
+#[test]
+fn a_midi_keyboard_wakes_the_window() {
+    let keys = Rc::new(RefCell::new(None));
+    let kept = keys.clone();
+    let mut window = open_with(Setup {
+        keyboards: Some(Box::new(move |listener| {
+            let (keyboards, played) = Keyboards::by_hand(listener);
+            *kept.borrow_mut() = Some(played);
+            keyboards
+        })),
+        ..setup("en", false)
+    });
+    window.run();
+    assert!(!window.ctx.has_requested_repaint());
+    keys.borrow_mut().as_mut().unwrap().send(&[0x90, 60, 80]);
+    assert!(window.ctx.has_requested_repaint());
 }

@@ -19,6 +19,10 @@ static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_Gene
 struct Desktop(melodia_app::App);
 
 impl eframe::App for Desktop {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.0.logic(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.0.ui(ui);
     }
@@ -65,6 +69,7 @@ fn main() -> eframe::Result {
                     files: Box::new(files::DesktopFiles::new(creation)),
                     readers: vec![finale::reader()],
                     sounds: Some(SOUNDS),
+                    keyboards: Some(Box::new(melodia_midi::Keyboards::find)),
                     interface_proof: proof,
                     // Set by packaging/windows/build.ps1.
                     test_build: option_env!("MELODIA_TEST_BUILD"),
