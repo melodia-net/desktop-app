@@ -13,7 +13,7 @@ use crate::{
     shortcuts::{Keys, Place},
     speedy,
     text::Text,
-    tool::TOOLS,
+    tool::{TOOLS, Tool},
 };
 
 /// What keys do in one place.
@@ -292,8 +292,16 @@ impl Does for keys::Press {
         let layers = numbers("shortcuts-layer", 1..=4, |number| {
             Self::Layer(usize::try_from(number - 1).unwrap_or_default())
         });
+        let waits = [
+            ("stroke-write-articulation", Tool::Articulation),
+            ("stroke-write-expression", Tool::Expression),
+            ("stroke-write-clef", Tool::Clef),
+            ("stroke-write-key", Tool::KeySignature),
+            ("stroke-write-time", Tool::TimeSignature),
+        ];
+        let waits = waits.map(|(key, tool)| one(key, Self::Wait(tool)));
         let strokes = strokes.map(|named| named.map(Self::Stroke));
-        strokes.chain(layers).collect()
+        strokes.chain(waits).chain(layers).collect()
     }
 }
 

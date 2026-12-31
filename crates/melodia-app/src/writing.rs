@@ -1,13 +1,13 @@
 //! Writing music in the window: the entry tools, undo, new scores, and care for
 //! work that is not saved.
 
-use egui::{Context, ViewportCommand};
+use egui::{Context, Key, Modifiers, ViewportCommand};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{
-    Changed, Editor, Place, Reaction, Refusal, SimpleEntry, Stroke, look_up, spell_at,
+    Changed, Corner, Editor, Place, Reaction, Refusal, SimpleEntry, Stroke, look_up, spell_at,
 };
 use melodia_midi::{Chords, KeyEvent, Played};
-use melodia_model::{Alteration, Document, Grace};
+use melodia_model::{Alteration, Document, Grace, Placement};
 use web_time::Instant;
 
 use crate::{
@@ -17,6 +17,8 @@ use crate::{
     file::LaidOut,
     ink,
     keys::Press,
+    metatool::{self, Meaning},
+    on_note,
     player::Player,
     tool::{Choice, Modifier, Tool},
 };
@@ -110,6 +112,8 @@ impl App {
         }
         self.finish_typing();
         self.tool = tool;
+        self.held = None;
+        self.waits = None;
         self.refusal = None;
         if self.proof.is_some() {
             return;
@@ -139,13 +143,85 @@ impl App {
     /// Does what keys ask for.
     pub(crate) fn press(&mut self, press: Press) {
         self.finish_chord();
+        self.waits = None;
         match press {
             Press::Stroke(stroke) => self.write(|simple, editor| simple.press(editor, stroke)),
             Press::Layer(layer) => self.simple.choose_layer(layer),
+            Press::Wait(tool) => {
+                self.refusal = None;
+                self.waits = Some(tool);
+            }
             Press::Escape if self.simple.caret().is_none() && self.simple.entry().is_none() => {
                 self.pick_tool(Tool::Selection);
             }
             Press::Escape => self.write(|simple, editor| simple.press(editor, Stroke::Leave)),
+        }
+    }
+
+    /// Takes the key that says what to write with the note, and what is on it in
+    /// another tool.
+    pub(crate) fn press_waiting(&mut self, ctx: &Context) {
+        let Some(tool) = self.waits else {
+            return;
+        };
+        let is_over = ctx.input_mut(|input| {
+            input.consume_key(Modifiers::NONE, Key::Escape)
+                || input.consume_key(Modifiers::NONE, Key::Backspace)
+        });
+        if is_over {
+            self.waits = None;
+            return;
+        }
+        let pressed = metatool::pressed(ctx, &mut self.held);
+        self.held = None;
+        let Some(press) = pressed.first() else {
+            return;
+        };
+        self.stay();
+        self.waits = None;
+        let document = self.editor.document();
+        // The note that was just written, or that is selected.
+        let entry = self.simple.entry();
+        let on = entry.and_then(|entry| Some(look_up(document, entry)?.0));
+        let caret = self.simple.caret().map(|caret| caret.place);
+        let is_signature = !matches!(tool, Tool::Articulation | Tool::Expression);
+        let place = if is_signature {
+            caret.or(on)
+        } else {
+            on.or(caret)
+        };
+        let Some(place) = place else {
+            self.refusal = Some(Refusal::NotPossible);
+            return;
+        };
+        let corner = Corner {
+            staff: place.staff,
+            measure: place.measure,
+            at: place.at,
+        };
+        let meaning = match press {
+            metatool::Press::Open => None,
+            metatool::Press::Hold(key) | metatool::Press::Assign(key) => {
+                let meaning = self.preferences.metatools.get(tool, *key);
+                if meaning.is_none() {
+                    self.refusal = Some(Refusal::NotPossible);
+                    return;
+                }
+                meaning
+            }
+        };
+        match (tool, meaning) {
+            (Tool::Articulation, None) => {
+                let entries = entry.into_iter().collect();
+                self.open_on_note(on_note::Purpose::Write(entries), None);
+            }
+            (Tool::Expression, None) => self.express_at(corner),
+            (_, None) => self.open_signature_at(tool, place),
+            (_, Some(Meaning::OnNote(what))) => {
+                self.put_on_notes(what, entry.into_iter().collect(), Placement::Auto);
+            }
+            (_, Some(Meaning::Expression(kind))) => self.express(kind.into(), vec![corner]),
+            (_, Some(Meaning::Signature(signature))) => self.sign_at(&signature, place),
         }
     }
 
@@ -155,6 +231,7 @@ impl App {
         let Some(spot) = click.spot.filter(|_| clicks) else {
             return;
         };
+        self.waits = None;
         self.finish_chord();
         let pages = self.shown();
         let document = self.editor.document();
@@ -295,6 +372,7 @@ impl App {
             None => changed,
         });
         self.strips_are_old = true;
+        self.marking.look_again();
         if let Some(player) = &mut self.player {
             player.score_changed(self.editor.document());
         }

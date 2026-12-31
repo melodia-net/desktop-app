@@ -1,10 +1,15 @@
 //! What the writing tools draw over the pages, and what is under the mouse.
 
+use std::collections::BTreeSet;
+
 use egui::Color32;
 use melodia_edit::{Caret, Corner, Extras, Frame, Place, Region, SimpleEntry, entry_of, look_up};
-use melodia_engrave::{GlyphRun, Instruction, MeasureArea, Page, PlacedGlyph, Point, Shape};
+use melodia_engrave::{
+    GlyphRun, Instruction, MeasureArea, Page, PathStep, PlacedGlyph, Point, Shape,
+};
 use melodia_model::{
-    Document, Element, EntryId, Fraction, Length, MeasureId, NoteId, NoteValue, PieceId, StaffId,
+    Document, Element, EntryId, Fraction, Length, MarkId, MeasureId, NoteId, NoteValue, PieceId,
+    StaffId,
 };
 use melodia_text::{Font, FontId, smufl};
 
@@ -192,15 +197,17 @@ impl<'a> Room<'a> {
     }
 
     fn stroke(&self, from: (Length, Length), to: (Length, Length)) -> Instruction {
-        drawn(Shape::Line {
-            from: Point {
-                x: from.0,
-                y: from.1,
-            },
-            to: Point { x: to.0, y: to.1 },
-            thickness: self.space.scale(16, 100),
-        })
+        line(from, to, self.space.scale(16, 100))
     }
+}
+
+fn line(from: (Length, Length), to: (Length, Length), thickness: Length) -> Instruction {
+    let point = |(x, y)| Point { x, y };
+    drawn(Shape::Line {
+        from: point(from),
+        to: point(to),
+        thickness,
+    })
 }
 
 fn drawn(shape: Shape) -> Instruction {
@@ -259,6 +266,291 @@ pub(crate) fn bounds(shape: &Shape) -> Option<(Point, Point)> {
     });
     let point = |(x, y)| Point { x, y };
     all.map(|(from, to)| (point(from), point(to)))
+}
+
+/// The corners of the box around anything that is drawn.
+fn extent(shape: &Shape) -> Option<(Point, Point)> {
+    let points = match shape {
+        Shape::Glyphs(_) => return bounds(shape),
+        Shape::Line { from, to, .. } => vec![*from, *to],
+        Shape::Fill(steps) => steps
+            .iter()
+            .flat_map(|step| match step {
+                PathStep::Move(to) | PathStep::Line(to) => vec![*to],
+                // The curve bends less far than its controls are.
+                PathStep::Curve(one, other, to) => {
+                    let half = |one: Length, other: Length| (one + other).scale(1, 2);
+                    let middle = Point {
+                        x: half(one.x, other.x),
+                        y: half(one.y, other.y),
+                    };
+                    vec![middle, *to]
+                }
+            })
+            .collect(),
+    };
+    let x = || points.iter().map(|point| point.x);
+    let y = || points.iter().map(|point| point.y);
+    let from = Point {
+        x: x().min()?,
+        y: y().min()?,
+    };
+    let to = Point {
+        x: x().max()?,
+        y: y().max()?,
+    };
+    Some((from, to))
+}
+
+/// A mark on a page, with the box around it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Drawn {
+    pub(crate) mark: MarkId,
+    pub(crate) page: usize,
+    from: Point,
+    to: Point,
+}
+
+/// Half the side of a handle.
+const HANDLE: Length = Length::from_mm(1).scale(3, 5);
+
+impl Drawn {
+    /// The middle of its handle, at its left end.
+    fn handle(&self) -> Point {
+        Point {
+            x: self.from.x - HANDLE,
+            y: (self.from.y + self.to.y).scale(1, 2),
+        }
+    }
+
+    /// How far a point is from it, unless it is too far for a click.
+    fn distance(&self, spot: Spot) -> Option<Length> {
+        let handle = self.handle();
+        let across = away(spot.at.x, handle.x - HANDLE, self.to.x);
+        let up = away(
+            spot.at.y,
+            self.from.y.min(handle.y - HANDLE),
+            self.to.y.max(handle.y + HANDLE),
+        );
+        let is_near = spot.page == self.page && across.max(up) <= HANDLE;
+        is_near.then_some(across + up)
+    }
+
+    fn is_in(&self, page: usize, (from, to): (Point, Point)) -> bool {
+        let handle = self.handle();
+        self.page == page
+            && (from.x..=to.x).contains(&handle.x)
+            && (from.y..=to.y).contains(&handle.y)
+    }
+}
+
+/// Where marks are drawn. One that is drawn on several pages is there for each.
+pub(crate) fn drawn_marks(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Drawn> {
+    let mut all: Vec<Drawn> = Vec::new();
+    for (page, content) in pages.iter().enumerate() {
+        let start = all.len();
+        for instruction in &content.instructions {
+            let Some(Element::Mark(mark)) = instruction.element else {
+                continue;
+            };
+            let Some((from, to)) = extent(&instruction.shape).filter(|_| wanted.contains(&mark))
+            else {
+                continue;
+            };
+            let new = Drawn {
+                mark,
+                page,
+                from,
+                to,
+            };
+            match all[start..].iter_mut().find(|own| own.mark == mark) {
+                Some(own) => {
+                    own.from.x = own.from.x.min(from.x);
+                    own.from.y = own.from.y.min(from.y);
+                    own.to.x = own.to.x.max(to.x);
+                    own.to.y = own.to.y.max(to.y);
+                }
+                None => all.push(new),
+            }
+        }
+    }
+    all
+}
+
+/// The mark at a point.
+pub(crate) fn mark_at(marks: &[Drawn], spot: Spot) -> Option<MarkId> {
+    let near = marks
+        .iter()
+        .filter_map(|own| Some((own.distance(spot)?, own.mark)));
+    near.min().map(|(_, mark)| mark)
+}
+
+/// The corners of a box between two points, if they are on one page.
+fn corners(one: Spot, other: Spot) -> Option<(Point, Point)> {
+    let from = Point {
+        x: one.at.x.min(other.at.x),
+        y: one.at.y.min(other.at.y),
+    };
+    let to = Point {
+        x: one.at.x.max(other.at.x),
+        y: one.at.y.max(other.at.y),
+    };
+    (one.page == other.page).then_some((from, to))
+}
+
+/// The marks with their handles in a box.
+pub(crate) fn marks_in(marks: &[Drawn], one: Spot, other: Spot) -> Vec<MarkId> {
+    let Some(corners) = corners(one, other) else {
+        return Vec::new();
+    };
+    let inside = marks.iter().filter(|own| own.is_in(one.page, corners));
+    inside.map(|own| own.mark).collect()
+}
+
+/// The notes and rests in a box.
+pub(crate) fn entries_in(
+    document: &Document,
+    pages: &[Page],
+    one: Spot,
+    other: Spot,
+) -> Vec<EntryId> {
+    let Some((from, to)) = corners(one, other) else {
+        return Vec::new();
+    };
+    let mut all = Vec::new();
+    for instruction in &pages[one.page].instructions {
+        let Some(element @ (Element::Note(_) | Element::Entry(_))) = instruction.element else {
+            continue;
+        };
+        let Some((left, right)) = bounds(&instruction.shape) else {
+            continue;
+        };
+        let x = (left.x + right.x).scale(1, 2);
+        let y = (left.y + right.y).scale(1, 2);
+        if !(from.x..=to.x).contains(&x) || !(from.y..=to.y).contains(&y) {
+            continue;
+        }
+        let entry = match element {
+            Element::Note(note) => entry_of(document, note),
+            Element::Entry(entry) => Some(entry),
+            _ => None,
+        };
+        all.extend(entry.filter(|entry| !all.contains(entry)));
+    }
+    all
+}
+
+/// The beginning of a note or rest that is nearest to a point, on its staff.
+pub(crate) fn nearest(document: &Document, pages: &[Page], spot: Spot) -> Option<Corner> {
+    let room = Room::at(document, pages, spot)?;
+    // People aim at the middle of a notehead.
+    let x = spot.at.x - room.space.scale(59, 100);
+    let moments = room.area.moments.iter();
+    let near = moments.min_by_key(|(_, at)| (*at - x).abs());
+    Some(Corner {
+        staff: room.staff,
+        measure: room.area.measure,
+        at: near.map_or(Fraction::ZERO, |(at, _)| *at),
+    })
+}
+
+/// What someone does with the mouse in a tool with marks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum MarkDrag {
+    /// A box from one point to another.
+    Box(Spot, Spot),
+    /// Marks go to a note or rest.
+    ToEntry(EntryId),
+    /// Marks go to a moment.
+    ToMoment(Corner),
+}
+
+/// What the tools with marks draw: handles, those that are selected, and what
+/// dragging does.
+pub(crate) fn of_marks(
+    document: &Document,
+    pages: &[Page],
+    marks: &[Drawn],
+    chosen: &BTreeSet<MarkId>,
+    drag: Option<MarkDrag>,
+) -> Vec<Ink> {
+    let mut all = Vec::new();
+    for (page, content) in pages.iter().enumerate() {
+        for is_chosen in [false, true] {
+            let own = marks
+                .iter()
+                .filter(|own| own.page == page && chosen.contains(&own.mark) == is_chosen);
+            let mut ink = Ink {
+                page,
+                color: if is_chosen { SELECTED } else { SUGGESTED },
+                areas: Vec::new(),
+                instructions: Vec::new(),
+            };
+            for own in own {
+                let at = own.handle();
+                let (left, right) = (at.x - HANDLE, at.x + HANDLE);
+                let (top, bottom) = (at.y - HANDLE, at.y + HANDLE);
+                if is_chosen {
+                    let from = Point { x: left, y: top };
+                    ink.areas.push((
+                        from,
+                        Point {
+                            x: right,
+                            y: bottom,
+                        },
+                    ));
+                    let element = Some(Element::Mark(own.mark));
+                    let drawn = content.instructions.iter();
+                    let drawn = drawn.filter(|instruction| instruction.element == element);
+                    ink.instructions.extend(drawn.cloned());
+                    continue;
+                }
+                let thickness = HANDLE.scale(1, 4);
+                for (from, to) in [
+                    ((left, top), (right, top)),
+                    ((left, bottom), (right, bottom)),
+                    ((left, top), (left, bottom)),
+                    ((right, top), (right, bottom)),
+                ] {
+                    ink.instructions.push(line(from, to, thickness));
+                }
+            }
+            if !ink.instructions.is_empty() {
+                all.push(ink);
+            }
+        }
+    }
+    match drag {
+        Some(MarkDrag::Box(one, other)) => all.extend(corners(one, other).map(|corners| Ink {
+            page: one.page,
+            color: CHOSEN,
+            areas: vec![corners],
+            instructions: Vec::new(),
+        })),
+        Some(MarkDrag::ToEntry(entry)) => {
+            all.extend(selected(
+                document,
+                pages,
+                Hit { entry, note: None },
+                SELECTED,
+            ));
+        }
+        Some(MarkDrag::ToMoment(at)) => {
+            let place = Place::new(at.staff, at.measure, at.at);
+            all.extend(Room::of(document, pages, place).map(|room| {
+                let x = room.x_at(document, pages, at.at) + room.space.scale(59, 100);
+                let (top, bottom) = (room.top - room.space, room.bottom() + room.space);
+                Ink {
+                    page: room.page,
+                    color: SELECTED,
+                    areas: Vec::new(),
+                    instructions: vec![room.stroke((x, top), (x, bottom))],
+                }
+            }));
+        }
+        None => {}
+    }
+    all
 }
 
 /// A note or rest that is drawn on a page.

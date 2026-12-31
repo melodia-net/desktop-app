@@ -3,11 +3,9 @@
 //! They select measures like the Selection tool. A double-click opens a dialog,
 //! and a click with a key held writes what is assigned to that key.
 
-use std::collections::BTreeMap;
-
-use egui::{Color32, Context, Event, Key, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
+use egui::{Color32, Context, Rect, Role, Sense, Ui, Vec2, WidgetInfo, vec2};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Command, Extent, KeyNotes, Region};
+use melodia_edit::{Command, Extent, KeyNotes, Place, Region};
 use melodia_engrave::Page;
 use melodia_model::{
     Barline, Clef, ClefSign, Document, Fraction, KeyChange, KeySignature, MeasureId, Mode,
@@ -20,7 +18,7 @@ use crate::{
     canvas::{Gesture, Touch},
     dialog::{self, Button},
     ink,
-    keys::{KEYPAD, digit},
+    metatool::{AGAIN, Meaning, Press, pressed},
     page,
     text::Text,
     tool::Tool,
@@ -32,6 +30,17 @@ pub(crate) enum Signature {
     Clef(Clef),
     Key(KeySignature, Notes),
     Time { time: TimeSignature, rebar: bool },
+}
+
+impl Signature {
+    /// The tool that writes it.
+    fn tool(&self) -> Tool {
+        match self {
+            Self::Clef(_) => Tool::Clef,
+            Self::Key(..) => Tool::KeySignature,
+            Self::Time { .. } => Tool::TimeSignature,
+        }
+    }
 }
 
 /// What happens to the notes in a new key. The choices keep their own settings
@@ -51,7 +60,7 @@ enum Way {
 }
 
 impl Notes {
-    const UP: Self = Self {
+    pub(crate) const UP: Self = Self {
         way: Way::Transpose,
         up: true,
         respell: false,
@@ -108,149 +117,6 @@ const UNITS: [(NoteValue, &str); 7] = [
     (NoteValue::N64th, "64"),
 ];
 
-/// Signatures on keys, by the name of the tool and the key.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub(crate) struct Metatools(BTreeMap<String, Signature>);
-
-impl Metatools {
-    fn id(tool: Tool, key: char) -> Option<String> {
-        let tool = match tool {
-            Tool::Clef => "clef",
-            Tool::KeySignature => "key",
-            Tool::TimeSignature => "time",
-            _ => return None,
-        };
-        Some(format!("{tool} {key}"))
-    }
-
-    fn assign(&mut self, tool: Tool, key: char, signature: Signature) {
-        if let Some(id) = Self::id(tool, key) {
-            self.0.insert(id, signature);
-        }
-    }
-
-    fn get(&self, tool: Tool, key: char) -> Option<Signature> {
-        let own = Self::id(tool, key).and_then(|id| self.0.get(&id));
-        own.cloned().or_else(|| usual(tool, key))
-    }
-}
-
-/// What is on a key before someone assigns it: the same as in Finale.
-fn usual(tool: Tool, key: char) -> Option<Signature> {
-    let place = |keys: &str| keys.chars().position(|one| one == key);
-    match tool {
-        Tool::Clef => {
-            let clef = CLEFS.get(place("12345678BCA9 EF  H")?)?.0;
-            Some(Signature::Clef(clef))
-        }
-        Tool::KeySignature => {
-            let (mode, from_flats) = match place("UYTREWQ81234567") {
-                Some(place) => (Mode::Major, place),
-                None => (Mode::Minor, place("MNBVCXZASDFGHJK")?),
-            };
-            let fifths = i8::try_from(from_flats).ok()? - 7;
-            Some(Signature::Key(KeySignature { fifths, mode }, Notes::UP))
-        }
-        Tool::TimeSignature => {
-            let (counts, unit): (&[u16], _) = match key {
-                '0' => (&[12], NoteValue::Quarter),
-                '1'..='9' => (&[u16::from(key as u8 - b'0')], NoteValue::Quarter),
-                'Q' => (&[1], NoteValue::Eighth),
-                'W' => (&[2], NoteValue::Eighth),
-                'E' => (&[3], NoteValue::Eighth),
-                'R' => (&[4], NoteValue::Eighth),
-                'T' => (&[3, 2], NoteValue::Eighth),
-                'Y' => (&[6], NoteValue::Eighth),
-                'U' => (&[4, 3], NoteValue::Eighth),
-                'I' => (&[8], NoteValue::Eighth),
-                'O' => (&[9], NoteValue::Eighth),
-                'P' => (&[12], NoteValue::Eighth),
-                'A' => (&[1], NoteValue::Half),
-                'S' | 'X' => (&[2], NoteValue::Half),
-                'D' => (&[3], NoteValue::Half),
-                'F' => (&[4], NoteValue::Half),
-                'C' => (&[4], NoteValue::Quarter),
-                _ => return None,
-            };
-            let mut time = TimeSignature::new(counts[0], unit);
-            time.parts[0].counts = counts.to_vec();
-            if matches!(key, 'C' | 'X') {
-                time.symbol = short(&time)?;
-            }
-            Some(Signature::Time { time, rebar: true })
-        }
-        _ => None,
-    }
-}
-
-/// What a key does in these tools.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Press {
-    Open,
-    Assign(char),
-}
-
-/// The key that writes the same as the last time.
-const AGAIN: char = '-';
-
-/// The letter or digit of a key, or [`AGAIN`]. Digits go by their place, as in
-/// the other tools.
-fn character(key: Key, physical: Option<Key>) -> Option<char> {
-    if let Some(digit) = digit(key, physical) {
-        return char::from_digit(u32::try_from(digit).ok()?, 10);
-    }
-    if key == Key::Minus || key == KEYPAD[11] {
-        return Some(AGAIN);
-    }
-    let mut name = key.name().chars();
-    let letter = name.next().filter(|_| name.next().is_none())?;
-    letter.is_ascii_uppercase().then_some(letter)
-}
-
-/// Takes the keys that these tools know, and keeps track of the one that is
-/// held.
-fn pressed(ctx: &Context, held: &mut Option<char>) -> Vec<Press> {
-    ctx.input_mut(|input| {
-        if !input.focused {
-            *held = None;
-        }
-        let mut all = Vec::new();
-        input.events.retain(|event| {
-            let Event::Key {
-                key,
-                physical_key,
-                pressed,
-                repeat,
-                modifiers,
-            } = event
-            else {
-                return true;
-            };
-            if modifiers.command || modifiers.alt {
-                return true;
-            }
-            if *key == Key::Enter && *pressed && !modifiers.shift {
-                all.push(Press::Open);
-                return false;
-            }
-            let Some(character) = character(*key, *physical_key) else {
-                return true;
-            };
-            match (*pressed, modifiers.shift) {
-                (false, _) if *held == Some(character) => *held = None,
-                (false, _) => {}
-                (true, _) if *repeat => {}
-                (true, true) if character == AGAIN => {}
-                (true, true) => all.push(Press::Assign(character)),
-                (true, false) => *held = Some(character),
-            }
-            false
-        });
-        all
-    })
-}
-
 /// A dialog of one of the tools while it is open.
 pub(crate) struct Signing {
     purpose: Purpose,
@@ -274,6 +140,23 @@ struct Target {
     staves: Vec<StaffId>,
     from: (MeasureId, Fraction),
     extent: Extent,
+}
+
+impl Target {
+    /// From a place on, up to the next change. Only clefs change within a
+    /// measure.
+    fn at(tool: Tool, place: Place) -> Self {
+        let at = if tool == Tool::Clef {
+            place.at
+        } else {
+            Fraction::ZERO
+        };
+        Self {
+            staves: vec![place.staff],
+            from: (place.measure, at),
+            extent: Extent::Next,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -315,8 +198,15 @@ fn preview(signature: &Signature) -> Vec<Page> {
     melodia_engrave::strips(&document)
 }
 
-/// Draws the start of a preview in an area.
-fn paint(ui: &Ui, area: Rect, pages: &[Page], scale: f32, color: Color32) {
+/// Draws the start of a preview in an area, a little beside its usual place
+/// there.
+pub(crate) fn paint(
+    ui: &Ui,
+    area: Rect,
+    moved: Vec2,
+    (pages, scale): (&[Page], f32),
+    color: Color32,
+) {
     let Some(page) = pages.first() else {
         return;
     };
@@ -329,7 +219,7 @@ fn paint(ui: &Ui, area: Rect, pages: &[Page], scale: f32, color: Color32) {
     let points = |length: melodia_model::Length| page::inches(length.to_inches(), scale);
     let middle = points(staff.top + staff.space * 2);
     let left = points(measure.top_left.x);
-    let corner = area.left_center() + vec2(4.0 - left, -middle);
+    let corner = area.left_center() + vec2(4.0 - left, -middle) + moved;
     let paper = Rect::from_min_size(corner, page::size(page, scale));
     let painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
     page::paint_in(&painter, paper, &page.instructions, scale, color);
@@ -428,6 +318,30 @@ impl Signing {
     }
 }
 
+/// A button in a grid that shows music, one of which is on.
+pub(crate) fn cell(
+    ui: &mut Ui,
+    size: Vec2,
+    is_on: bool,
+    name: &str,
+    (pages, moved): (&[Page], Vec2),
+) -> egui::Response {
+    let (area, button) = ui.allocate_exact_size(size, Sense::click());
+    button.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, is_on, name));
+    let button = button.on_hover_text(name);
+    let visuals = ui.style().interact_selectable(&button, is_on);
+    ui.painter().rect(
+        area,
+        visuals.corner_radius,
+        visuals.weak_bg_fill,
+        visuals.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+    let inside = area.shrink(3.0);
+    paint(ui, inside, moved, (pages, 1.0), visuals.text_color());
+    button
+}
+
 /// Shows the clefs to choose from, drawn on small staves.
 #[derive(Default)]
 pub(crate) struct ClefChooser(Vec<Vec<Page>>);
@@ -444,22 +358,14 @@ impl ClefChooser {
         for (row, pages) in CLEFS.chunks(COLUMNS).zip(self.0.chunks(COLUMNS)) {
             ui.horizontal(|ui| {
                 for ((clef, name), pages) in row.iter().zip(pages) {
-                    let is_on = clef == chosen;
-                    let (area, button) = ui.allocate_exact_size(vec2(69.0, 74.0), Sense::click());
                     let name = text.get(name);
-                    button.widget_info(|| {
-                        WidgetInfo::selected(Role::RadioButton, true, is_on, &name)
-                    });
-                    let button = button.on_hover_text(&name);
-                    let visuals = ui.style().interact_selectable(&button, is_on);
-                    ui.painter().rect(
-                        area,
-                        visuals.corner_radius,
-                        visuals.weak_bg_fill,
-                        visuals.bg_stroke,
-                        egui::StrokeKind::Inside,
+                    let button = cell(
+                        ui,
+                        vec2(69.0, 74.0),
+                        clef == chosen,
+                        &name,
+                        (pages, Vec2::ZERO),
                     );
-                    paint(ui, area.shrink(3.0), pages, 1.0, visuals.text_color());
                     if button.clicked() {
                         *chosen = *clef;
                     }
@@ -486,7 +392,7 @@ impl Preview {
             .rect_filled(area, 4.0, ui.visuals().extreme_bg_color);
         if let Some((_, pages)) = &self.0 {
             let color = ui.visuals().text_color();
-            paint(ui, area.shrink(6.0), pages, 1.5, color);
+            paint(ui, area.shrink(6.0), Vec2::ZERO, (pages, 1.5), color);
         }
     }
 }
@@ -735,7 +641,7 @@ fn counts(typed: &str) -> Option<Vec<u16>> {
 }
 
 /// The letter that can stand for a time signature.
-fn short(time: &TimeSignature) -> Option<TimeSymbol> {
+pub(crate) fn short(time: &TimeSignature) -> Option<TimeSymbol> {
     let [part] = time.parts.as_slice() else {
         return None;
     };
@@ -747,7 +653,7 @@ fn short(time: &TimeSignature) -> Option<TimeSymbol> {
 }
 
 /// The name of a key, such as "B flat minor".
-fn key_name(text: &Text, key: KeySignature) -> String {
+pub(crate) fn key_name(text: &Text, key: KeySignature) -> String {
     const STEPS: [Step; 7] = [
         Step::F,
         Step::C,
@@ -798,10 +704,13 @@ impl App {
         for press in pressed(ctx, &mut self.held) {
             self.stay();
             match press {
+                Press::Hold(_) => {}
                 Press::Open => self.open_signature(),
                 Press::Assign(key) => {
-                    let draft = self.preferences.metatools.get(self.tool, key);
-                    let draft = draft.or_else(|| self.current_signature(None));
+                    let draft = match self.preferences.metatools.get(self.tool, key) {
+                        Some(Meaning::Signature(signature)) => Some(signature),
+                        _ => self.current_signature(self.tool, None),
+                    };
                     if let Some(draft) = draft {
                         self.held = None;
                         self.signing = Some(Signing::new(Purpose::Assign(key), draft, 0));
@@ -818,7 +727,8 @@ impl App {
         {
             // The second half of a double-click has nothing more to do.
             if touch.gesture == Gesture::Click
-                && let Some(signature) = self.preferences.metatools.get(self.tool, key)
+                && let Some(Meaning::Signature(signature)) =
+                    self.preferences.metatools.get(self.tool, key)
                 && let Some(target) = self.target(touch)
             {
                 self.sign(&signature, &target);
@@ -876,14 +786,14 @@ impl App {
     }
 
     /// The signature where a change would start, or the usual one.
-    fn current_signature(&self, target: Option<&Target>) -> Option<Signature> {
+    fn current_signature(&self, tool: Tool, target: Option<&Target>) -> Option<Signature> {
         let document = self.editor.document();
         let place = target.and_then(|target| {
             let mut pieces = document.pieces.iter();
             let found = pieces.find_map(|piece| Some((piece, piece.measure_index(target.from.0)?)));
             found.zip(target.staves.first().copied())
         });
-        Some(match self.tool {
+        Some(match tool {
             Tool::Clef => Signature::Clef(match place.zip(target) {
                 Some((((piece, index), staff), target)) => {
                     piece.clef_at(staff, index, target.from.1)
@@ -915,7 +825,7 @@ impl App {
             Some(index - usize::from(region.to.1 == Fraction::ZERO && index > 0))
         });
         let target = self.target_of(region);
-        if let Some(draft) = self.current_signature(Some(&target)) {
+        if let Some(draft) = self.current_signature(self.tool, Some(&target)) {
             let purpose = Purpose::Change(target);
             self.signing = Some(Signing::new(purpose, draft, last.unwrap_or(0)));
         }
@@ -972,7 +882,11 @@ impl App {
     fn sign(&mut self, signature: &Signature, target: &Target) {
         let (from, extent) = (target.from.0, target.extent);
         let metatools = &mut self.preferences.metatools;
-        metatools.assign(self.tool, AGAIN, signature.clone());
+        metatools.assign(
+            signature.tool(),
+            AGAIN,
+            Meaning::Signature(signature.clone()),
+        );
         self.edit(&match signature {
             Signature::Clef(clef) => Command::SetClef {
                 staves: target.staves.clone(),
@@ -993,6 +907,22 @@ impl App {
                 rebar: *rebar,
             },
         });
+    }
+
+    /// Writes a signature at a place, up to the next change.
+    pub(crate) fn sign_at(&mut self, signature: &Signature, place: Place) {
+        self.sign(signature, &Target::at(signature.tool(), place));
+    }
+
+    /// Opens the dialog of a tool for a place, without taking the tool.
+    pub(crate) fn open_signature_at(&mut self, tool: Tool, place: Place) {
+        let target = Target::at(tool, place);
+        let piece = self.piece_with(place.measure);
+        let last = piece.and_then(|piece| piece.measure_index(place.measure));
+        if let Some(draft) = self.current_signature(tool, Some(&target)) {
+            let purpose = Purpose::Change(target);
+            self.signing = Some(Signing::new(purpose, draft, last.unwrap_or(0)));
+        }
     }
 
     pub(crate) fn show_signing(&mut self, ctx: &Context) {
@@ -1018,9 +948,11 @@ impl App {
         }
         match signing.purpose {
             Purpose::Assign(key) => {
-                self.preferences
-                    .metatools
-                    .assign(self.tool, key, signing.draft);
+                self.preferences.metatools.assign(
+                    self.tool,
+                    key,
+                    Meaning::Signature(signing.draft),
+                );
             }
             Purpose::Change(mut target) => {
                 let last = piece.and_then(|piece| piece.measures.get(signing.last));
@@ -1045,52 +977,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_usual_keys_are_those_of_finale() {
-        let clef = |key| match usual(Tool::Clef, key) {
-            Some(Signature::Clef(clef)) => CLEFS.iter().find(|one| one.0 == clef).unwrap().1,
-            _ => "",
-        };
-        for (key, name) in [
-            ('1', "clef-treble"),
-            ('4', "clef-bass"),
-            ('6', "clef-treble-low"),
-            ('8', "clef-baritone"),
-            ('9', "clef-french-violin"),
-            ('A', "clef-baritone-c"),
-            ('B', "clef-mezzo-soprano"),
-            ('C', "clef-soprano"),
-            ('F', "clef-bass-high"),
-            ('H', "clef-tablature"),
-            ('Z', ""),
-        ] {
-            assert_eq!(clef(key), name, "{key}");
-        }
-        let english = Text::new(&["en".to_owned()]);
-        let name = |key| match usual(Tool::KeySignature, key) {
-            Some(Signature::Key(key, _)) => key_name(&english, key),
-            _ => String::new(),
-        };
-        for (key, expected) in [
-            ('8', "C major"),
-            ('1', "G major"),
-            ('Q', "F major"),
-            ('U', "C flat major"),
-            ('A', "A minor"),
-            ('S', "E minor"),
-            ('M', "A flat minor"),
-            ('K', "A sharp minor"),
-        ] {
-            assert_eq!(name(key), expected, "{key}");
-        }
-        for (key, length) in [('3', (3, 4)), ('T', (5, 8)), ('X', (1, 1)), ('0', (3, 1))] {
-            let Some(Signature::Time { time, .. }) = usual(Tool::TimeSignature, key) else {
-                panic!("{key} writes nothing");
-            };
-            assert_eq!(time.length(), Fraction::new(length.0, length.1), "{key}");
-        }
-    }
 
     #[test]
     fn keys_have_their_names() {

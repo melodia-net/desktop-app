@@ -127,13 +127,18 @@ fn over_note(window: &Window, document: &Document, note: usize, line: i32) -> eg
     on_line(window, &pages[0], x.to_inches(), line)
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "the screen draws in f32")]
 fn on_line(window: &Window, page: &melodia_engrave::Page, x: f64, line: i32) -> egui::Pos2 {
     let staff = page.measures[0].staves[0];
     let y = staff.top + staff.space * 4 - staff.space.scale(line, 2);
+    at_point(window, page, x, y.to_inches())
+}
+
+/// Where a point of a page is in the window, both in inches.
+#[expect(clippy::cast_possible_truncation, reason = "the screen draws in f32")]
+fn at_point(window: &Window, page: &melodia_engrave::Page, x: f64, y: f64) -> egui::Pos2 {
     let paper = window.get_by_label("Page 1 of 1").rect();
     let scale = f64::from(paper.width()) / page.width.to_inches();
-    paper.min + egui::vec2((x * scale) as f32, (y.to_inches() * scale) as f32)
+    paper.min + egui::vec2((x * scale) as f32, (y * scale) as f32)
 }
 
 fn click_at(window: &mut Window, at: egui::Pos2, modifiers: Modifiers) {
@@ -590,6 +595,34 @@ fn click_holding(window: &mut Window, key: Key, at: egui::Pos2) {
 }
 
 #[test]
+fn simple_entry_writes_what_other_tools_have() {
+    let (mut window, disk) = open("en");
+    click(&mut window, "Simple Entry");
+    // An articulation, a dynamic and a key at the caret, without leaving.
+    keys(&mut window, &[Key::C]);
+    press(&mut window, Modifiers::ALT, Key::A);
+    keys(&mut window, &[Key::S, Key::X, Key::Num4]);
+    press(&mut window, Modifiers::ALT, Key::K);
+    keys(&mut window, &[Key::Num2, Key::D]);
+    // The keypad's asterisk, and an accent.
+    keys(&mut window, &[KEYPAD[12], Key::A]);
+    // Changed their mind, so A is a note.
+    press(&mut window, Modifiers::ALT, Key::A);
+    keys(&mut window, &[Key::Escape, Key::A]);
+    let now = document(&mut window, &disk);
+    assert_eq!(on_notes(&now), ["Staccato", "Accent", ""]);
+    let piece = &now.pieces[0];
+    assert_eq!(piece.measures[0].expressions.len(), 1);
+    assert_eq!(piece.measures[0].key.unwrap().key.fifths, 2);
+    // Enter opens the dialog.
+    keys(&mut window, &[Key::X, Key::Enter]);
+    let is_open = |window: &Window| window.query_by_label("Tempo Marks").is_some();
+    assert!(is_open(&window));
+    keys(&mut window, &[Key::Escape]);
+    assert!(!is_open(&window));
+}
+
+#[test]
 fn a_new_time_signature_bars_the_music_again() {
     let (mut window, disk) = with_a_tune();
     let tune = document(&mut window, &disk);
@@ -778,4 +811,129 @@ fn a_tool_goes_on_a_function_key() {
     click(&mut window, "Selection");
     press(&mut window, Modifiers::NONE, Key::F5);
     window.get_by_label_contains("Speedy Entry: ");
+}
+
+/// The marks on the notes of the first measure, one text for each note.
+fn on_notes(document: &Document) -> Vec<String> {
+    let piece = &document.pieces[0];
+    let entries = &piece.measures[0].music[&piece.staves[0].id].layers[0].first;
+    let marks = entries.iter().map(|entry| {
+        let marks = entry.articulations.iter();
+        let marks = marks.map(|mark| format!("{:?}", mark.kind));
+        marks.collect::<Vec<_>>().join(" ")
+    });
+    marks.collect()
+}
+
+/// The middle of what is drawn for the marks of a page, from the top.
+fn marks_on_page(window: &Window, document: &Document) -> Vec<egui::Pos2> {
+    let page = &melodia_engrave::layout(document)[0];
+    let marks = page.instructions.iter().filter_map(|instruction| {
+        let melodia_engrave::Shape::Glyphs(run) = &instruction.shape else {
+            return None;
+        };
+        let element = instruction.element?;
+        let at = run.glyphs.first()?.at;
+        matches!(element, melodia_model::Element::Mark(_)).then_some(at)
+    });
+    marks
+        .map(|at| at_point(window, page, at.x.to_inches(), at.y.to_inches()))
+        .collect()
+}
+
+#[test]
+fn articulations_are_clicked_held_and_dragged() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Articulation");
+    // The dialog for one note.
+    let second = over_note(&window, &tune, 1, 6);
+    click_at(&mut window, second, Modifiers::NONE);
+    click(&mut window, "Accent with staccato");
+    click(&mut window, "OK");
+    // A key for another, and for all in a box.
+    let third = over_note(&window, &tune, 2, 7);
+    click_holding(&mut window, Key::E, third);
+    let now = document(&mut window, &disk);
+    assert_eq!(on_notes(&now), ["", "Accent Staccato", "Tenuto", ""]);
+    let (from, to) = (
+        over_note(&window, &now, 2, 12) - egui::vec2(8.0, 0.0),
+        over_note(&window, &now, 3, 2) + egui::vec2(20.0, 0.0),
+    );
+    window.key_down(Key::U);
+    window.run();
+    drag(&mut window, from, to, Modifiers::NONE);
+    window.key_up(Key::U);
+    window.run();
+    let now = document(&mut window, &disk);
+    let expected = ["", "Accent Staccato", "Tenuto UpBow", "UpBow"];
+    assert_eq!(on_notes(&now), expected);
+
+    // A mark is selected by a click, and goes away with Delete.
+    let mark = marks_on_page(&window, &now)[0];
+    click_at(&mut window, mark, Modifiers::NONE);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    let now = document(&mut window, &disk);
+    assert_eq!(on_notes(&now).join(" ").split_whitespace().count(), 4);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(on_notes(&document(&mut window, &disk)), expected);
+
+    // Two quick presses change what is selected.
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    keys(&mut window, &[Key::S, Key::S]);
+    let now = document(&mut window, &disk);
+    let expected = ["", "Staccato Staccato", "Staccato Staccato", "Staccato"];
+    assert_eq!(on_notes(&now), expected);
+}
+
+#[test]
+fn expressions_come_from_keys_and_the_dialog() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Expression");
+    let first = over_note(&window, &tune, 0, -4);
+    click_holding(&mut window, Key::Num4, first);
+    let third = over_note(&window, &tune, 2, 10);
+    double_click_at(&mut window, third);
+    click(&mut window, "Tempo Marks");
+    click(&mut window, "Allegro");
+    click(&mut window, "Metronome mark");
+    click(&mut window, "OK");
+    let shown = |document: &Document| -> Vec<String> {
+        let all = document.pieces[0].measures.iter().enumerate();
+        let all = all.flat_map(|(index, measure)| {
+            let own = measure.expressions.iter();
+            own.map(move |own| (index, own.at, own.kind.clone()))
+        });
+        all.map(|(index, at, kind)| {
+            let kind = match kind {
+                melodia_model::ExpressionKind::Dynamic { dynamic, .. } => format!("{dynamic:?}"),
+                melodia_model::ExpressionKind::Tempo(tempo) => format!(
+                    "{} {}",
+                    tempo.words.unwrap_or_default().to_plain(),
+                    tempo.metronome.map_or(0, |own| own.millibeats_per_minute)
+                ),
+                other => format!("{other:?}"),
+            };
+            format!("{index} {at} {kind}")
+        })
+        .collect()
+    };
+    let now = document(&mut window, &disk);
+    assert_eq!(shown(&now), ["0 0/1 F", "0 1/2 Allegro 120000"]);
+
+    // Dragging the forte takes it to another note.
+    let mark = marks_on_page(&window, &now);
+    let forte = mark
+        .into_iter()
+        .max_by(|one, other| one.y.total_cmp(&other.y));
+    let second = over_note(&window, &now, 1, -4);
+    drag(
+        &mut window,
+        forte.unwrap() + egui::vec2(3.0, -2.0),
+        second,
+        Modifiers::NONE,
+    );
+    let now = document(&mut window, &disk);
+    assert_eq!(shown(&now), ["0 1/4 F", "0 1/2 Allegro 120000"]);
 }
