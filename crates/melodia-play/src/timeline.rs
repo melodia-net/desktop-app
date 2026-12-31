@@ -72,6 +72,12 @@ impl Timeline {
             .map_or(Duration::ZERO, |stretch| stretch.time_at(played))
     }
 
+    /// The tempo at a moment.
+    pub(crate) fn pace(&self, time: Duration) -> Pace {
+        let next = self.tempo.partition_point(|stretch| stretch.time <= time);
+        self.tempo[..next].last().map_or(0, |stretch| stretch.pace)
+    }
+
     /// When the performance has gone through the whole score.
     #[must_use]
     pub fn end(&self) -> Duration {
@@ -137,11 +143,15 @@ impl Timeline {
 
 impl Stretch {
     fn time_at(&self, played: Fraction) -> Duration {
-        let since = played - self.start;
-        let nanoseconds =
-            i128::from(since.numerator()) * i128::from(self.pace) / i128::from(since.denominator());
-        self.time + Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or(0))
+        self.time + time_of(played - self.start, self.pace)
     }
+}
+
+/// How long a musical length takes.
+pub(crate) fn time_of(length: Fraction, pace: Pace) -> Duration {
+    let nanoseconds =
+        i128::from(length.numerator()) * i128::from(pace) / i128::from(length.denominator());
+    Duration::from_nanos(u64::try_from(nanoseconds).unwrap_or(0))
 }
 
 #[cfg(test)]

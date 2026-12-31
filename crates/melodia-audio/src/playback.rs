@@ -67,6 +67,8 @@ pub struct Playback {
     loaded: bool,
     /// Where to start once the sounds are ready.
     waiting: Option<Duration>,
+    /// What to count in with then.
+    count_in: Option<Arc<Performance>>,
     /// What the last command asked for, and from where.
     playing: bool,
     from: Duration,
@@ -86,6 +88,7 @@ impl Playback {
             output: None,
             loaded: false,
             waiting: None,
+            count_in: None,
             playing: false,
             from: Duration::ZERO,
             idle_since: Instant::now(),
@@ -112,6 +115,14 @@ impl Playback {
     /// Plays from a moment, also when the music already plays.
     pub fn play(&mut self, from: Duration) {
         self.waiting = Some(from);
+        self.count_in = None;
+    }
+
+    /// Plays from a moment once something else is over, such as
+    /// [`melodia_play::count_in`]. It has the parts of the performance itself.
+    pub fn play_after(&mut self, count_in: Arc<Performance>, from: Duration) {
+        self.waiting = Some(from);
+        self.count_in = Some(count_in);
     }
 
     /// Stops the music where it is.
@@ -172,9 +183,10 @@ impl Playback {
             self.output = Some(output);
         }
         if let Some(output) = &mut self.output {
-            if !self.loaded {
+            let count_in = self.count_in.take();
+            if !self.loaded || count_in.is_some() {
                 let synth = Synth::new(font.clone(), &self.performance, output.rate);
-                let player = Player::new(synth, self.performance.clone(), output.rate);
+                let player = Player::new(synth, self.performance.clone(), count_in, output.rate);
                 output.send(Command::Load(Box::new(player)));
                 self.loaded = true;
             }

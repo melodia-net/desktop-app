@@ -8,7 +8,8 @@ use egui::{DragValue, Role, Sense, StrokeKind, Ui, Vec2, WidgetInfo};
 use fluent_bundle::FluentArgs;
 use melodia_audio::{Hands, Instrument, Playback, PlaybackError, SoundBank, State};
 use melodia_model::{Document, Fraction, InstrumentId, MeasureId, Note, Piece, StaffId};
-use melodia_play::{Place, Timeline, perform, sound_of, try_notes};
+use melodia_play::{Place, Timeline, count_in, perform, sound_of, try_notes};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     Message,
@@ -34,6 +35,16 @@ struct Kept {
     is_over: bool,
 }
 
+/// What someone chose about the metronome.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Metronome {
+    /// Whether it plays along.
+    pub(crate) clicks: bool,
+    /// Whether it counts a measure before the music starts.
+    pub(crate) counts_in: bool,
+}
+
 /// Plays the first piece of a score. The score comes along with each call, so
 /// that nothing here has to keep a copy while someone edits it.
 pub(crate) struct Player {
@@ -49,6 +60,7 @@ pub(crate) struct Player {
     timeline: Timeline,
     /// The instruments that someone switched off.
     muted: BTreeSet<InstrumentId>,
+    pub(crate) metronome: Metronome,
     /// The measure in the field while someone changes it.
     edited: Option<i32>,
     /// Whether the performance fits the score and the instruments.
@@ -70,6 +82,7 @@ impl Player {
             measures: Vec::new(),
             timeline: Timeline::default(),
             muted: BTreeSet::new(),
+            metronome: Metronome::default(),
             edited: None,
             is_ready: false,
             place: None,
@@ -170,7 +183,7 @@ impl Player {
             let instrument = piece.instrument_of(staff);
             instrument.is_none_or(|instrument| !self.muted.contains(&instrument.id))
         };
-        let rendition = perform(piece, is_heard);
+        let rendition = perform(piece, is_heard).with_metronome(piece, self.metronome.clicks);
         self.timeline = rendition.timeline;
         self.playback
             .set_performance(Arc::new(rendition.performance));
@@ -197,8 +210,17 @@ impl Player {
         self.starts += 1;
         let from = self.playback.position();
         let is_over = self.is_over();
-        self.playback
-            .play(if is_over { Duration::ZERO } else { from });
+        let from = if is_over { Duration::ZERO } else { from };
+        let place = self.timeline.place(from);
+        if let (true, Some(piece), Some(place)) =
+            (self.metronome.counts_in, document.pieces.first(), place)
+        {
+            let performance = self.playback.performance();
+            let count_in = count_in(piece, performance, &self.timeline, place, from);
+            self.playback.play_after(Arc::new(count_in), from);
+        } else {
+            self.playback.play(from);
+        }
     }
 
     /// Goes to a moment, and plays on if the music plays.
@@ -236,6 +258,11 @@ impl Player {
         } else {
             self.muted.remove(&instrument);
         }
+        self.perform_again(document);
+    }
+
+    /// Takes other choices about who plays. The music goes on.
+    fn perform_again(&mut self, document: &Document) {
         // The tempo stays, so the place does too.
         let (was_playing, place) = (self.is_playing(), self.playback.position());
         self.is_ready = false;
@@ -351,6 +378,7 @@ impl Player {
                 ui.separator();
             }
             self.instruments(ui, text, document);
+            self.metronome(ui, text, document);
         });
         chosen
     }
@@ -374,6 +402,20 @@ impl Player {
         self.edited = field.has_focus().then_some(number);
     }
 
+    /// The menu for the metronome.
+    fn metronome(&mut self, ui: &mut Ui, text: &Text, document: &Document) {
+        let before = self.metronome;
+        lasting_menu(ui, &text.get("play-metronome"), |ui| {
+            let Metronome { clicks, counts_in } = &mut self.metronome;
+            ui.checkbox(clicks, text.get("play-clicks"));
+            ui.checkbox(counts_in, text.get("play-count-in"));
+        });
+        if self.metronome.clicks != before.clicks {
+            self.prepare(document);
+            self.perform_again(document);
+        }
+    }
+
     /// The menu that chooses which instruments play.
     fn instruments(&mut self, ui: &mut Ui, text: &Text, document: &Document) {
         let Some(piece) = document.pieces.first() else {
@@ -393,10 +435,7 @@ impl Player {
         });
         let names: Vec<(InstrumentId, String)> = names.collect();
         let mut changed = None;
-        let menu = egui::containers::menu::MenuButton::new(text.get("play-instruments"));
-        let stay = egui::containers::menu::MenuConfig::new()
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-        menu.config(stay).ui(ui, |ui| {
+        lasting_menu(ui, &text.get("play-instruments"), |ui| {
             egui::ScrollArea::vertical()
                 .max_height(400.0)
                 .show(ui, |ui| {
@@ -412,6 +451,15 @@ impl Player {
             self.mute(document, instrument, muted);
         }
     }
+}
+
+/// A menu that stays open while someone makes several choices.
+fn lasting_menu(ui: &mut Ui, name: &str, content: impl FnOnce(&mut Ui)) {
+    let stay = egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    egui::containers::menu::MenuButton::new(name)
+        .config(stay)
+        .ui(ui, content);
 }
 
 /// The number of each measure, with those of an upbeat and other measures that

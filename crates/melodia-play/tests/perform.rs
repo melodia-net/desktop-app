@@ -5,9 +5,9 @@ use std::time::Duration;
 use melodia_model::{
     Alteration, Anchor, Articulation, ArticulationKind, Clef, Document, Dynamic, Entry, EntryId,
     Expression, ExpressionKind, Fraction, Grace, Line, LineKind, LineStyle, Note, NoteValue,
-    PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, Tremolo,
+    PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, TimeSignature, Tremolo,
 };
-use melodia_play::{Event, Performance, perform, try_notes};
+use melodia_play::{CLICK, CLICK_KEYS, Event, Performance, Place, count_in, perform, try_notes};
 
 /// A piece for one instrument at 120 quarter notes a minute, so that a quarter
 /// note takes 500 milliseconds.
@@ -450,4 +450,45 @@ fn rests_at_the_end_count() {
     assert_eq!(all.performance.end(), all.timeline.end());
     let none = perform(piece, |_| false);
     assert_eq!(none.performance.end(), Duration::from_secs(8));
+}
+
+/// The clicks of a part, with their moments and whether they start a measure.
+fn clicks(performance: &Performance) -> Vec<(u64, bool)> {
+    let part = performance.parts().len() - 1;
+    assert_eq!(performance.parts()[part].sound, CLICK);
+    let events = performance.events().iter();
+    let clicks = events.filter_map(|event| match event.event {
+        Event::NoteOn { key, .. } if event.part == part => {
+            Some((ms(event.time), key == CLICK_KEYS[0]))
+        }
+        _ => None,
+    });
+    clicks.collect()
+}
+
+#[test]
+fn a_metronome_counts_the_beats() {
+    let mut score = Score::new(2);
+    let piece = &mut score.0.pieces[0];
+    // An upbeat of an eighth note, before a measure of 6/8.
+    piece.measures[0].time = Some(TimeSignature::new(6, NoteValue::Eighth));
+    piece.measures[0].length = Some(Fraction::new(1, 8));
+    let silent = perform(piece, |_| true).with_metronome(piece, false);
+    assert_eq!(clicks(&silent.performance), []);
+    let heard = perform(piece, |_| true).with_metronome(piece, true);
+    assert_eq!(clicks(&heard.performance), [(250, true), (1000, false)]);
+    assert_eq!(heard.performance.end(), heard.timeline.end());
+
+    let count = |measure, at| {
+        let place = Place { measure, at };
+        let moment = heard.timeline.moment(place).unwrap();
+        let count = count_in(piece, &heard.performance, &heard.timeline, place, moment);
+        (clicks(&count), ms(count.end()))
+    };
+    let measure = vec![(0, true), (750, false)];
+    assert_eq!(count(1, Fraction::ZERO), (measure, 1500));
+    // The upbeat is counted up to, as is a place within a measure.
+    let more = vec![(0, true), (750, false), (1500, true), (2250, false)];
+    assert_eq!(count(0, Fraction::ZERO), (more.clone(), 2750));
+    assert_eq!(count(1, Fraction::new(1, 2)), (more, 2500));
 }
