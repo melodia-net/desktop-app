@@ -36,7 +36,7 @@ impl Renderer {
         })
     }
 
-    /// Whether the last note has been let go. It can still ring after that.
+    /// Whether the performance is over. The last note can still ring after that.
     #[must_use]
     pub fn is_finished(&self) -> bool {
         !self.player.is_playing()
