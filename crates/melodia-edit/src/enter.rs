@@ -47,9 +47,7 @@ impl Command {
             Self::InsertClip { clip, at } => clip.insert(change, *at),
             Self::DeleteMeasures(which) => measures::delete(change, which),
             Self::EditLayout { layout, edit } => pages::edit(change, *layout, edit),
-            Self::AddParts(parts) => pages::add_parts(change, parts),
-            Self::RemoveParts(parts) => pages::remove_parts(change, parts),
-            Self::OrderParts(order) => Ok(pages::order_parts(change, order)),
+            Self::SetParts(parts) => pages::set_parts(change, parts),
         }
     }
 }

@@ -33,6 +33,15 @@ pub struct NewPart {
     pub staves: Vec<(PieceId, Vec<StaffId>)>,
 }
 
+/// A linked part in the list of all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartEdit {
+    /// The part, or nothing for a new one.
+    pub layout: Option<LayoutId>,
+    /// What it is called and shows from now on.
+    pub part: NewPart,
+}
+
 /// A change to the score or a linked part as something on pages. The music
 /// stays as it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,23 +185,76 @@ pub fn missing_parts(document: &Document) -> Vec<NewPart> {
     parts
 }
 
-pub(crate) fn add_parts(change: &mut Change<'_>, parts: &[NewPart]) -> Result<Written, Refusal> {
-    for (piece, staves) in parts.iter().flat_map(|part| &part.staves) {
-        check_staves(change.document(), *piece, staves)?;
+/// The parts as they are, to change and give back to
+/// [`Command::SetParts`](crate::Command::SetParts).
+#[must_use]
+pub fn parts(document: &Document) -> Vec<PartEdit> {
+    let parts = document.layouts.iter().skip(1);
+    parts
+        .map(|layout| PartEdit {
+            layout: Some(layout.id),
+            part: as_part(document, layout),
+        })
+        .collect()
+}
+
+fn as_part(document: &Document, layout: &Layout) -> NewPart {
+    let staves = document.pieces.iter().filter_map(|piece| {
+        let own = layout.pieces.get(&piece.id);
+        if own.is_some_and(|own| own.excluded) {
+            return None;
+        }
+        let all = || piece.staves.iter().map(|staff| staff.id).collect();
+        let chosen = own.and_then(|own| own.staves.clone());
+        Some((piece.id, chosen.unwrap_or_else(all)))
+    });
+    NewPart {
+        name: layout.name.clone(),
+        staves: staves.collect(),
     }
-    if parts.iter().any(|part| part.staves.is_empty()) {
-        return Err(Refusal::NotPossible);
+}
+
+pub(crate) fn set_parts(change: &mut Change<'_>, parts: &[PartEdit]) -> Result<Written, Refusal> {
+    for PartEdit { part, .. } in parts {
+        if part.staves.iter().all(|(_, staves)| staves.is_empty()) {
+            return Err(Refusal::NotPossible);
+        }
+        for (piece, staves) in &part.staves {
+            check_staves(change.document(), *piece, staves)?;
+        }
     }
-    let score = change.document().score().cloned().ok_or(Refusal::Gone)?;
-    let pieces: Vec<PieceId> = (change.document().pieces.iter())
-        .map(|piece| piece.id)
-        .collect();
-    let made: Vec<Layout> = parts
-        .iter()
-        .map(|part| make(part, &score, &pieces, change.ids()))
-        .collect();
-    change.layouts().extend(made);
+    let document = change.document();
+    let score = document.score().cloned().ok_or(Refusal::Gone)?;
+    let pieces: Vec<PieceId> = document.pieces.iter().map(|piece| piece.id).collect();
+    let mut layouts = vec![score.clone()];
+    for PartEdit { layout, part } in parts {
+        let Some(id) = layout else {
+            layouts.push(make(part, &score, &pieces, change.ids()));
+            continue;
+        };
+        let document = change.document();
+        let mut old = document.layout(*id).ok_or(Refusal::Gone)?.clone();
+        if layouts.iter().any(|other| other.id == *id) {
+            return Err(Refusal::NotPossible);
+        }
+        if as_part(document, &old) != *part {
+            old.name = part.name.clone();
+            show_staves(&mut old, part, &pieces);
+        }
+        layouts.push(old);
+    }
+    *change.layouts() = layouts;
     Ok((None, None))
+}
+
+fn show_staves(layout: &mut Layout, part: &NewPart, pieces: &[PieceId]) {
+    for &piece in pieces {
+        let staves = part.staves.iter().find(|(id, _)| *id == piece);
+        let staves = staves.filter(|(_, staves)| !staves.is_empty());
+        let own = layout.pieces.entry(piece).or_default();
+        own.excluded = staves.is_none();
+        own.staves = staves.map(|(_, staves)| staves.clone());
+    }
 }
 
 fn make(part: &NewPart, score: &Layout, pieces: &[PieceId], ids: &mut Ids) -> Layout {
@@ -204,15 +266,7 @@ fn make(part: &NewPart, score: &Layout, pieces: &[PieceId], ids: &mut Ids) -> La
         let size = layout.page.size;
         layout.page = PageFormat { size, ..score.page };
     }
-    for &piece in pieces {
-        let staves = part.staves.iter().find(|(id, _)| *id == piece);
-        let own = PieceLayout {
-            staves: staves.map(|(_, staves)| staves.clone()),
-            excluded: staves.is_none(),
-            ..PieceLayout::default()
-        };
-        layout.pieces.insert(piece, own);
-    }
+    show_staves(&mut layout, part, pieces);
     layout.texts = texts(score, ids);
     layout
 }
@@ -252,40 +306,6 @@ fn check_staves(document: &Document, piece: PieceId, staves: &[StaffId]) -> Resu
     } else {
         Err(Refusal::NotPossible)
     }
-}
-
-/// Takes parts away. The score always stays.
-pub(crate) fn remove_parts(
-    change: &mut Change<'_>,
-    parts: &[LayoutId],
-) -> Result<Written, Refusal> {
-    let layouts = &change.document().layouts;
-    let score = layouts.first().map(|score| score.id);
-    if parts.iter().any(|id| Some(*id) == score) {
-        return Err(Refusal::NotPossible);
-    }
-    if !parts
-        .iter()
-        .all(|id| change.document().layout(*id).is_some())
-    {
-        return Err(Refusal::Gone);
-    }
-    change
-        .layouts()
-        .retain(|layout| !parts.contains(&layout.id));
-    Ok((None, None))
-}
-
-/// Puts the parts in another order. Those that are not named come last.
-pub(crate) fn order_parts(change: &mut Change<'_>, order: &[LayoutId]) -> Written {
-    let layouts = change.layouts();
-    if let Some(parts) = layouts.get_mut(1..) {
-        parts.sort_by_key(|part| {
-            let place = order.iter().position(|id| *id == part.id);
-            place.unwrap_or(order.len())
-        });
-    }
-    (None, None)
 }
 
 pub(crate) fn edit(

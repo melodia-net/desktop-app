@@ -6,7 +6,7 @@ use melodia_model::{
     Pitch, StemDirection, Tie, Tuplet,
 };
 
-use crate::{Changed, Clip, Corner, LayoutEdit, NewPart, Place, Region};
+use crate::{Changed, Clip, Corner, LayoutEdit, PartEdit, Place, Region};
 
 /// A change to a score.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,13 +117,10 @@ pub enum Command {
         /// What to change.
         edit: LayoutEdit,
     },
-    /// Adds linked parts after the others. See
-    /// [`missing_parts`](crate::missing_parts).
-    AddParts(Vec<NewPart>),
-    /// Takes linked parts away. The music stays in the score.
-    RemoveParts(Vec<LayoutId>),
-    /// Puts the linked parts in this order.
-    OrderParts(Vec<LayoutId>),
+    /// Makes this the list of linked parts, in this order. One that is not in
+    /// it goes away, but its music stays in the score. See
+    /// [`parts`](crate::parts) and [`missing_parts`](crate::missing_parts).
+    SetParts(Vec<PartEdit>),
 }
 
 /// An entry that is about to be written.

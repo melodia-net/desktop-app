@@ -57,12 +57,19 @@ fn goes_both_ways(editor: &mut Editor, before: &Document) {
     assert_eq!(*editor.document(), after);
 }
 
+/// The parts there are, and one for every instrument without.
+fn generated(document: &Document) -> Vec<PartEdit> {
+    let new = missing_parts(document).into_iter();
+    let new = new.map(|part| PartEdit { layout: None, part });
+    parts(document).into_iter().chain(new).collect()
+}
+
 #[test]
 fn every_instrument_gets_a_part() {
     let mut editor = duo();
     let before = Document::clone(editor.document());
-    let parts = missing_parts(editor.document());
-    editor.run(&Command::AddParts(parts)).unwrap();
+    let all = generated(editor.document());
+    editor.run(&Command::SetParts(all)).unwrap();
     let names = |editor: &Editor| -> Vec<String> {
         let layouts = editor.document().layouts.iter();
         layouts.map(|layout| layout.name.to_plain()).collect()
@@ -74,18 +81,29 @@ fn every_instrument_gets_a_part() {
     assert_eq!(own.staves.as_deref(), Some(staves.as_slice()));
     // Nobody is left without one.
     assert_eq!(missing_parts(editor.document()), []);
+    let same = Command::SetParts(parts(editor.document()));
+    assert_eq!(editor.run(&same), Err(Refusal::NothingToDo));
 
-    let ids: Vec<_> = (editor.document().layouts.iter())
-        .map(|layout| layout.id)
-        .collect();
-    editor
-        .run(&Command::OrderParts(vec![ids[2], ids[1]]))
-        .unwrap();
-    assert_eq!(names(&editor), ["Score", "Piano", "Flute"]);
-    editor.run(&Command::RemoveParts(vec![ids[2]])).unwrap();
-    assert_eq!(names(&editor), ["Score", "Flute"]);
-    let score = Command::RemoveParts(vec![ids[0]]);
-    assert_eq!(editor.run(&score), Err(Refusal::NotPossible));
+    let mut all = parts(editor.document());
+    all.reverse();
+    all[1].part.name = Text::from("Piccolo");
+    editor.run(&Command::SetParts(all.clone())).unwrap();
+    assert_eq!(names(&editor), ["Score", "Piano", "Piccolo"]);
+    all.remove(0);
+    editor.run(&Command::SetParts(all.clone())).unwrap();
+    assert_eq!(names(&editor), ["Score", "Piccolo"]);
+    // The score is not one of the parts.
+    all[0].layout = Some(score(&editor));
+    assert_eq!(
+        editor.run(&Command::SetParts(all.clone())),
+        Err(Refusal::NotPossible)
+    );
+    all[0].layout = None;
+    all[0].part.staves[0].1.clear();
+    assert_eq!(
+        editor.run(&Command::SetParts(all)),
+        Err(Refusal::NotPossible)
+    );
     goes_both_ways(&mut editor, &before);
 }
 
@@ -198,8 +216,8 @@ fn breaks_outlive_the_measure_they_are_at() {
 fn what_is_moved_in_a_part_can_follow_the_score_again() {
     let mut editor = duo();
     write(&mut editor, 0, "C4:4 D4:4");
-    let parts = missing_parts(editor.document());
-    editor.run(&Command::AddParts(parts)).unwrap();
+    let all = generated(editor.document());
+    editor.run(&Command::SetParts(all)).unwrap();
     let before = Document::clone(editor.document());
     let entry = editor.document().pieces[0].entries().next().unwrap().2.id;
     let stem = Element::Stem(entry);
@@ -246,7 +264,7 @@ fn commands_that_go_to_a_layout_and_back_can_be_undone() {
     };
     let all = [
         name("A"),
-        Command::AddParts(missing_parts(&before)),
+        Command::SetParts(generated(&before)),
         name("Score"),
     ];
     editor.run_all(&all).unwrap();

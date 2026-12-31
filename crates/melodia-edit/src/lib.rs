@@ -48,7 +48,7 @@ pub use clip::Clip;
 pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};
 pub use editor::{Changed, Editor, State};
 pub use find::{entry_of, look_up};
-pub use pages::{LayoutEdit, NewPart, SystemEdit, missing_parts};
+pub use pages::{LayoutEdit, NewPart, PartEdit, SystemEdit, missing_parts, parts};
 pub use place::{Place, pitch_at};
 pub use region::{Corner, Extend, Region, Selection, Stretch};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};
