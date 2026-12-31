@@ -2,10 +2,11 @@
 //! `tests/finale_samples.rs` reads real files.
 
 use melodia_model::{
-    Alteration, Anchor, Beam, Clef, ClefSign, Duration, Dynamic, Element, ExpressionKind, Fraction,
-    GroupSymbol, Handle, Insert, Interval, Length, LineKind, LyricConnection, NoteValue, Offset,
-    PageHand, PageSide, PageTextKind, Piece, Pitch, Placement, Scope, Segment, ShowNumbers, Step,
-    SystemStart, TextContent, TimeSymbol, Tremolo, TupletNumber, timed,
+    AccidentalDisplay, Alteration, Anchor, Beam, Clef, ClefSign, Duration, Dynamic, Element,
+    ExpressionKind, Fraction, GroupSymbol, Handle, Insert, Interval, Length, LineKind,
+    LyricConnection, NoteValue, Offset, PageHand, PageSide, PageTextKind, Piece, Pitch, Placement,
+    Scope, Segment, ShowNumbers, Step, SystemStart, TextContent, TimeSymbol, Tremolo, TupletNumber,
+    timed,
 };
 use serde_json::{Value, json};
 
@@ -54,6 +55,12 @@ fn piece(import: &Import) -> &Piece {
     &import.document.pieces[0]
 }
 
+fn merge_new(target: &mut Value, more: Value) {
+    if let (Value::Object(target), Value::Object(more)) = (target, more) {
+        target.extend(more);
+    }
+}
+
 /// One layer of entries that follow each other.
 fn cell(measure: usize, entries: &Value) -> Value {
     json!({"staff": 1, "measure": measure, "layers": [{"layer": 1, "entries": entries}]})
@@ -82,6 +89,7 @@ fn notes_keep_their_pitch_and_time() {
             {"id": 8, "edu": 512, "at": [3, 8], "lasts": [1, 8], "rest": true},
             {"id": 9, "edu": 2048, "at": [1, 2], "lasts": [1, 2], "notes": [
                 {"id": 1, "pitch": [6, 4, -1], "accidental": true, "parentheses": true},
+                {"id": 2, "pitch": [3, 5, 1], "tie_from_nothing": true},
             ]},
         ]))]}),
     );
@@ -95,6 +103,8 @@ fn notes_keep_their_pitch_and_time() {
     assert_eq!(entries[0].notes[1].pitch, b_flat);
     assert_eq!(entries[0].notes[1].tie.unwrap().placement, Placement::Above);
     assert!(entries[1].is_rest());
+    let held = &entries[2].notes[1];
+    assert_eq!(held.accidental, AccidentalDisplay::Hidden);
     assert_eq!(losses(&import), []);
 }
 
@@ -296,6 +306,34 @@ fn a_piano_is_one_instrument_with_a_brace() {
 }
 
 #[test]
+fn a_group_can_be_for_some_measures_only() {
+    let group = |measures: Value| {
+        let mut group = json!({
+            "from_staff": 1, "to_staff": 2, "bracket": "bracket", "barlines": "through",
+            "name": [{"text": "Fl."}],
+        });
+        merge_new(&mut group, measures);
+        group
+    };
+    let import = read(
+        4,
+        &json!({
+            "staves": [{"id": 1, "clef": 0, "lines": 5}, {"id": 2, "clef": 0, "lines": 5}],
+            "instruments": [[1], [2]],
+            "groups": [
+                group(json!({"from_measure": 2, "to_measure": 3})),
+                group(json!({"from_measure": 1, "to_measure": 4})),
+            ],
+            "parts": [{"id": 0, "staves": [1, 2]}],
+        }),
+    );
+    let piece = piece(&import);
+    let shown = |measure| piece.groups_at(measure).count();
+    assert_eq!([0, 1, 2, 3].map(shown), [1, 2, 2, 1]);
+    assert_eq!(losses(&import), []);
+}
+
+#[test]
 fn a_clef_with_an_eight_sounds_lower() {
     let import = read(
         1,
@@ -366,6 +404,45 @@ fn marks_moved_by_hand_stay_where_they_were_put() {
 }
 
 #[test]
+fn distances_that_all_marks_have_are_not_moves() {
+    let notes: Vec<Value> = [[7, -16], [7, -16], [7, -10], [7, -76]]
+        .into_iter()
+        .zip(0..)
+        .map(|(offset, beat)| {
+            let mut note = quarter(5 + beat, beat);
+            note["articulations"] = json!([{"def": 1, "offset": offset, "above": true}]);
+            note
+        })
+        .chain([{
+            let mut note = quarter(9, 4);
+            note["articulations"] = json!([{"def": 1, "offset": [7, -16], "above": true}]);
+            note
+        }])
+        .collect();
+    let import = read(
+        1,
+        &json!({
+            "articulations": [{"id": 1, "main": {
+                "char": 46, "font": "Maestro", "glyph": "articStaccatoAbove", "code": 0xE4A2,
+            }}],
+            "cells": [cell(1, &json!(notes))],
+        }),
+    );
+    let marks: Vec<_> = piece(&import)
+        .entries()
+        .flat_map(|(_, _, entry)| &entry.articulations)
+        .collect();
+    let moves = &import.document.score().unwrap().adjustments;
+    let moved = |index: usize| moves.get(Element::Mark(marks[index].id), Handle::Whole);
+    assert_eq!([moved(0), moved(1), moved(4)], [None; 3]);
+    // Heights go down here, and up in Finale.
+    assert_eq!(moved(2).unwrap().y, Length::from_evpu(-6));
+    // So far that it is on the other side.
+    assert_eq!(moved(3), None);
+    assert_eq!(marks[3].placement, Placement::Below);
+}
+
+#[test]
 fn slurs_hold_on_to_their_notes_and_hairpins_to_a_time() {
     let import = read(
         1,
@@ -430,6 +507,7 @@ fn slurs_shaped_by_hand_keep_their_shape() {
             "shapes": [
                 slur(&json!({"curve": [455, -95, -440, -90]})),
                 slur(&json!({"curve_after_break": [100, 50, -100, 50]})),
+                slur(&json!({"curve": [455, -95, -440, 90]})),
             ],
         }),
     );
@@ -448,6 +526,8 @@ fn slurs_shaped_by_hand_keep_their_shape() {
     assert_eq!(moved(&lines[0], Handle::ControlEnd), evpu(-440, 90));
     // Only the shape after a line break is left out.
     assert_eq!(moved(&lines[1], Handle::ControlStart), None);
+    // One that crosses the line between its ends has no side.
+    assert_eq!(lines[2].placement, Placement::Auto);
     assert_eq!(losses(&import), [Loss::SlurShape]);
 }
 
@@ -605,6 +685,36 @@ fn measure_numbers_keep_their_look() {
     assert!(look.italic && !look.bold && !look.fixed_size);
 }
 
+#[test]
+fn the_look_of_the_document_is_kept() {
+    let import = read(
+        1,
+        &json!({"options": {
+            "lines": {
+                "staff_line": 192, "beam": 768, "beam_step": 1152, "slur_edges": 384, "slur_end": 64,
+                "reference_edu": 1024, "reference_width": 5376, "spacing_percent": 162,
+                "stem": -5, "grace_percent": 100_000,
+            },
+            "texts": {"lyric": {"font": "Garamond", "size": 11, "bold": true}},
+        }}),
+    );
+    let styles = &import.document.styles;
+    let usual = melodia_model::Styles::default();
+    assert_eq!(styles.engraving.staff_line, Length::from_evpu(3));
+    assert_eq!(styles.engraving.beam_gap, Length::from_evpu(6));
+    // 1 at the ends, and three quarters of the other 5 in the middle.
+    assert_eq!(styles.engraving.slur_middle, Length::from_units(64 + 240));
+    assert_eq!(styles.spacing.quarter, Length::from_evpu(84));
+    assert_eq!(styles.spacing.ratio, 162);
+    assert_eq!(styles.texts.lyrics.family.as_deref(), Some("Garamond"));
+    assert!(styles.texts.lyrics.bold);
+    // What is missing or absurd stays as it usually is.
+    assert_eq!(styles.engraving.hairpin, usual.engraving.hairpin);
+    assert_eq!(styles.engraving.stem, usual.engraving.stem);
+    assert_eq!(styles.engraving.grace_size, usual.engraving.grace_size);
+    assert_eq!(styles.texts.tempo, usual.texts.tempo);
+}
+
 /// The numbers come from a score and the pages that Finale made from it.
 #[test]
 fn the_helper_gives_distances_and_signs_as_printed() {
@@ -636,7 +746,9 @@ fn the_helper_gives_distances_and_signs_as_printed() {
     };
     let xml = [
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?><finale version=\"27.4\" \
-         xmlns=\"http://www.makemusic.com/2012/finale\"><others>\
+         xmlns=\"http://www.makemusic.com/2012/finale\"><options><lineCurveOptions>\
+         <staffLineWidth>192</staffLineWidth><legerFrontLength>6</legerFrontLength>\
+         <legerBackLength>8</legerBackLength></lineCurveOptions></options><others>\
          <pageSpec cmper=\"1\"><height>3168</height><width>2448</width><percent>65</percent>\
          <firstSystem>1</firstSystem><scaleContentOnly/></pageSpec>\
          <fontName cmper=\"1\"><name>Times New Roman</name></fontName>\
@@ -659,6 +771,9 @@ fn the_helper_gives_distances_and_signs_as_printed() {
         .read(crate::container::Kind::EnigmaXml, xml.into_bytes())
         .unwrap();
     let import = from_reader(&answer).unwrap();
+    let engraving = &import.document.styles.engraving;
+    assert_eq!(engraving.staff_line, Length::from_evpu(3));
+    assert_eq!(engraving.ledger_extension, Length::from_evpu(7));
     let layout = import.document.score().unwrap();
     assert_eq!(layout.texts[0].text.to_plain(), "\u{a9} 2013");
     let systems = layout.pieces.values().next().unwrap().systems.values();
@@ -679,9 +794,10 @@ fn linked_parts_have_their_own_staves() {
             "staves": [{"id": 1, "clef": 0, "lines": 5}, {"id": 2, "clef": 1, "lines": 5}],
             "instruments": [[1], [2]],
             "parts": [
-                {"id": 3, "name": "Cello", "staves": [2]},
-                {"id": 0, "name": "Score", "staves": [1, 2]},
+                {"id": 3, "name": "Cello", "staves": [2], "layout_known": true, "widths": [[2, 480]]},
+                {"id": 0, "name": "Score", "staves": [1, 2], "layout_known": true},
             ],
+            "measures": [{"id": 1, "width": 300}, {"id": 2, "width": 360}],
         }),
     );
     let [score, cello] = import.document.layouts.as_slice() else {
@@ -694,6 +810,15 @@ fn linked_parts_have_their_own_staves() {
     assert_eq!(staves(score), None);
     assert_eq!(staves(cello), Some(vec![piece(&import).staves[1].id]));
     assert_eq!(cello.name.to_plain(), "Cello");
+    let widths = |layout: &melodia_model::Layout| {
+        let widths = layout
+            .pieces
+            .values()
+            .flat_map(|in_piece| &in_piece.measure_widths);
+        widths.map(|(_, &width)| width).collect::<Vec<_>>()
+    };
+    assert_eq!(widths(score), [300, 360].map(Length::from_evpu));
+    assert_eq!(widths(cello), [300, 480].map(Length::from_evpu));
 }
 
 #[test]

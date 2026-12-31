@@ -1,12 +1,12 @@
 //! Checks on whole pages.
 
 use melodia_model::{
-    Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, ChordNote, ChordSymbol,
-    Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression, ExpressionKind,
-    Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle, LyricConnection,
-    LyricLine, MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout, Pitch, Placement,
-    Position, Scope, Segment, StaffGroup, Step, Syllable, SystemSettings, SystemStaff, SystemStart,
-    Tempo, Text, Tie,
+    Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam, ChordNote,
+    ChordSymbol, Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression,
+    ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
+    LyricConnection, LyricLine, MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout,
+    Pitch, Placement, Position, Scope, Segment, StaffGroup, Step, Syllable, SystemSettings,
+    SystemStaff, SystemStart, Tempo, Text, Tie,
 };
 
 use std::collections::BTreeSet;
@@ -396,6 +396,37 @@ fn strips_hold_the_whole_piece_on_one_line() {
 }
 
 #[test]
+fn rests_under_a_beam_stay_clear_of_it() {
+    let mut document = piano(1, &[NoteValue::N16th; 3]);
+    let staff = document.pieces[0].staves[0].id;
+    let entries = &mut document.pieces[0].measures[0].staff_mut(staff).layers[0].first;
+    for entry in entries.iter_mut() {
+        entry.notes[0].pitch = pitch(Step::C, 6);
+        entry.beam = Beam::Join;
+    }
+    entries[0].beam = Beam::Break;
+    entries[1].notes.clear();
+    let (first, rest) = (entries[0].id, entries[1].id);
+    let pages = layout(&document);
+    let bars = of(&pages, Element::Beam(first));
+    // One beam from note to note, and a stub at each of them.
+    assert_eq!(bars.len(), 3);
+    let top = |bar: &&Instruction| match &bar.shape {
+        Shape::Fill(steps) => match steps[0] {
+            PathStep::Move(at) => at.y,
+            _ => panic!("a beam starts with a point"),
+        },
+        _ => panic!("a beam is filled"),
+    };
+    let beam = bars.iter().map(top).min().unwrap();
+    let Shape::Glyphs(run) = &of(&pages, Element::Entry(rest))[0].shape else {
+        panic!("a rest is a symbol");
+    };
+    let low = run.glyphs[0].at.y;
+    assert!(low < beam, "{low:?} {beam:?}");
+}
+
+#[test]
 fn slurs_keep_the_shape_that_was_made_by_hand() {
     let mut document = piano(1, &[NoteValue::Quarter; 4]);
     // Moves are measured at full size.
@@ -429,8 +460,8 @@ fn slurs_keep_the_shape_that_was_made_by_hand() {
     };
     let moves = &mut document.layouts[0].adjustments;
     moves.set(element, Handle::Start, by(0, 24));
-    moves.set(element, Handle::ControlStart, by(50, 200));
-    moves.set(element, Handle::ControlEnd, by(-90, 240));
+    moves.set(element, Handle::ControlStart, by(512, 200));
+    moves.set(element, Handle::ControlEnd, by(-256, 240));
     let [start, first, second, end] = edge(&document);
     let near = |a: Point, b: Point| {
         // The ends and the middle of the line have a thickness.
@@ -442,8 +473,22 @@ fn slurs_keep_the_shape_that_was_made_by_hand() {
     };
     near(start, automatic[0].moved(by(0, 24)));
     near(end, automatic[3]);
-    near(first, start.moved(by(50, 200)));
-    near(second, end.moved(by(-90, 240)));
+    // The start is lower than the end, so the controls lean with the line
+    // between them: 512 is a quarter of its length, and 256 an eighth.
+    let side = |a: Length, b: Length| f64::from((b - a).units());
+    let (dx, dy) = (side(start.x, end.x), side(start.y, end.y));
+    assert!(dy < 0.0);
+    let from = |point: Point, share: f64, away: f64| {
+        let away = away * 64.0 / dx.hypot(dy);
+        #[expect(clippy::cast_possible_truncation, reason = "a page is small")]
+        let length = |units: f64| Length::from_units(units.round() as i32);
+        point.moved(Offset {
+            x: length(share * dx - away * dy),
+            y: length(share * dy + away * dx),
+        })
+    };
+    near(first, from(start, 0.25, 200.0));
+    near(second, from(end, -0.125, 240.0));
 }
 
 #[test]
@@ -568,6 +613,7 @@ fn barlines_run_through_the_outer_one_of_nested_groups() {
             joined_barlines: true,
             name: Text::default(),
             short_name: Text::default(),
+            measures: None,
         };
         document.pieces[0].groups.push(group);
     }

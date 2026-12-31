@@ -3,6 +3,7 @@
 mod marks;
 mod measures;
 mod music;
+mod options;
 mod pages;
 mod staves;
 mod symbols;
@@ -34,6 +35,7 @@ struct Importer<'a> {
     measures: Vec<MeasurePlace>,
     staves: HashMap<i64, StaffId>,
     entries: HashMap<i64, EntryId>,
+    usual: music::Usual,
 }
 
 #[derive(Clone, Copy)]
@@ -71,24 +73,14 @@ pub(crate) fn import(score: &Score) -> Import {
         measures: Vec::new(),
         staves: HashMap::new(),
         entries: HashMap::new(),
+        usual: music::Usual::new(score),
         ids,
     };
     let mut styles = Styles::default();
     if let Some(font) = text::smufl_font(&score.options.music_font) {
         font.clone_into(&mut styles.music_font);
     }
-
-    if let Some(region) = score.number_regions.iter().find(|region| !region.hidden) {
-        let look = &mut styles.texts.measure_number;
-        if region.size > 0 {
-            look.size = text::points(region.size);
-            look.fixed_size = region.absolute;
-            (look.bold, look.italic) = (region.bold, region.italic);
-        }
-        if !region.font.is_empty() {
-            look.family = Some(region.font.clone());
-        }
-    }
+    options::apply(&score.options, &score.number_regions, &mut styles);
 
     importer.clefs();
     importer.measures(&mut piece);

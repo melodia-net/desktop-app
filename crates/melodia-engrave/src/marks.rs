@@ -535,7 +535,7 @@ fn draw_tuplet(
 }
 
 /// The size of the numbers of tuplets.
-pub(crate) const TUPLET_SIZE: u16 = 95;
+pub(crate) const TUPLET_SIZE: u16 = 78;
 
 /// The digits that a tuplet shows.
 pub(crate) fn tuplet_symbols(tuplet: &Tuplet) -> Vec<char> {

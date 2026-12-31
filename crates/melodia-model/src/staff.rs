@@ -227,6 +227,10 @@ pub struct StaffGroup {
     /// The name before later systems.
     #[serde(default, skip_serializing_if = "is_default")]
     pub short_name: Text,
+    /// The first and last measure of the systems that have it, when it is not
+    /// there in the whole piece. A system counts by its first measure.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub measures: Option<(MeasureId, MeasureId)>,
 }
 
 /// What joins a group of staves at the left.
