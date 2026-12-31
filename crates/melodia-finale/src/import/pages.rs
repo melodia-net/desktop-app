@@ -1,0 +1,263 @@
+use std::collections::BTreeMap;
+
+use melodia_model::{
+    Insert, Layout, Length, Margins, PageFormat, PageSide, PageText, PageTextKind, Piece,
+    PieceLayout, StaffId, SystemSettings, SystemStaff, SystemStart, TextContent,
+};
+
+use super::{Importer, evpu, offset, small, units};
+use crate::Loss;
+use crate::exchange::{self, Page, Part};
+
+impl Importer<'_> {
+    /// The score and the linked parts.
+    pub(super) fn layouts(&mut self, piece: &mut Piece, score: Layout) -> Vec<Layout> {
+        let mut parts: Vec<&Part> = self.score.parts.iter().collect();
+        // The score is number 0 and comes first.
+        parts.sort_by_key(|part| part.id != 0);
+        if parts.first().is_none_or(|part| part.id != 0) {
+            return vec![score];
+        }
+        let mut layouts = Vec::new();
+        for part in parts {
+            let mut layout = if part.id == 0 {
+                score.clone()
+            } else {
+                Layout::new(self.ids.next(), part.name.as_str())
+            };
+            self.layout(part, piece, &mut layout);
+            layouts.push(layout);
+        }
+        layouts[0].adjustments = std::mem::take(&mut self.adjustments);
+        name_the_piece(piece, &mut layouts[0]);
+        layouts
+    }
+
+    fn layout(&mut self, part: &Part, piece: &Piece, layout: &mut Layout) {
+        layout.concert_pitch = !self.score.options.written_pitch;
+        let staves: Vec<StaffId> = part
+            .staves
+            .iter()
+            .filter_map(|&staff| self.staff(staff))
+            .collect();
+        let mut in_piece = PieceLayout::default();
+        if !staves.is_empty() && staves.len() != piece.staves.len() {
+            in_piece.staves = Some(staves.clone());
+        }
+        let size = part.systems.first().map_or(100, |system| system.percent);
+        let size = size.clamp(1, 1000);
+        self.page_format(part, size, layout);
+        if part.layout_known {
+            in_piece.systems = self.systems(part, &staves, size);
+        }
+        layout.pieces.insert(piece.id, in_piece);
+        self.page_texts(part, layout);
+    }
+
+    fn page_format(&self, part: &Part, size: i64, layout: &mut Layout) {
+        let Some(first) = part.pages.first() else {
+            return;
+        };
+        let facing = self.score.options.facing_pages;
+        // The first page is a right page. The second shows what left pages have,
+        // and the third what right pages have without a title.
+        let later = part.pages.get(if facing { 2 } else { 1 });
+        let right = margins(later.unwrap_or(first));
+        let left = part.pages.get(1).filter(|_| facing).map(margins);
+        let first_top = units(first.top);
+        layout.page = PageFormat {
+            width: units(first.width),
+            height: units(first.height),
+            margins: right,
+            left_pages: left.filter(|left| *left != right),
+            first_page_top: (first_top != right.top).then_some(first_top),
+            size: small(size),
+            first_indent: Length::ZERO,
+        };
+    }
+
+    fn systems(
+        &self,
+        part: &Part,
+        staves: &[StaffId],
+        page_size: i64,
+    ) -> BTreeMap<melodia_model::MeasureId, SystemSettings> {
+        let mut result = BTreeMap::new();
+        let starts_page = |system: i64| {
+            let mut pages = part.pages.iter();
+            pages.any(|page| page.first_system == Some(system))
+        };
+        let mut above = None;
+        for system in &part.systems {
+            let Some(&index) = self.places.get(&system.from_measure) else {
+                continue;
+            };
+            let new_page = starts_page(system.id);
+            // The space below one system and that above the next lie together.
+            let before = above.filter(|_| !new_page).unwrap_or(0);
+            above = Some(system.below);
+            let top = system.staves.first().map_or(0, |&[_, top, _]| top);
+            let mut settings = SystemSettings {
+                start: if new_page {
+                    SystemStart::Page
+                } else {
+                    SystemStart::System
+                },
+                locked: true,
+                indent_left: (system.left != 0).then(|| units(system.left)),
+                indent_right: (system.right != 0).then(|| units(system.right)),
+                distance: Some(units(before.saturating_add(system.above))),
+                size: (system.percent != page_size).then(|| {
+                    small((system.percent.clamp(1, 1000) * 100 + page_size / 2) / page_size)
+                }),
+                staves: BTreeMap::new(),
+            };
+            for &[staff, distance, _] in &system.staves {
+                if let Some(staff) = self.staff(staff) {
+                    let distance = (distance != top).then(|| units(distance.saturating_sub(top)));
+                    let visible = None;
+                    settings
+                        .staves
+                        .insert(staff, SystemStaff { distance, visible });
+                }
+            }
+            // Finale leaves out empty staves where that was asked for.
+            for &staff in staves {
+                settings.staves.entry(staff).or_insert(SystemStaff {
+                    distance: None,
+                    visible: Some(false),
+                });
+            }
+            settings
+                .staves
+                .retain(|_, staff| *staff != SystemStaff::default());
+            result.insert(self.measures[index].id, settings);
+        }
+        result
+    }
+
+    fn page_texts(&mut self, part: &Part, layout: &mut Layout) {
+        let space = layout.page.height - layout.page.margins.top - layout.page.margins.bottom;
+        for source in &part.texts {
+            if source.hidden {
+                continue;
+            }
+            let text = self.text(&source.text);
+            if text.runs.is_empty() {
+                continue;
+            }
+            let mirrored = source.right_page_horizontal.as_deref();
+            let side = match (
+                source.horizontal.as_str(),
+                mirrored,
+                source.pages.as_deref(),
+            ) {
+                ("left", Some("right"), _)
+                | ("left", _, Some("even"))
+                | ("right", _, Some("odd")) => PageSide::Outside,
+                ("right", Some("left"), _)
+                | ("right", _, Some("even"))
+                | ("left", _, Some("odd")) => PageSide::Inside,
+                ("center", _, _) => PageSide::Centre,
+                ("right", _, _) => PageSide::Right,
+                _ => PageSide::Left,
+            };
+            let mut moved = offset(source.offset);
+            if source.vertical == "center" {
+                moved.y += space / 2;
+            }
+            let first_page = small::<u32>(source.from_page).max(1);
+            let placed = PageText {
+                id: self.ids.next(),
+                kind: kind(&text),
+                text,
+                first_page,
+                last_page: source
+                    .to_page
+                    .map(|page| small::<u32>(page).max(first_page)),
+                side,
+                bottom: source.vertical == "bottom",
+                from_edge: source.from_page_edge_x || source.from_page_edge_y,
+                offset: moved,
+            };
+            if source.pages.is_some() {
+                // Books have one text for left pages and one for right pages. That
+                // is a single text here, at the outer or inner side.
+                let mut others = layout.texts.iter_mut();
+                let twin = others.find(|other| {
+                    let same = other.text == placed.text && other.bottom == placed.bottom;
+                    same && other.side == placed.side && other.last_page == placed.last_page
+                });
+                if let Some(twin) = twin {
+                    twin.first_page = twin.first_page.min(placed.first_page);
+                    continue;
+                }
+                let other = |text: &&exchange::PageText| {
+                    text.pages.is_some() && text.pages != source.pages && !text.hidden
+                };
+                if !part.texts.iter().any(|text| other(&text)) {
+                    self.lose(Loss::PageText);
+                }
+            }
+            layout.texts.push(placed);
+        }
+    }
+}
+
+fn margins(page: &Page) -> Margins {
+    Margins {
+        top: units(page.top),
+        bottom: units(page.bottom),
+        left: units(page.left),
+        right: units(page.right),
+    }
+}
+
+fn kind(text: &melodia_model::Text) -> PageTextKind {
+    let mut inserts = text.runs.iter().filter_map(|run| match run.content {
+        TextContent::Insert(insert) => Some(insert),
+        _ => None,
+    });
+    match inserts.next() {
+        Some(Insert::Title) => PageTextKind::Title,
+        Some(Insert::Subtitle) => PageTextKind::Subtitle,
+        Some(Insert::Composer | Insert::Arranger) => PageTextKind::Composer,
+        Some(Insert::Lyricist) => PageTextKind::Lyricist,
+        Some(Insert::Copyright) => PageTextKind::Copyright,
+        Some(Insert::PageNumber | Insert::PageCount) => PageTextKind::PageNumber,
+        Some(Insert::LayoutName) => PageTextKind::RunningHead,
+        None => PageTextKind::Other,
+    }
+}
+
+/// Older files only have the title as text on the first page. The largest text
+/// in the middle of its top is taken for it.
+fn name_the_piece(piece: &mut Piece, score: &mut Layout) {
+    let largest = |text: &PageText| {
+        let sizes = text.text.runs.iter().filter_map(|run| run.style.size);
+        sizes.max().unwrap_or_default()
+    };
+    let has_title = score
+        .texts
+        .iter()
+        .any(|text| text.kind == PageTextKind::Title);
+    if !piece.info.title.is_empty() || has_title {
+        return;
+    }
+    let title = score
+        .texts
+        .iter_mut()
+        .filter(|text| {
+            let on_first_page_only = text.first_page == 1 && text.last_page == Some(1);
+            let at_top = text.side == PageSide::Centre && !text.bottom;
+            // Smaller than 14 points is no title.
+            on_first_page_only && at_top && largest(text) >= evpu(14 * 4)
+        })
+        // Of two with one size, the first.
+        .rev()
+        .max_by_key(|text| largest(text));
+    if let Some(title) = title {
+        title.kind = PageTextKind::Title;
+        piece.info.title = title.text.to_plain().trim().to_owned();
+    }
+}

@@ -62,7 +62,7 @@ Internal positions use 1/64 EVPU, the same unit that Finale uses for its finest 
 
 Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, Leland and **Finale Maestro**. MakeMusic released its Finale fonts under the Open Font License, so scores can keep the look Finale users know. The handwritten Finale Jazz and Broadway are available under the same licence.
 
-### Interface: egui **(to prove)**
+### Interface: egui
 
 | Toolkit | Version | Licence | For | Against |
 | --- | --- | --- | --- | --- |
@@ -73,7 +73,17 @@ Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, L
 | GPUI | 0.3.0 | Apache | Very fast; powers the Zed editor | Young outside Zed; accessibility was unreleased when last surveyed |
 | Xilem | 0.5.0 | Apache | Promising | Still experimental |
 
-The score area is our own renderer in every case, so the toolkit only draws what surrounds it. Before we commit, milestone 0 builds one real palette, one dense Finale-style dialog and a 100-page scrolling score. egui must pass on Windows with the Narrator screen reader, French accented input, 100 to 200% display scaling and two monitors. If it fails, Tauri is the fallback and the core does not change.
+The score area is our own renderer in every case, so the toolkit only draws what surrounds it. If egui ever stops being good enough, Tauri is the fallback and the core does not change.
+
+We tried egui before committing to it, with real tool palettes, a dialog as dense as Finale's Document Options and a 100-page orchestral score. `cargo run -- --interface-proof` opens it.
+
+| Question | Result |
+| --- | --- |
+| Is scrolling smooth? | Yes. The processor needs about 1 ms of the 16.7 ms that a frame may take, and 4 ms while zooming on a 4K screen. The score is made up, and the graphics card's time is not measured |
+| Do screen readers get enough? | Yes, as far as a program can check. On Windows, every change finds, reads and presses controls through UI Automation, as Narrator does. Nobody has listened to Narrator itself yet |
+| Do accented letters arrive? | Yes. Every change types é and ê on a French Windows keyboard, and switches keyboards. Ctrl+Alt with a letter needed a fix of ours, in `melodia-desktop` |
+| Does it work without a mouse? | Yes, palettes and dialogs included |
+| Does it fit small and large screens? | Yes in tests at different sizes and scales. Real Windows scaling and a second monitor of another scale still need a person to look |
 
 The look is new: our own name, icons and artwork. What stays familiar is how it works: the tool palettes, Simple Entry and Speedy Entry, the keyboard shortcuts, the names of menus and dialogs, Scroll View, Page View and Studio View.
 
@@ -106,7 +116,11 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 
 **Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices.
 
-**Finale files.** [finale-mus-reader](https://github.com/openmusx/finale-mus-reader) (MIT) says it reads `.mus` files from Finale 1 to 2012, with ossias the only score content it does not yet read. [musxdom](https://github.com/openmusx/musxdom) and [denigma](https://github.com/openmusx/denigma) (both MIT) cover `.musx` and already run in browsers. We read their document model directly rather than converting through MusicXML, because that keeps manual positions, page layout and staff styles. The reader runs in its own process, since it is C++ and opens files from anywhere. The first tests use the MIT-licensed sample files in finale-mus-reader. They have not yet been tried here on real scores **(to prove)**.
+**Finale files.** [finale-mus-reader](https://github.com/openmusx/finale-mus-reader) (MIT) says it reads `.mus` files from Finale 1 to 2012, with ossias the only score content it does not yet read. [musxdom](https://github.com/openmusx/musxdom) and [denigma](https://github.com/openmusx/denigma) (both MIT) cover `.musx` and already run in browsers. We read their document model directly rather than converting through MusicXML, because that keeps manual positions, page layout and staff styles.
+
+The C++ is a small helper program, `melodia-finale-reader`, in `crates/melodia-finale/reader`. It gets a file on its standard input and answers with JSON on its standard output. It has a memory limit and a time limit, and it opens no files itself, so a damaged file can stop the helper but not Melodia. Rust unpacks `.musx`, runs the helper and turns the answer into the model. What does not fit the model is counted in a report.
+
+Every one of about 1,100 sample files in finale-mus-reader can be read, from Finale 1 to 27. In the 547 that exist both as `.mus` and as Finale 27's own conversion, all pitches and times are the same. Those files are tiny, so 62 full-length scores by one composer were tried too, from solo parts to an orchestral score of 37,000 notes. All of them open, no note is missing, and every note starts when it does in Finale. How they look on the page is still **(to prove)**. Known gaps: the hand-made curves of slurs become automatic, ossias and older page layouts are not read from `.mus`, and drawn shapes, fretboards and changes made only in a linked part are not brought over yet.
 
 ### Print and PDF
 
@@ -191,7 +205,7 @@ Pages accepts SHA-256 repositories, so the website is published straight from `w
 | --- | --- |
 | Engraving takes longer than anything else | It starts first and has its own tests. The viewer in milestone 1 proves it on real scores |
 | The Finale readers miss something | Try real files in milestone 0, and report or fix problems upstream |
-| egui does not feel good enough | Milestone 0 test, with the fallback above |
+| egui does not feel good enough on real computers | The interface proof passed its tests. Someone still has to try Narrator, screen scaling and two monitors on Windows. Tauri is the fallback |
 | GitHub changes the SHA-256 preview | Regular mirror backup |
 
 ## Finale itself

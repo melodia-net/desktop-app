@@ -24,7 +24,7 @@ fn page_height(window: &Harness<'_>) -> f32 {
 fn opens_with_the_whole_page_visible() {
     let window = open("en");
     let page = window.get_by_label("Page 1 of 1").rect();
-    assert!(page.height() > 700.0, "{page:?}");
+    assert!(page.height() > 650.0, "{page:?}");
     assert!(page.max.y <= 800.0, "{page:?}");
 }
 

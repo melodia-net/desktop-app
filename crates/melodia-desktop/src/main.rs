@@ -3,7 +3,10 @@
 // Without this, Windows opens a console behind the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod keyboard;
+
 use eframe::egui;
+use winit::event_loop::EventLoop;
 
 struct Desktop(melodia_app::App);
 
@@ -14,6 +17,8 @@ impl eframe::App for Desktop {
 }
 
 fn main() -> eframe::Result {
+    // Opens a made-up score to try unfinished parts of the interface with.
+    let proof = std::env::args().any(|argument| argument == "--interface-proof");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(melodia_app::NAME)
@@ -24,15 +29,21 @@ fn main() -> eframe::Result {
             .with_icon(egui::IconData::default()),
         ..Default::default()
     };
-    eframe::run_native(
+    let events = EventLoop::with_user_event().build()?;
+    let window = eframe::create_native(
         melodia_app::NAME,
         options,
-        Box::new(|creation| {
+        Box::new(move |creation| {
             let languages: Vec<String> = sys_locale::get_locales().collect();
-            Ok(Box::new(Desktop(melodia_app::App::new(
-                &creation.egui_ctx,
-                &languages,
-            ))))
+            let start = if proof {
+                melodia_app::App::interface_proof
+            } else {
+                melodia_app::App::new
+            };
+            Ok(Box::new(Desktop(start(&creation.egui_ctx, &languages))))
         }),
-    )
+        &events,
+    );
+    events.run_app(&mut keyboard::NamedKeys(window))?;
+    Ok(())
 }
