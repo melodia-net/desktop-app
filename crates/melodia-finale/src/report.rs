@@ -105,9 +105,6 @@ pub enum Loss {
     ShapeExpression,
     /// The frame around a text was left out.
     Enclosure,
-    /// The shape that was made by hand for a slur over two systems became
-    /// automatic.
-    SlurShape,
     /// A line or its text could not be drawn as it was.
     Line,
     /// Part of a chord symbol was left out.

@@ -591,11 +591,15 @@ fn slurs_shaped_by_hand_keep_their_shape() {
     assert_eq!(moved(&lines[0], Handle::Start), evpu(0, 12));
     assert_eq!(moved(&lines[0], Handle::ControlStart), evpu(455, 95));
     assert_eq!(moved(&lines[0], Handle::ControlEnd), evpu(-440, 90));
-    // Only the shape after a line break is left out.
+    // The shape after a line break belongs to the second part.
     assert_eq!(moved(&lines[1], Handle::ControlStart), None);
+    let second = Element::Line(lines[1].id, Segment(1));
+    let moves = &import.document.score().unwrap().adjustments;
+    let shape = moves.get(second, Handle::ControlStart).unwrap();
+    assert_eq!(shape.y, Length::from_evpu(-50));
     // One that crosses the line between its ends has no side.
     assert_eq!(lines[2].placement, Placement::Auto);
-    assert_eq!(losses(&import), [Loss::SlurShape]);
+    assert_eq!(losses(&import), []);
 }
 
 #[test]

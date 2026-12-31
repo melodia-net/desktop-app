@@ -454,6 +454,8 @@ exchange! {
         at: Time,
         entry: Option<i64>,
         offset: Option<Offset>,
+        /// The same where the line stops at the end of a system, or goes on.
+        break_offset: Option<Offset>,
     }
     struct CustomLine {
         style: String,

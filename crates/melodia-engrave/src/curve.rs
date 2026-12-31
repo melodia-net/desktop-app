@@ -1,6 +1,6 @@
 //! The shapes of slurs and ties.
 
-use melodia_model::{Element, Handle, Length, Offset};
+use melodia_model::{Element, Handle, Length, Offset, Segment};
 
 use crate::bar::Context;
 use crate::ink::{Profile, sp};
@@ -37,22 +37,56 @@ pub(crate) struct ByHand {
     control_end: Option<Offset>,
 }
 
+/// Which part of a curve is drawn, as it can go on in the next system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CurvePart {
+    Whole,
+    First,
+    Middle,
+    Last,
+}
+
 impl ByHand {
-    /// What was done to a slur or tie in a layout. The controls only count for
-    /// a curve that `is_whole`, because they were made for that.
-    pub(crate) fn new(context: &Context<'_>, element: Element, is_whole: bool) -> Self {
-        let get = |handle| context.document.adjustment(context.layout, element, handle);
-        let controls = [Handle::ControlStart, Handle::ControlEnd].map(get);
+    /// What was done to a part of a slur, a tie or another line in a layout.
+    pub(crate) fn new(context: &Context<'_>, element: Element, part: CurvePart) -> Self {
+        let get = |handle| context.by_hand(element, handle);
+        let first = match element {
+            Element::Line(id, _) => Element::Line(id, Segment(0)),
+            other => other,
+        };
+        let own = match part {
+            CurvePart::Whole => Self {
+                start: get(Handle::Start),
+                end: get(Handle::End),
+                control_start: get(Handle::ControlStart),
+                control_end: get(Handle::ControlEnd),
+            },
+            CurvePart::First => Self {
+                start: get(Handle::Start),
+                end: get(Handle::EndAtBreak),
+                control_start: get(Handle::ControlStartAtBreak),
+                control_end: get(Handle::ControlEndAtBreak),
+            },
+            CurvePart::Middle => Self::default(),
+            CurvePart::Last => Self {
+                start: get(Handle::Start),
+                end: get(Handle::End).or_else(|| context.by_hand(first, Handle::End)),
+                control_start: get(Handle::ControlStart),
+                control_end: get(Handle::ControlEnd),
+            },
+        };
         // Controls at the ends would make a straight line. A part has them there
         // to take back the shape that the curve has in the score.
+        let controls = [own.control_start, own.control_end];
         let zero = Offset::default();
-        let is_shaped = is_whole && controls.iter().flatten().any(|&by| by != zero);
-        let [control_start, control_end] = controls.map(|by| by.filter(|_| is_shaped));
-        Self {
-            start: get(Handle::Start),
-            end: get(Handle::End),
-            control_start,
-            control_end,
+        if controls.iter().flatten().any(|&by| by != zero) {
+            own
+        } else {
+            Self {
+                control_start: None,
+                control_end: None,
+                ..own
+            }
         }
     }
 
@@ -66,12 +100,6 @@ impl ByHand {
 const PARTS: i32 = 32;
 
 impl Curve {
-    /// How thick it is in the middle: short curves are lighter.
-    pub(crate) fn thickness(&self, full: Length) -> Length {
-        let width = (self.end.x - self.start.x).clamp(sp(300), sp(900));
-        full.scale(2, 3) + (full / 3).scale((width - sp(300)).units(), sp(600).units())
-    }
-
     /// A curve that rises to `height` above the line between its ends, or below
     /// it. The controls are `inset` hundredths of the width from the ends.
     pub(crate) fn new(start: Point, end: Point, height: Length, above: bool, inset: i32) -> Self {

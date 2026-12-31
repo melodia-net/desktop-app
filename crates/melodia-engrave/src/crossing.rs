@@ -1,7 +1,7 @@
 //! Beams and chords that reach from one staff to another.
 
 use melodia_model::{
-    Anchor, Element, Engraving, EntryId, Length, LineKind, Placement, Segment, StaffId,
+    Anchor, Element, Engraving, EntryId, Handle, Length, LineKind, Placement, Segment, StaffId,
 };
 use melodia_text::smufl;
 
@@ -9,7 +9,7 @@ use crate::Point;
 use crate::bar::{Crossing, Member};
 use crate::beam::{self, Slope};
 use crate::chord::{Chord, ChordStem};
-use crate::curve::{ByHand, Curve, slur_height};
+use crate::curve::{ByHand, Curve, CurvePart, slur_height};
 use crate::ink::{Ink, Rect, sp, symbol_advance, symbol_box, y_of};
 use crate::marks::{self, SlurEnd};
 use crate::page::Size;
@@ -147,6 +147,7 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, size: Size) {
         }
     }
     draw_slurs(score, system, size);
+    draw_ties(score, system, size);
 }
 
 fn draw_beam(score: &Score<'_>, system: &mut System<'_>, parts: &[Vec<Part>], ink: &mut Ink) {
@@ -175,12 +176,16 @@ fn draw_beam(score: &Score<'_>, system: &mut System<'_>, parts: &[Vec<Part>], in
         let more = i32::from(beams.saturating_sub(1));
         engraving.beam + (engraving.beam + engraving.beam_gap) * more
     };
-    let slope = if is_between {
+    let mut slope = if is_between {
         let most = stems.iter().map(|stem| stem.beams).max().unwrap_or(1);
         between(&stems, &tips, stack(most), engraving)
     } else {
         beam::place_on(&stems, up, (size, false), engraving)
     };
+    if let Some(first) = chords.first() {
+        let element = Element::Beam(first.entry.id);
+        slope.follow(|handle| score.context.by_hand(element, handle));
+    }
     let entries: Vec<&Chord<'_>> = chords.iter().collect();
     let areas = if stems.len() > 1 {
         draw_bars(&stems, &entries, (slope, up), engraving, ink)
@@ -198,6 +203,12 @@ fn draw_beam(score: &Score<'_>, system: &mut System<'_>, parts: &[Vec<Part>], in
             ..tip.stem
         };
         chord.stem = Some(own);
+        let end = score
+            .context
+            .by_hand(Element::Stem(chord.entry.id), Handle::End);
+        if let (Some(stem), Some(by)) = (&mut chord.stem, end) {
+            stem.tip += by.y;
+        }
         let mut stem_ink = Ink::default();
         chord.draw_late_stem(engraving, tip.x, &mut stem_ink);
         ink.append(stem_ink, Length::ZERO, tip.top);
@@ -290,13 +301,63 @@ fn draw_slurs(score: &Score<'_>, system: &mut System<'_>, size: Size) {
             }
         };
         let element = Element::Line(line.id, Segment(0));
-        let by_hand = ByHand::new(context, element, true);
+        let by_hand = ByHand::new(context, element, CurvePart::Whole);
         let start = point(start, true).moved(by_hand.start.unwrap_or_default());
         let end = point(end, false).moved(by_hand.end.unwrap_or_default());
         let height = slur_height((end.x - start.x).max(sp(100)));
         let mut curve = Curve::new(start, end, height, above, 25);
         curve.shape(&by_hand);
         marks::ink_slur(&mut system.ink, &curve, element, style, engraving);
+    }
+}
+
+/// Draws the ties from one staff to another.
+fn draw_ties(score: &Score<'_>, system: &mut System<'_>, size: Size) {
+    let engraving = score.context.engraving();
+    let mut curves = Vec::new();
+    for (index, staff) in system.staves.iter().enumerate() {
+        for note in staff.notes.iter().filter(|_| staff.size() == size) {
+            for (number, head) in note.chord.heads.iter().enumerate() {
+                let target = score.context.ties.get(&head.note.id);
+                let (Some(tie), Some(&target)) = (head.note.tie, target) else {
+                    continue;
+                };
+                if marks::head_on(staff, target).is_some() {
+                    continue;
+                }
+                let others = system.staves.iter().enumerate();
+                let mut others = others.filter(|(other, _)| *other != index);
+                let found = others.find_map(|(_, other)| {
+                    let (place, number) = marks::head_on(other, target)?;
+                    Some((other, place, place.chord.heads.get(number)?))
+                });
+                let Some((other, after, last)) = found else {
+                    continue;
+                };
+                let above = match tie.placement {
+                    Placement::Auto => marks::tie_side(note, number, note.chord.heads.len()),
+                    side => side == Placement::Above,
+                };
+                let gap = sp(20);
+                let start = Point {
+                    x: note.x + note.chord.x + head.x + note.chord.head_width() + gap,
+                    y: staff.top + y_of(head.position),
+                };
+                let end = Point {
+                    x: after.x + after.chord.x + last.x - gap,
+                    y: other.top + y_of(last.position),
+                };
+                let height = slur_height((end.x - start.x).max(sp(100))) * 2 / 3;
+                let element = Element::Tie(head.note.id, Segment(0));
+                let mut curve = Curve::new(start, end, height, above, 25);
+                curve.follow(&ByHand::new(&score.context, element, CurvePart::Whole));
+                curves.push((element, curve));
+            }
+        }
+    }
+    for (element, curve) in curves {
+        let outline = curve.outline(engraving.tie_middle, engraving.tie_end);
+        system.ink.fill(Some(element), outline);
     }
 }
 

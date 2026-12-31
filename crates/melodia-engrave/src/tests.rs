@@ -3,11 +3,12 @@
 use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam, ChordNote,
     ChordSymbol, Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression,
-    ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
-    LyricConnection, LyricLine, LyricPlace, LyricSide, MeasureId, MeasureText, Note, NoteId,
-    NoteValue, NumberRegion, NumberedStaves, Offset, PageHand, PieceLayout, Pitch, Placement,
-    Position, Scope, Segment, ShowNumbers, StaffGroup, Step, Stroke, Syllable, SystemSettings,
-    SystemStaff, SystemStart, Tempo, Text, Tie, TimeSignature,
+    ExpressionKind, FermataLength, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind,
+    LineStyle, LyricConnection, LyricLine, LyricPlace, LyricSide, MeasureId, MeasureSpacing,
+    MeasureText, Notation, Note, NoteId, NoteValue, NumberRegion, NumberedStaves, Offset, PageHand,
+    PieceLayout, Pitch, Placement, Position, Scope, Segment, ShowNumbers, SpacingBy,
+    StaffAttributeChanges, StaffGroup, StaffStyle, Step, Stroke, StyleRegion, Syllable,
+    SystemSettings, SystemStaff, SystemStart, Tempo, Text, Tie, TimeSignature,
 };
 
 use std::collections::BTreeSet;
@@ -156,6 +157,39 @@ fn measures_share_a_line_by_their_set_widths() {
         assert!(area.moments.is_sorted_by(|a, b| a.1 < b.1));
         assert!(area.moments[3].1 < area.bottom_right.x);
     }
+}
+
+#[test]
+fn notes_are_spaced_by_their_length_by_beats_or_by_time() {
+    use NoteValue::{Eighth, N16th, Quarter};
+    let mut document = piano(1, &[Quarter, Eighth, Eighth, Quarter, N16th, N16th, Eighth]);
+    let notes = first_entries(&document, 0);
+    let (piece, measure) = (document.pieces[0].id, document.pieces[0].measures[0].id);
+    let mut places = |by| {
+        let spacing = MeasureSpacing { by, percent: 100 };
+        let mut own = PieceLayout::default();
+        own.spacing.insert(measure, spacing);
+        document.layouts[0].pieces.insert(piece, own);
+        let pages = layout(&document);
+        let x = |note: &(EntryId, NoteId)| match &of(&pages, Element::Note(note.1))[0].shape {
+            Shape::Glyphs(run) => run.glyphs[0].at.x,
+            _ => panic!("a note is a symbol"),
+        };
+        notes.iter().map(x).collect::<Vec<_>>()
+    };
+    let near = |a: Length, b: Length| (a - b).abs() < Length::from_evpu(2);
+    // A quarter, and the first of two eighths.
+    let two = |at: &[Length]| (at[1] - at[0], at[2] - at[1]);
+    let (quarter, eighth) = two(&places(SpacingBy::Notes));
+    assert!(eighth < quarter && quarter < eighth * 2);
+    let at = places(SpacingBy::Time);
+    let (quarter, eighth) = two(&at);
+    assert!(near(quarter, eighth * 2), "{at:?}");
+    assert!(near(at[3] - at[0], quarter * 2), "{at:?}");
+    let at = places(SpacingBy::Beats);
+    // The last beat has two sixteenths and an eighth.
+    assert!(near(at[5] - at[4], (at[6] - at[4]) / 2), "{at:?}");
+    assert!(at[4] - at[3] < at[3] - at[1], "{at:?}");
 }
 
 #[test]
@@ -727,14 +761,7 @@ fn a_beam_goes_between_the_staves_when_its_notes_are_on_both() {
     entries[5].notes.push(high.clone());
 
     let pages = layout(&document);
-    let height = |element| match &of(&pages, element)[0].shape {
-        Shape::Glyphs(run) => run.glyphs[0].at.y,
-        Shape::Fill(steps) => match steps[0] {
-            PathStep::Move(to) => to.y,
-            _ => panic!("a shape starts with a move"),
-        },
-        Shape::Line { from, .. } => from.y,
-    };
+    let height = |element| height_of(&pages, element);
     let beam = height(Element::Beam(first[0]));
     let notes = &document.pieces[0].measures[0].music[&lower].layers[0].first;
     for (index, entry) in notes[..4].iter().enumerate() {
@@ -758,6 +785,237 @@ fn a_beam_goes_between_the_staves_when_its_notes_are_on_both() {
     let pages = layout(&document);
     assert_eq!(of(&pages, Element::Stem(first[2])).len(), 1);
     assert_eq!(of(&pages, Element::Stem(first[0])).len(), 0);
+}
+
+fn symbol_glyph(symbol: char) -> melodia_text::GlyphId {
+    let font = melodia_text::Font::get(crate::ink::font_for(symbol));
+    font.glyph(symbol).expect("the font has every symbol").id
+}
+
+/// The height at which something starts.
+fn height_of(pages: &[Page], element: Element) -> Length {
+    match &of(pages, element)[0].shape {
+        Shape::Glyphs(run) => run.glyphs[0].at.y,
+        Shape::Fill(steps) => match steps[0] {
+            PathStep::Move(to) => to.y,
+            _ => panic!("a shape starts with a move"),
+        },
+        Shape::Line { from, .. } => from.y,
+    }
+}
+
+#[test]
+fn a_tie_reaches_the_other_staff_of_a_piano() {
+    let mut document = piano(1, &[NoteValue::Half, NoteValue::Half]);
+    let (upper, lower) = {
+        let staves = &document.pieces[0].staves;
+        (staves[0].id, staves[1].id)
+    };
+    let music = &mut document.pieces[0].measures[0];
+    let middle = pitch(Step::C, 4);
+    let first = &mut music.staff_mut(lower).layers[0].first[0].notes[0];
+    (first.pitch, first.tie) = (middle, Some(Tie::default()));
+    let first = first.id;
+    let second = &mut music.staff_mut(upper).layers[0].first[1].notes[0];
+    second.pitch = middle;
+    let second = second.id;
+    let pages = layout(&document);
+    let tie = of(&pages, Element::Tie(first, Segment(0)));
+    let [Instruction { shape, .. }] = tie[..] else {
+        panic!("there is one tie");
+    };
+    let Shape::Fill(steps) = shape else {
+        panic!("a tie is a shape");
+    };
+    let (PathStep::Move(from), PathStep::Line(to)) = (steps[0], steps[2]) else {
+        panic!("a tie has two edges");
+    };
+    let near = |height: Length, note| {
+        let away = height - height_of(&pages, Element::Note(note));
+        away.abs() < Length::from_evpu(24)
+    };
+    assert!(near(from.y, first) && near(to.y, second));
+}
+
+#[test]
+fn marks_stand_in_their_order_with_the_slur_between_them() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let staff = document.pieces[0].staves[0].id;
+    let entries = first_entries(&document, 0);
+    let kinds = [
+        ArticulationKind::Fermata(FermataLength::Normal),
+        ArticulationKind::UpBow,
+        ArticulationKind::Accent,
+        ArticulationKind::Fingering("1".to_owned()),
+        ArticulationKind::Staccato,
+        ArticulationKind::Trill,
+    ];
+    let marks = kinds.map(|kind| Articulation {
+        id: document.ids.next(),
+        kind,
+        placement: Placement::Above,
+        joins_below: false,
+    });
+    let slurs = [1, 2].map(|from| Line {
+        id: document.ids.next(),
+        kind: LineKind::Slur(LineStyle::Solid),
+        start: Anchor::Entry(entries[from].0),
+        end: Anchor::Entry(entries[3].0),
+        placement: Placement::Above,
+    });
+    let [long, short] = [0, 1].map(|slur: usize| Element::Line(slurs[slur].id, Segment(0)));
+    let piece = &mut document.pieces[0];
+    let music = piece.measures[0].staff_mut(staff);
+    music.layers[0].first[3].articulations = marks.to_vec();
+    piece.lines.extend(slurs);
+
+    let pages = layout(&document);
+    let end = |slur| match &of(&pages, slur)[0].shape {
+        Shape::Fill(steps) => match steps[2] {
+            PathStep::Line(to) => to.y,
+            _ => panic!("a slur has two edges"),
+        },
+        _ => panic!("a slur is a shape"),
+    };
+    let mark = |index: usize| height_of(&pages, Element::Mark(marks[index].id));
+    let heights = [
+        height_of(&pages, Element::Note(entries[3].1)),
+        mark(4),
+        mark(2),
+        end(short),
+        end(long),
+        mark(5),
+        mark(3),
+        mark(1),
+        mark(0),
+    ];
+    assert!(
+        heights.is_sorted_by(|lower, upper| lower > upper),
+        "{heights:?}"
+    );
+}
+
+#[test]
+fn slashes_and_repeat_signs_take_the_place_of_notes() {
+    let mut document = piano(4, &[NoteValue::Quarter; 4]);
+    let notes = first_entries(&document, 0);
+    let slur = document.ids.next();
+    document.pieces[0].lines.push(Line {
+        id: slur,
+        kind: LineKind::Slur(LineStyle::Solid),
+        start: Anchor::Entry(notes[0].0),
+        end: Anchor::Entry(notes[2].0),
+        placement: Placement::Auto,
+    });
+    let mut show = |notation| {
+        document.pieces[0].staves[0].attributes.notation = notation;
+        let pages = layout(&document);
+        let count = |symbol| {
+            let runs = pages.iter().flat_map(|page| &page.instructions);
+            let runs = runs.filter_map(|item| match &item.shape {
+                Shape::Glyphs(run) => Some(&run.glyphs),
+                _ => None,
+            });
+            let glyph = symbol_glyph(symbol);
+            runs.flatten().filter(|own| own.id == glyph).count()
+        };
+        let signs = [
+            smufl::NOTEHEAD_SLASH,
+            smufl::REPEAT_1_BAR,
+            smufl::REPEAT_2_BARS,
+        ];
+        let note = of(&pages, Element::Note(notes[0].1)).len();
+        let slur = of(&pages, Element::Line(slur, Segment(0))).len();
+        (signs.map(count), note, slur)
+    };
+    assert_eq!(show(Notation::Standard), ([0, 0, 0], 1, 1));
+    assert_eq!(show(Notation::Slashes), ([16, 0, 0], 0, 0));
+    assert_eq!(show(Notation::Rhythm), ([16, 0, 0], 1, 1));
+    assert_eq!(show(Notation::RepeatOneMeasure), ([0, 4, 0], 0, 0));
+    assert_eq!(show(Notation::RepeatTwoMeasures), ([0, 0, 2], 0, 0));
+    assert_eq!(show(Notation::Blank), ([0, 0, 0], 0, 0));
+}
+
+#[test]
+fn parts_of_notes_go_where_they_were_moved_by_hand() {
+    let mut document = piano(
+        1,
+        &[
+            NoteValue::Quarter,
+            NoteValue::Eighth,
+            NoteValue::Eighth,
+            NoteValue::Eighth,
+        ],
+    );
+    let staff = document.pieces[0].staves[0].id;
+    let layer = &mut document.pieces[0].measures[0].staff_mut(staff).layers[0];
+    for entry in &mut layer.first {
+        entry.notes[0].pitch.alteration = Alteration::SHARP;
+    }
+    layer.first[0].duration.dots = 1;
+    let notes = first_entries(&document, 0);
+    let [(quarter, first), _, (eighth, second), (last, third)] = notes[..] else {
+        panic!("there are four notes");
+    };
+    let ends = |pages: &[Page], element| match &of(pages, element)[0].shape {
+        Shape::Line { from, to, .. } => [*from, *to],
+        Shape::Glyphs(run) => [run.glyphs[0].at; 2],
+        // The upper left and right corner of a beam.
+        Shape::Fill(steps) => match (steps[0], steps[1]) {
+            (PathStep::Move(from), PathStep::Line(to)) => [from, to],
+            _ => panic!("a beam has straight sides"),
+        },
+    };
+    let elements = [
+        Element::Note(first),
+        Element::Accidental(first),
+        Element::Dots(first),
+        Element::Stem(quarter),
+        Element::Note(second),
+        Element::Stem(eighth),
+        Element::Beam(eighth),
+        Element::Stem(last),
+        Element::Note(third),
+    ];
+    let before = layout(&document);
+    let evpu = |x, y| Offset {
+        x: Length::from_evpu(x),
+        y: Length::from_evpu(y),
+    };
+    let moves = &mut document.layouts[0].adjustments;
+    moves.set(Element::Entry(quarter), Handle::Whole, evpu(20, 0));
+    moves.set(Element::Accidental(first), Handle::Whole, evpu(-6, 3));
+    moves.set(Element::Stem(quarter), Handle::End, evpu(0, 10));
+    moves.set(Element::Beam(eighth), Handle::End, evpu(0, 12));
+    let after = layout(&document);
+    let moved = elements.map(|element| {
+        let (old, new) = (ends(&before, element), ends(&after, element));
+        [0, 1].map(|end| (new[end].x - old[end].x, new[end].y - old[end].y))
+    });
+    let by = |x, y| (Length::from_evpu(x), Length::from_evpu(y));
+    let expected = [
+        [by(20, 0), by(20, 0)],
+        [by(14, 3), by(14, 3)],
+        [by(20, 0), by(20, 0)],
+        [by(20, 0), by(20, 10)],
+        [by(0, 0), by(0, 0)],
+        [by(0, 0), by(0, 0)],
+        [by(0, 0), by(0, 12)],
+        [by(0, 0), by(0, 12)],
+        [by(0, 0), by(0, 0)],
+    ];
+    // Pages are a little smaller than full size.
+    let size = |(x, y): (Length, Length)| {
+        let page = document.score().unwrap().page.size;
+        let full = |length: Length| length.scale(100, i32::from(page));
+        (full(x), full(y))
+    };
+    for (index, (moved, expected)) in moved.iter().zip(expected).enumerate() {
+        for (one, (x, y)) in moved.iter().map(|&own| size(own)).zip(expected) {
+            let near = |a: Length, b: Length| (a - b).abs() < Length::from_evpu(1);
+            assert!(near(one.0, x) && near(one.1, y), "part {index}: {one:?}");
+        }
+    }
 }
 
 #[test]
@@ -1318,4 +1576,51 @@ fn a_locked_line_holds_its_measures_however_tight() {
     let edge = page.width - page.margins.right;
     let end = tight[0].measures[11].bottom_right.x;
     assert!(end <= edge, "{end:?} stays before {edge:?}");
+}
+
+#[test]
+fn lines_barlines_and_stems_change_within_a_line() {
+    let mut document = piano(3, &[NoteValue::Half; 2]);
+    let style = document.ids.next();
+    document.styles.staff_styles.push(StaffStyle {
+        id: style,
+        name: "One line".into(),
+        changes: StaffAttributeChanges {
+            lines: Some(1),
+            barlines: Some(false),
+            stems: Some(false),
+            ..StaffAttributeChanges::default()
+        },
+    });
+    let piece = &mut document.pieces[0];
+    let staff = piece.staves[0].id;
+    let second = piece.measures[1].id;
+    piece.staves[0].styles.push(StyleRegion {
+        style,
+        start: (second, Fraction::ZERO),
+        end: (second, Fraction::WHOLE),
+    });
+    let pages = layout(&document);
+    let measures = &pages[0].measures;
+    // Horizontal lines in the middle of each measure, and its stems.
+    let lines_in = |index: usize| {
+        let area = &measures[index];
+        let middle = (area.top_left.x + area.bottom_right.x) / 2;
+        let lines = pages[0].instructions.iter().filter(|item| {
+            item.element.is_none()
+                && matches!(item.shape, Shape::Line { from, to, .. }
+                    if from.y == to.y && from.x <= middle && to.x >= middle
+                        && from.y < area.top_left.y + Length::from_evpu(130))
+        });
+        lines.count()
+    };
+    assert_eq!([0, 1, 2].map(lines_in), [5, 1, 5]);
+    let stems = |index: usize| {
+        let entries = &document.pieces[0].measures[index].music[&staff].layers[0].first;
+        let stems = entries
+            .iter()
+            .map(|entry| of(&pages, Element::Stem(entry.id)).len());
+        stems.sum::<usize>()
+    };
+    assert_eq!([0, 1, 2].map(stems), [2, 0, 2]);
 }

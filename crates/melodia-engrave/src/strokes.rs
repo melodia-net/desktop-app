@@ -321,7 +321,7 @@ pub(crate) fn draw_slides(score: &Score<'_>, system: &mut System<'_>, index: usi
             continue;
         };
         let after = |note: &Placed<'_>| {
-            let dots = note.chord.dots.iter().map(|dot| dot.x + sp(40)).max();
+            let dots = note.chord.dots.iter().map(|dot| dot.at.x + sp(40)).max();
             let own = note.chord.head_width();
             note.x + note.chord.x + dots.unwrap_or(own).max(own) + sp(35)
         };

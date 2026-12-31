@@ -340,7 +340,6 @@ finale-cross-staff = Notes affichées sur leur propre portée au lieu de celle d
 finale-articulation = Articulations dessinées ou inconnues, laissées de côté : { $count }
 finale-shape-expression = Expressions dessinées, laissées de côté : { $count }
 finale-enclosure = Cadres autour de textes, laissés de côté : { $count }
-finale-slur-shape = Liaisons sur deux systèmes ajustées à la main, maintenant avec une courbe automatique : { $count }
 finale-line = Lignes qui n’ont pas pu être reprises telles quelles : { $count }
 finale-chord-symbol = Chiffrages d’accord incomplets : { $count }
 finale-fretboard = Diagrammes de guitare laissés de côté : { $count }

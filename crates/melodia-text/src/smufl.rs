@@ -52,6 +52,8 @@ symbols! {
     NOTEHEAD_SLASH = '\u{E101}';
     NOTEHEAD_SLASH_WHOLE = '\u{E102}';
     NOTEHEAD_SLASH_HALF = '\u{E103}';
+    REPEAT_1_BAR = '\u{E500}';
+    REPEAT_2_BARS = '\u{E501}';
     MET_NOTE_WHOLE = '\u{ECA2}';
     MET_NOTE_HALF = '\u{ECA3}';
     MET_NOTE_QUARTER = '\u{ECA5}';

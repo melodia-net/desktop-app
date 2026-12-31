@@ -9,7 +9,7 @@ use melodia_model::{
 use melodia_text::smufl;
 
 use crate::Point;
-use crate::curve::{ByHand, Curve, slur_height};
+use crate::curve::{ByHand, Curve, CurvePart, slur_height};
 use crate::ink::{Ink, Rect, sp, symbol_advance, symbol_box, text_box, y_of};
 use crate::system::{Placed, Score, StaffDrawing, System};
 use crate::{strokes, words};
@@ -56,7 +56,13 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
     let engraving = score.context.engraving();
     let end = score.time_range(&system.measures).1;
     let is_excerpt = score.starts_excerpt(system);
-    let staff = &mut system.staves[index];
+    // Those to and from other staves wait until the staves have their places.
+    let is_elsewhere = |note: NoteId| {
+        let others = system.staves.iter().enumerate();
+        let mut others = others.filter(|(other, _)| *other != index);
+        others.any(|(_, staff)| head_on(staff, note).is_some())
+    };
+    let staff = &system.staves[index];
     let mut heads: HashMap<NoteId, HeadPlace> = HashMap::new();
     for note in &staff.notes {
         for head in &note.chord.heads {
@@ -89,6 +95,9 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
                 };
                 let target = score.context.ties.get(&head.note.id);
                 let after = target.and_then(|target| heads.get(target));
+                if after.is_none() && target.is_some_and(|&target| is_elsewhere(target)) {
+                    continue;
+                }
                 let end = match after {
                     Some(target) => target.left,
                     None if tie.let_ring => own.right + sp(220),
@@ -109,6 +118,7 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
             // The second half of a tie from the line before.
             if let Some(&source) = score.context.tied.get(&head.note.id)
                 && !heads.contains_key(&source)
+                && !is_elsewhere(source)
                 && !is_excerpt
             {
                 let left = (system.music_start - sp(120)).min(own.left - sp(120));
@@ -117,8 +127,14 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
             }
         }
     }
+    let staff = &mut system.staves[index];
     for (element, mut curve, is_whole) in curves {
-        curve.follow(&ByHand::new(&score.context, element, is_whole));
+        let part = match element {
+            Element::Tie(_, Segment(0)) if is_whole => CurvePart::Whole,
+            Element::Tie(_, Segment(0)) => CurvePart::First,
+            _ => CurvePart::Last,
+        };
+        curve.follow(&ByHand::new(&score.context, element, part));
         let outline = curve.outline(engraving.tie_middle, engraving.tie_end);
         staff.ink.fill(Some(element), outline);
         for area in curve.boxes() {
@@ -129,7 +145,7 @@ fn draw_ties(score: &Score<'_>, system: &mut System<'_>, index: usize) {
 
 /// Whether the tie of a note in a chord is above it: away from the stem for
 /// single notes, and to the outside in chords.
-fn tie_side(note: &Placed<'_>, number: usize, count: usize) -> bool {
+pub(crate) fn tie_side(note: &Placed<'_>, number: usize, count: usize) -> bool {
     if let Some(side) = note.chord.side.filter(|_| note.chord.stem.is_some()) {
         return side;
     }
@@ -162,6 +178,18 @@ fn tie_curve(
     let point = |x| Point { x, y };
     let inset = if width < sp(400) { 28 } else { 20 };
     Curve::new(point(from), point(to), height, above, inset)
+}
+
+/// Finds a note with its place in its chord.
+pub(crate) fn head_on<'s, 'a>(
+    staff: &'s StaffDrawing<'a>,
+    note: NoteId,
+) -> Option<(&'s Placed<'a>, usize)> {
+    staff.notes.iter().find_map(|placed| {
+        let mut heads = placed.chord.heads.iter();
+        let number = heads.position(|head| head.note.id == note)?;
+        Some((placed, number))
+    })
 }
 
 /// The side of a mark that goes near the heads.
@@ -287,6 +315,37 @@ fn far_symbol(kind: &ArticulationKind, above: bool) -> Option<char> {
     }
 }
 
+/// The order of the marks outside slurs, from the note outwards. Fingerings
+/// have their place at [`FINGERINGS`].
+const fn far_rank(kind: &ArticulationKind) -> u8 {
+    match kind {
+        ArticulationKind::Marcato => 0,
+        ArticulationKind::Harmonic | ArticulationKind::Plus => 1,
+        ArticulationKind::Trill
+        | ArticulationKind::ShortTrill
+        | ArticulationKind::Mordent
+        | ArticulationKind::Turn
+        | ArticulationKind::InvertedTurn => 2,
+        ArticulationKind::UpBow | ArticulationKind::DownBow => 5,
+        ArticulationKind::Fermata(_) => 6,
+        _ => 4,
+    }
+}
+
+const FINGERINGS: u8 = 3;
+
+fn draw_far_mark(staff: &mut StaffDrawing<'_>, middle: Length, mark: &Articulation, above: bool) {
+    let Some(symbol) = far_symbol(&mark.kind, above) else {
+        return;
+    };
+    let own = symbol_box(symbol, 100);
+    let x = middle - own.width() / 2 - own.left;
+    let y = rest_on(staff, own.moved(x, Length::ZERO), above, sp(45), sp(60));
+    let element = Some(Element::Mark(mark.id));
+    let area = staff.ink.symbol(element, symbol, Point { x, y }, 100);
+    staff.block(area);
+}
+
 fn draw_far_marks(score: &Score<'_>, staff: &mut StaffDrawing<'_>, index: usize, is_lowest: bool) {
     let entry = staff.notes[index].chord.entry;
     let middle = staff.notes[index].middle();
@@ -302,6 +361,7 @@ fn draw_far_marks(score: &Score<'_>, staff: &mut StaffDrawing<'_>, index: usize,
         },
     };
     let mut fingerings: Vec<(&Articulation, &String)> = Vec::new();
+    let mut marks: Vec<(u8, &Articulation, bool)> = Vec::new();
     for mark in &entry.articulations {
         if let ArticulationKind::Fingering(text) = &mark.kind {
             fingerings.push((mark, text));
@@ -322,20 +382,17 @@ fn draw_far_marks(score: &Score<'_>, staff: &mut StaffDrawing<'_>, index: usize,
             let x = next.map_or(middle + sp(250), |next| {
                 next - symbol_advance(symbol, 100) - sp(60)
             });
-            let area = staff
-                .ink
-                .symbol(element, symbol, Point { x, y: sp(0) }, 100);
+            let at = Point { x, y: sp(0) };
+            let area = staff.ink.symbol(element, symbol, at, 100);
             staff.block(area);
             continue;
         }
-        let Some(symbol) = far_symbol(&mark.kind, above) else {
-            continue;
-        };
-        let own = symbol_box(symbol, 100);
-        let x = middle - own.width() / 2 - own.left;
-        let y = rest_on(staff, own.moved(x, Length::ZERO), above, sp(45), sp(60));
-        let area = staff.ink.symbol(element, symbol, Point { x, y }, 100);
-        staff.block(area);
+        marks.push((far_rank(&mark.kind), mark, above));
+    }
+    marks.sort_by_key(|&(rank, ..)| rank);
+    let (inner, outer) = marks.split_at(marks.partition_point(|&(rank, ..)| rank < FINGERINGS));
+    for &(_, mark, above) in inner {
+        draw_far_mark(staff, middle, mark, above);
     }
     // The first fingering of a chord is for its top note.
     let above_all = |(mark, _): &(&Articulation, &String)| side(mark.placement, !is_lowest);
@@ -356,6 +413,9 @@ fn draw_far_marks(score: &Score<'_>, staff: &mut StaffDrawing<'_>, index: usize,
         let at = Point { x, y };
         let area = staff.ink.text(Some(Element::Mark(mark.id)), &run, at);
         staff.block(area);
+    }
+    for &(_, mark, above) in outer {
+        draw_far_mark(staff, middle, mark, above);
     }
 }
 
@@ -629,10 +689,16 @@ fn draw_slurs(score: &Score<'_>, system: &mut System<'_>, index: usize) {
             continue;
         }
         let ends = (places.get(&from).copied(), places.get(&to).copied());
+        // Without its notes, where only slashes are shown, a slur goes too.
+        if (start >= range.0 && ends.0.is_none()) || (end < range.1 && ends.1.is_none()) {
+            continue;
+        }
         slurs.push((line, style, ends, end - start));
     }
     // Short slurs go inside long ones.
     slurs.sort_by_key(|&(_, _, _, length)| length);
+    // How many slurs start or end at a note already, on one side.
+    let mut met: HashMap<(EntryId, bool, bool), i32> = HashMap::new();
     for (line, style, ends, _) in slurs {
         let (from, to) = ends;
         let last = system.staves[index].notes.len().saturating_sub(1);
@@ -644,7 +710,17 @@ fn draw_slurs(score: &Score<'_>, system: &mut System<'_>, index: usize) {
         };
         let segment = u16::from(from.is_none());
         let element = Element::Line(line.id, Segment(segment));
-        draw_slur(score, system, index, (from, to), above, (element, style));
+        let nested =
+            [(line.start, from, true), (line.end, to, false)].map(|(anchor, end, first)| {
+                let (Anchor::Entry(entry), Some(_)) = (anchor, end) else {
+                    return 0;
+                };
+                let count = met.entry((entry, first, above)).or_default();
+                *count += 1;
+                *count - 1
+            });
+        let look = (element, style);
+        draw_slur(score, system, index, (from, to), above, nested, look);
     }
 }
 
@@ -680,12 +756,18 @@ fn draw_slur(
     index: usize,
     (from, to): (Option<SlurEnd>, Option<SlurEnd>),
     above: bool,
+    nested: [i32; 2],
     (element, style): (Element, LineStyle),
 ) {
     let engraving = score.context.engraving();
     let sign = if above { -1 } else { 1 };
     let staff = &system.staves[index];
-    let meet = |end: SlurEnd, is_start: bool| slur_point(staff, end, is_start, above);
+    let meet = |end: SlurEnd, is_start: bool| {
+        let mut point = slur_point(staff, end, is_start, above);
+        // It leaves room for shorter ones that meet the same note.
+        point.y += sp(45) * (nested[usize::from(!is_start)] * sign);
+        point
+    };
     let (mut start, mut end) = match (from, to) {
         (Some(from), Some(to)) => (meet(from, true), meet(to, false)),
         (Some(from), None) => {
@@ -711,7 +793,13 @@ fn draw_slur(
             (start, end)
         }
     };
-    let by_hand = ByHand::new(&score.context, element, from.is_some() && to.is_some());
+    let part = match (from, to) {
+        (Some(_), Some(_)) => CurvePart::Whole,
+        (Some(_), None) => CurvePart::First,
+        (None, None) => CurvePart::Middle,
+        (None, Some(_)) => CurvePart::Last,
+    };
+    let by_hand = ByHand::new(&score.context, element, part);
     let width = (end.x - start.x).max(sp(100));
     // A steep slur looks torn off: bring the inner end outwards.
     let steepest = width.scale(3, 5) + sp(120);
@@ -757,7 +845,7 @@ pub(crate) fn ink_slur(
     match style {
         LineStyle::Hidden => {}
         LineStyle::Solid | LineStyle::Wavy => {
-            let outline = curve.outline(curve.thickness(engraving.slur_middle), engraving.slur_end);
+            let outline = curve.outline(engraving.slur_middle, engraving.slur_end);
             ink.fill(Some(element), outline);
         }
         LineStyle::Dashed | LineStyle::Dotted => {

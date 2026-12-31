@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use melodia_model::{
-    Document, Handle, Insert, Layout, Length, Margins, Offset, PageFormat, PageHand, PageSide,
-    PageText, Piece, TextLook,
+    Document, Element, Handle, Insert, Layout, Length, Margins, Offset, PageFormat, PageHand,
+    PageSide, PageText, Piece, TextLook,
 };
 use melodia_text::Font;
 
@@ -431,6 +431,18 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
         let Some(element) = item.element else {
             continue;
         };
+        // The parts of notes were moved before their stems and marks were drawn.
+        if matches!(
+            element,
+            Element::Entry(_)
+                | Element::Note(_)
+                | Element::Accidental(_)
+                | Element::Dots(_)
+                | Element::Stem(_)
+                | Element::Beam(_)
+        ) {
+            continue;
+        }
         if let Some(Offset { x, y }) = document.adjustment(layout, element, Handle::Whole) {
             let moved = item.clone().moved(x, y);
             *item = moved;

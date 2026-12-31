@@ -4,9 +4,10 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use melodia_model::{
-    Anchor, Beam, Clef, ClefChange, Document, Engraving, Entry, EntryId, Fraction, Interval,
-    KeySignature, Layout, Length, Line, LineKind, MeasureId, Note, NoteId, NoteValue, Piece, Pitch,
-    StaffAttributes, StaffId, TimeSignature, TimedEntry, timed,
+    Anchor, Beam, Clef, ClefChange, Document, Element, Engraving, Entry, EntryId, Fraction,
+    GroupSymbol, Handle, Interval, KeySignature, Layout, Length, Line, LineKind, MeasureId,
+    Notation, Note, NoteId, NoteValue, Offset, Piece, Pitch, StaffAttributes, StaffId,
+    TimeSignature, TimedEntry, timed,
 };
 
 use crate::chord::{self, Chord, Head};
@@ -121,6 +122,11 @@ impl<'a> Context<'a> {
         self.staves.iter().position(|&staff| staff == id)
     }
 
+    /// How far something was moved by hand.
+    pub(crate) fn by_hand(&self, element: Element, handle: Handle) -> Option<Offset> {
+        self.document.adjustment(self.layout, element, handle)
+    }
+
     pub(crate) fn engraving(&self) -> &'a Engraving {
         &self.document.styles.engraving
     }
@@ -153,11 +159,38 @@ impl<'a> Context<'a> {
                 }
             }
         }
-        for (note, place) in waiting {
-            if let Some(&target) = notes.get(&place) {
-                self.ties.insert(note, target);
-                self.tied.insert(target, note);
-            }
+        // A tie may lead to another staff of the same instrument.
+        let elsewhere = |(staff, pitch, at): Place| {
+            let own = self.staff_index(staff)?;
+            let braces = self
+                .piece
+                .groups
+                .iter()
+                .filter(|group| group.symbol == GroupSymbol::Brace);
+            let ranges = braces.filter_map(|group| {
+                Some((
+                    self.staff_index(group.first)?,
+                    self.staff_index(group.last)?,
+                ))
+            });
+            let mut ranges = ranges.filter(|&(first, last)| (first..=last).contains(&own));
+            let (first, last) = ranges.next()?;
+            let near = |&other: &usize| other.abs_diff(own);
+            let mut others: Vec<usize> = (first..=last).filter(|&other| other != own).collect();
+            others.sort_by_key(near);
+            let mut others = others.iter().filter_map(|&other| self.staves.get(other));
+            others.find_map(|&other| notes.get(&(other, pitch, at)))
+        };
+        let found: Vec<(NoteId, NoteId)> = waiting
+            .into_iter()
+            .filter_map(|(note, place)| {
+                let target = notes.get(&place).or_else(|| elsewhere(place))?;
+                Some((note, *target))
+            })
+            .collect();
+        for (note, target) in found {
+            self.ties.insert(note, target);
+            self.tied.insert(target, note);
         }
         let piece = self.piece;
         for line in &piece.lines {
@@ -247,12 +280,21 @@ impl<'a> Context<'a> {
     /// How a staff looks at the start of a measure. Like
     /// [`Piece::attributes_at`], but quick.
     pub(crate) fn attributes(&self, staff: usize, measure: usize) -> StaffAttributes {
+        self.attributes_at(staff, measure, Fraction::ZERO)
+    }
+
+    pub(crate) fn attributes_at(
+        &self,
+        staff: usize,
+        measure: usize,
+        at: Fraction,
+    ) -> StaffAttributes {
         let own = self.staves.get(staff).and_then(|&id| self.piece.staff(id));
         let Some(own) = own else {
             return StaffAttributes::default();
         };
         let mut attributes = own.attributes.clone();
-        let now = (measure, Fraction::ZERO);
+        let now = (measure, at);
         for region in &own.styles {
             let place = |(id, at)| Some((self.measure_index(id)?, at));
             let started = place(region.start).is_some_and(|start| start <= now);
@@ -266,6 +308,69 @@ impl<'a> Context<'a> {
             }
         }
         attributes
+    }
+
+    /// The start of a measure, and the moments in it when a staff may start to
+    /// look different.
+    pub(crate) fn changes_within(&self, staff: usize, measure: usize) -> Vec<Fraction> {
+        let mut moments = vec![Fraction::ZERO];
+        let own = self.staves.get(staff).and_then(|&id| self.piece.staff(id));
+        let styles = own.into_iter().flat_map(|own| &own.styles);
+        let end = self.measure_length(measure);
+        for (id, at) in styles.flat_map(|style| [style.start, style.end]) {
+            if at > Fraction::ZERO && at < end && self.measure_index(id) == Some(measure) {
+                moments.push(at);
+            }
+        }
+        moments.sort_unstable();
+        moments
+    }
+
+    /// How a staff looks to the notes at a moment.
+    fn look(&self, staff: usize, measure: usize, at: Fraction) -> StaffLook {
+        let own = self.staves.get(staff).and_then(|&id| self.piece.staff(id));
+        match own {
+            Some(own) if own.styles.is_empty() => StaffLook::of(&own.attributes),
+            _ => StaffLook::of(&self.attributes_at(staff, measure, at)),
+        }
+    }
+
+    /// How the first layer of a staff is written out at a moment.
+    fn notation(&self, staff: usize, measure: usize, at: Fraction) -> Notation {
+        self.look(staff, measure, at).notation
+    }
+
+    /// What stands in a measure in the place of the notes of the first layer.
+    fn signs(&self, staff: usize, measure: usize) -> Vec<Sign> {
+        match self.notation(staff, measure, Fraction::ZERO) {
+            Notation::RepeatOneMeasure => return vec![Sign::RepeatOne],
+            Notation::RepeatTwoMeasures => {
+                // The sign is between the two.
+                let is_same = |&before: &usize| {
+                    let notation = self.notation(staff, before, Fraction::ZERO);
+                    notation == Notation::RepeatTwoMeasures
+                };
+                let before = (0..measure).rev().take_while(is_same).count();
+                let is_first = before.is_multiple_of(2);
+                return vec![if is_first {
+                    Sign::RepeatTwo
+                } else {
+                    Sign::Nothing
+                }];
+            }
+            Notation::Blank => return vec![Sign::Nothing],
+            Notation::Standard | Notation::Slashes | Notation::Rhythm => {}
+        }
+        let end = self.measure_length(measure);
+        let mut signs = Vec::new();
+        let mut at = Fraction::ZERO;
+        for beat in self.time_at(self.staves[staff], measure).beats() {
+            if at < end && self.notation(staff, measure, at) == Notation::Slashes {
+                signs.push(Sign::Slash(at, beat));
+            }
+            at += beat;
+        }
+        signs
     }
 
     fn written(&self, staff: StaffId, measure: usize) -> Option<&Written<'a>> {
@@ -344,6 +449,39 @@ pub(crate) struct BarStaff<'a> {
     pub(crate) old_key: Option<KeySignature>,
     /// The measure is empty and shows a rest in its middle.
     pub(crate) whole_rest: bool,
+    /// What stands in the place of the notes of the first layer.
+    pub(crate) signs: Vec<Sign>,
+}
+
+/// What notes need to know about their staff.
+#[derive(Clone, Copy, Debug)]
+struct StaffLook {
+    notation: Notation,
+    stems: bool,
+    lines: u8,
+}
+
+impl StaffLook {
+    const fn of(attributes: &StaffAttributes) -> Self {
+        Self {
+            notation: attributes.notation,
+            stems: attributes.stems,
+            lines: attributes.lines,
+        }
+    }
+}
+
+/// What stands in the place of notes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sign {
+    /// A slash for a beat of this length.
+    Slash(Fraction, Fraction),
+    /// The measure before comes again.
+    RepeatOne,
+    /// The two measures before come again. It is at the end of the measure.
+    RepeatTwo,
+    /// The notes are left out.
+    Nothing,
 }
 
 /// What a staff is in at the end of a measure.
@@ -420,6 +558,7 @@ impl<'a> Bar<'a> {
         for home in 0..self.staves.len() {
             let music = measure.music.get(&self.staves[home].id);
             let first = voices.len();
+            let signs = context.signs(home, self.index);
             for (layer, music) in music
                 .into_iter()
                 .flat_map(|music| music.layers.iter().enumerate())
@@ -445,7 +584,8 @@ impl<'a> Bar<'a> {
                 }),
                 _ => false,
             };
-            self.staves[home].whole_rest = is_empty;
+            self.staves[home].whole_rest = is_empty && signs.is_empty();
+            self.staves[home].signs = signs;
         }
         for (home, staff) in self.staves.iter_mut().enumerate() {
             if staff.whole_rest && staff.chords.iter().all(|chord| chord.heads.is_empty()) {
@@ -474,6 +614,16 @@ impl<'a> Bar<'a> {
         let mut chords = Vec::new();
         for timed_entry in timed(at, entries) {
             let TimedEntry { entry, at, length } = timed_entry;
+            // The voices of the first layer are the first two.
+            let notation = if voice < 2 {
+                context.notation(home, self.index, at)
+            } else {
+                Notation::Standard
+            };
+            if !matches!(notation, Notation::Standard | Notation::Rhythm) {
+                graces.clear();
+                continue;
+            }
             if entry.grace.is_some() {
                 graces.push(timed_entry);
                 continue;
@@ -504,15 +654,21 @@ impl<'a> Bar<'a> {
                     Ordering::Greater => GUESTS + voice * 4,
                 };
                 let target = &mut self.staves[staff];
+                let look = context.look(staff, self.index, at);
                 let mut chord = Chord::new(entry, voice, at, length);
+                (chord.is_stemless, chord.lines) = (!look.stems, look.lines);
                 chord.is_extra = staff != main;
                 let notes = entry.notes.iter().filter(|note| shown_on(note) == staff);
                 target.add_heads(context, self.index, &mut chord, notes);
+                if notation == Notation::Rhythm {
+                    chord.show_rhythm();
+                }
                 if staff == main {
                     chord.graces = std::mem::take(&mut graces)
                         .into_iter()
                         .map(|TimedEntry { entry, at, length }| {
                             let mut grace = Chord::new(entry, voice, at, length);
+                            (grace.is_stemless, grace.lines) = (!look.stems, look.lines);
                             target.add_heads(context, self.index, &mut grace, entry.notes.iter());
                             let size =
                                 u32::from(entry.size) * u32::from(engraving.grace_size) / 100;
@@ -671,6 +827,7 @@ impl<'a> BarStaff<'a> {
             key,
             old_key,
             whole_rest: false,
+            signs: Vec::new(),
         };
         staff.clef = staff.clef_at(Fraction::ZERO);
         staff
@@ -697,6 +854,7 @@ impl<'a> BarStaff<'a> {
                 position: written.diatonic() - octaves * 7 - bottom_line - 4,
                 symbol: chord::head_symbol(chord.entry.duration.value, note.head),
                 x: Length::ZERO,
+                lowered: Length::ZERO,
                 accidental: None,
             });
         }
@@ -847,7 +1005,7 @@ impl<'a> BarStaff<'a> {
             }
         }
         let value = chord.entry.duration.value;
-        let usual = chord::rest_position(value);
+        let usual = chord::rest_position(value, chord.lines);
         let Some(up) = chord.side else {
             return usual;
         };
@@ -895,7 +1053,8 @@ impl<'a> BarStaff<'a> {
             let chord = &mut self.chords[index];
             let octaves = context.octaves_at(self.id, start + chord.at);
             let graces = chord.graces.iter_mut().flat_map(|grace| &mut grace.heads);
-            for head in graces.chain(&mut chord.heads) {
+            let heads = chord.heads.iter_mut().filter(|_| !chord.is_rhythm);
+            for head in graces.chain(heads) {
                 let written = head.note.pitch.transposed(transposition);
                 let place = written.diatonic() - octaves * 7;
                 let usual = if shows_keys {
@@ -985,7 +1144,7 @@ fn place_graces(chord: &mut Chord<'_>, mut left: Length, engraving: &Engraving) 
             }
         }
         for dot in &mut grace.dots {
-            dot.x += x;
+            dot.at.x += x;
         }
         left = x + own.left - sp(20);
     }
