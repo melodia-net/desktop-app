@@ -523,6 +523,25 @@ fn unsaved_changes_are_known() {
     assert!(editor.has_unsaved_changes());
 }
 
+#[test]
+fn mixing_shows_nothing_and_can_be_undone() {
+    let mut editor = score("");
+    let instrument = editor.document().pieces[0].instruments[0].id;
+    let mix = melodia_model::Mix {
+        muted: true,
+        ..Default::default()
+    };
+    let command = Command::Mix { instrument, mix };
+    assert!(editor.run(&command).unwrap().changed.is_unseen());
+    assert_eq!(editor.run(&command), Err(Refusal::NothingToDo));
+    let now = |editor: &Editor| editor.document().pieces[0].instruments[0].mix;
+    assert_eq!(now(&editor), mix);
+    assert!(editor.undo().unwrap().is_unseen());
+    assert_eq!(now(&editor), melodia_model::Mix::default());
+    editor.redo();
+    assert_eq!(now(&editor), mix);
+}
+
 /// Numbers that look random and are the same in every run.
 struct Dice(u32);
 

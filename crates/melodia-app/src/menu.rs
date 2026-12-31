@@ -97,6 +97,10 @@ impl App {
             });
             ui.menu_button(self.text.get("menu-window"), |ui| {
                 self.palettes.menu(ui, &self.text);
+                if self.player.is_some() {
+                    ui.separator();
+                    self.items(ui, &[&[Action::Mixer]], &mut chosen);
+                }
             });
             ui.menu_button(self.text.get("menu-help"), |ui| {
                 self.items(ui, &[&[Action::About]], &mut chosen);
@@ -192,6 +196,7 @@ impl App {
     fn is_on(&self, action: Action) -> Option<bool> {
         let arrangement = match action {
             Action::SwitchView => return Some(self.preferences.scroll_view),
+            Action::Mixer => return self.player.as_ref().map(|player| player.mixer.is_open),
             Action::PagesSingle => Arrangement::Single,
             Action::PagesFacing => Arrangement::Facing,
             Action::PagesRows => Arrangement::Rows,

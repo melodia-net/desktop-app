@@ -64,6 +64,7 @@ impl Command {
                 rebar,
             } => signatures::set_time(change, *from, *extent, time, *rebar),
             Self::DeleteMeasures(which) => measures::delete(change, which),
+            Self::Mix { instrument, mix } => change.mix(*instrument, *mix).map(|()| (None, None)),
         }
     }
 }

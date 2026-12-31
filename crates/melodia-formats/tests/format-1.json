@@ -43,6 +43,13 @@
             "sound": {
               "program": 0
             },
+            "mix": {
+              "volume": 70,
+              "pan": -20,
+              "reverb": 30,
+              "muted": true,
+              "solo": true
+            },
             "staves": [
               4,
               5
