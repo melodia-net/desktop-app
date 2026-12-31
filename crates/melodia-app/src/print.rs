@@ -196,9 +196,9 @@ impl App {
         if !self.print_dialog.is_open {
             return;
         }
-        let (current, count) = (self.page_view.current_page(), self.pages.len());
+        let (current, count) = (self.page_view.current_page(), self.pages.all().len());
         let (pressed, set_up) = self.print_dialog.show(ctx, &self.text, current, count);
-        if set_up && let Some(page) = self.pages.first() {
+        if set_up && let Some(page) = self.pages.all().first() {
             printers.set_up(&self.print_dialog.printer, (page.width, page.height));
         }
         let dialog = &mut self.print_dialog;

@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use melodia_model::{Anchor, Document, EntryId, Fraction, Ids, Line, Measure, Passage};
+use melodia_model::{
+    Anchor, Document, EntryId, Fraction, Ids, Line, Measure, Note, NoteId, Passage,
+};
 
 use crate::find::{self, Slot};
 use crate::nodes::{Group, Room};
@@ -87,6 +89,11 @@ impl Log {
 pub(crate) struct Change<'a> {
     document: &'a mut Document,
     log: Vec<Old>,
+    /// The measures in the log, by piece and index, since measures were last
+    /// added or removed.
+    kept: BTreeSet<(usize, usize)>,
+    /// The piece and measure where to look first for what comes next.
+    near: (usize, usize),
 }
 
 impl<'a> Change<'a> {
@@ -94,7 +101,24 @@ impl<'a> Change<'a> {
         Self {
             document,
             log: Vec::new(),
+            kept: BTreeSet::new(),
+            near: (0, 0),
         }
+    }
+
+    /// The row that an entry is in, and its index there.
+    pub(crate) fn find_entry(&self, id: EntryId) -> Result<(Slot, usize), Refusal> {
+        find::entry_from(self.document, self.near, id)
+    }
+
+    /// The row and entry that a note is in.
+    pub(crate) fn find_note(&self, id: NoteId) -> Result<(Slot, EntryId, &Note), Refusal> {
+        find::note_from(self.document, self.near, id)
+    }
+
+    /// Looks for what comes next at a row and after it first.
+    pub(crate) fn go_on_from(&mut self, slot: Slot) {
+        self.near = (slot.piece, slot.measure);
     }
 
     pub(crate) fn document(&self) -> &Document {
@@ -108,14 +132,8 @@ impl<'a> Change<'a> {
     /// A measure to change, with a source of identities.
     pub(crate) fn measure(&mut self, piece: usize, index: usize) -> (&mut Measure, &mut Ids) {
         // Once is enough, unless measures were added or removed since.
-        let same = self.log.iter().rev();
-        let is_kept = same
-            .take_while(|old| !matches!(old, Old::Measures { .. }))
-            .any(|old| {
-                matches!(old, Old::Measure { piece: p, index: i, .. } if (*p, *i) == (piece, index))
-            });
         let measure = &mut self.document.pieces[piece].measures[index];
-        if !is_kept {
+        if self.kept.insert((piece, index)) {
             self.log.push(Old::Measure {
                 piece,
                 index,
@@ -133,6 +151,7 @@ impl<'a> Change<'a> {
         new: Vec<Measure>,
     ) {
         let (at, count) = (range.start, new.len());
+        self.kept.clear();
         let all = &mut self.document.pieces[piece].measures;
         let measures = all.splice(range, new).collect();
         self.log.push(Old::Measures {

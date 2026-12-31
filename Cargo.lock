@@ -2229,6 +2229,10 @@ dependencies = [
 [[package]]
 name = "melodia-midi"
 version = "0.0.0"
+dependencies = [
+ "midir",
+ "web-time",
+]
 
 [[package]]
 name = "melodia-model"

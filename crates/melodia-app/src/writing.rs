@@ -3,12 +3,12 @@
 
 use egui::{Context, ViewportCommand};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Editor, Reaction, Refusal, SimpleEntry, Stroke, look_up};
+use melodia_edit::{Changed, Editor, Reaction, Refusal, SimpleEntry, Stroke, look_up};
 use melodia_model::{Alteration, Document, Grace};
 
 use crate::{
     App, NAME,
-    canvas::Click,
+    canvas::{Gesture, Touch},
     dialog::{self, Button},
     file::LaidOut,
     ink,
@@ -88,7 +88,7 @@ impl App {
         self.pick_tool(Tool::SimpleEntry);
     }
 
-    fn pick_tool(&mut self, tool: Tool) {
+    pub(crate) fn pick_tool(&mut self, tool: Tool) {
         if self.tool == tool {
             return;
         }
@@ -100,8 +100,8 @@ impl App {
         if tool == Tool::SimpleEntry {
             self.simple.start(&self.editor);
             self.reveals = true;
-        } else if self.simple.finish(&mut self.editor).is_some() {
-            self.score_changed();
+        } else if let Some(changed) = self.simple.finish(&mut self.editor) {
+            self.score_changed(changed);
         }
     }
 
@@ -118,14 +118,14 @@ impl App {
     }
 
     /// Does what a click on the score asks for.
-    pub(crate) fn click(&mut self, click: Click) {
-        let pages = if self.in_scroll_view() {
-            &self.strips
-        } else {
-            &self.pages
+    pub(crate) fn click(&mut self, click: Touch) {
+        let clicks = matches!(click.gesture, Gesture::Click | Gesture::DoubleClick);
+        let Some(spot) = click.spot.filter(|_| clicks) else {
+            return;
         };
+        let pages = self.shown();
         let document = self.editor.document();
-        let hit = ink::hit(document, pages, click.spot);
+        let hit = ink::hit(document, pages, spot);
         let selects = click.modifiers.command;
         if self.erases || selects {
             if let Some(hit) = hit {
@@ -140,8 +140,8 @@ impl App {
             return;
         }
         let layer = self.simple.layer();
-        if let Some(target) = ink::target(document, pages, click.spot) {
-            let entry = ink::entry_above_or_below(document, pages, click.spot, layer);
+        if let Some(target) = ink::target(document, pages, spot) {
+            let entry = ink::entry_above_or_below(document, pages, spot, layer);
             self.write(|simple, editor| {
                 simple.click(editor, target.staff, target.measure, entry, target.line)
             });
@@ -158,8 +158,8 @@ impl App {
         let Ok(reaction) = result else {
             return;
         };
-        if reaction.changed.is_some() {
-            self.score_changed();
+        if let Some(changed) = reaction.changed {
+            self.score_changed(changed);
         }
         let document = self.editor.document();
         let heard = reaction.heard.and_then(|entry| look_up(document, entry));
@@ -171,27 +171,31 @@ impl App {
     }
 
     pub(crate) fn undo(&mut self) {
-        if self.editor.undo().is_some() {
-            self.stepped();
+        if let Some(changed) = self.editor.undo() {
+            self.stepped(changed);
         }
     }
 
     pub(crate) fn redo(&mut self) {
-        if self.editor.redo().is_some() {
-            self.stepped();
+        if let Some(changed) = self.editor.redo() {
+            self.stepped(changed);
         }
     }
 
-    fn stepped(&mut self) {
+    fn stepped(&mut self, changed: Changed) {
         self.simple.refresh(&self.editor);
         self.refusal = None;
         self.reveals = true;
-        self.score_changed();
+        self.score_changed(changed);
     }
 
     /// Notes that the pages no longer show the score as it is.
-    fn score_changed(&mut self) {
-        (self.pages_are_old, self.strips_are_old) = (true, true);
+    pub(crate) fn score_changed(&mut self, changed: Changed) {
+        self.edited = Some(match self.edited.take() {
+            Some(before) => before.and(changed),
+            None => changed,
+        });
+        self.strips_are_old = true;
         if let Some(player) = &mut self.player {
             player.score_changed(self.editor.document());
         }
@@ -204,18 +208,26 @@ impl App {
         let scroll = self.in_scroll_view();
         if scroll && self.strips_are_old {
             let new = melodia_engrave::strips(document);
-            self.scroll_view.show_edited(&self.strips, &new);
+            let count = new.len();
+            let is_other = |index: &usize| self.strips.get(*index) != new.get(*index);
+            let changed: Vec<_> = (0..count).filter(is_other).collect();
+            self.scroll_view.show_edited(&changed, count);
             self.strips = new;
             self.strips_are_old = false;
-        } else if !scroll && self.pages_are_old {
-            let new = melodia_engrave::layout(document);
-            self.page_view.show_edited(&self.pages, &new);
-            self.pages = new;
-            self.pages_are_old = false;
+        } else if !scroll && let Some(edited) = self.edited.take() {
+            let changed = self.pages.update(document, &edited);
+            self.page_view.show_edited(&changed, self.pages.all().len());
         }
-        if std::mem::take(&mut self.reveals) && self.is_writing() {
-            let pages = if scroll { &self.strips } else { &self.pages };
-            let line = ink::place_of(self.editor.document(), pages, &self.simple);
+        if std::mem::take(&mut self.reveals) {
+            let (document, pages) = (self.editor.document(), self.shown());
+            let line = if self.is_writing() {
+                ink::place_of(document, pages, &self.simple)
+            } else if self.is_selecting() {
+                let focus = self.selecting.focus();
+                focus.and_then(|focus| ink::end_of(document, pages, focus))
+            } else {
+                None
+            };
             if let Some(line) = line {
                 self.canvas().reveal(line);
             }

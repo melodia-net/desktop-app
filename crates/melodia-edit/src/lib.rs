@@ -27,6 +27,7 @@
 //! ```
 
 mod change;
+mod clip;
 mod command;
 mod editor;
 mod enter;
@@ -35,13 +36,16 @@ mod measures;
 mod modify;
 mod nodes;
 mod place;
+mod region;
 mod rests;
 mod simple;
 #[cfg(test)]
 mod tests;
 
+pub use clip::Clip;
 pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};
 pub use editor::{Changed, Editor, State};
 pub use find::{entry_of, look_up};
 pub use place::{Place, pitch_at};
+pub use region::{Corner, Extend, Region, Selection, Stretch};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};

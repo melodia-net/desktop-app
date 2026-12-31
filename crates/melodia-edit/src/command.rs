@@ -1,11 +1,12 @@
 use std::fmt;
+use std::sync::Arc;
 
 use melodia_model::{
     AccidentalDisplay, Alteration, Beam, Duration, EntryId, Grace, MeasureId, NoteId, Pitch,
     StemDirection, Tie, Tuplet,
 };
 
-use crate::{Changed, Place};
+use crate::{Changed, Clip, Corner, Place, Region};
 
 /// A change to a score.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +87,25 @@ pub enum Command {
         before: MeasureId,
         /// How many.
         count: usize,
+    },
+    /// Leaves rests where there was music, and takes the marks out too.
+    Clear(Region),
+    /// Writes copied music over what is there. A piece grows when it is too
+    /// short.
+    Paste {
+        /// The copied music.
+        clip: Arc<Clip>,
+        /// Where it starts, on the upper of its staves.
+        at: Corner,
+    },
+    /// Writes copied music before what is there, which moves later. Whole
+    /// measures of all staves come as new measures. Other music moves what
+    /// follows on its staves alone.
+    InsertClip {
+        /// The copied music.
+        clip: Arc<Clip>,
+        /// Where it starts, on the upper of its staves.
+        at: Corner,
     },
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.

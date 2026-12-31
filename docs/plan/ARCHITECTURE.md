@@ -26,7 +26,7 @@ One Cargo workspace, in the `desktop-app` repository:
 | --- | --- |
 | `melodia-model` | The score: measures, entries, layers, voices, staves, groups, expressions, lyrics, linked parts, document options |
 | `melodia-edit` | Commands, undo and redo, selection, clipboard, filters, transposition |
-| `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions |
+| `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions. `Layouter` lays out only the systems that an edit changed |
 | `melodia-text` | Fonts, shaping and lyric hyphenation (Parley, HarfRust) |
 | `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF and printers. The app draws the same instructions on screen, as triangles that egui can show |
 | `melodia-play` | Turns a score into a performance: tempo, dynamics, swing, repeats, human feel |
@@ -108,6 +108,8 @@ The look is new: our own name, icons and artwork. What stays familiar is how it 
 ### MIDI input
 
 midir supports MIDI devices on all three systems. The target is under 10 ms from the key press to our code and under 20 ms to the sound, measured on Windows hardware **(to prove)**. MIDI has its own thread, never the interface's. Windows 11's new MIDI service gives existing apps its improvements without changes.
+
+Melodia listens to every keyboard that is plugged in, so there is nothing to choose before playing. The systems have no common way to tell when one comes or goes, so `melodia-midi` looks twice a second. On macOS, whether it finds keyboards that are plugged in after the start still has to be tried on a real Mac. A keyboard that is unplugged lets go of its keys.
 
 ### Files
 

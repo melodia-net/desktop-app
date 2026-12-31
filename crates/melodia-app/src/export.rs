@@ -131,7 +131,7 @@ impl App {
         if !self.pictures.is_open {
             return;
         }
-        let count = self.pages.len();
+        let count = self.pages.all().len();
         match self.pictures.show(ctx, &self.text, count) {
             Some(Button::Cancel) => self.pictures.is_open = false,
             Some(_) => {
@@ -154,7 +154,7 @@ impl App {
             extension,
         }];
         let number = |page: usize| format!("-{}", page + 1);
-        let is_one = self.pages.len() == 1;
+        let is_one = self.pages.all().len() == 1;
         let mut suggestion = self.suggested_name();
         if !is_one && let Some(first) = chosen.first() {
             suggestion.push_str(&number(*first));

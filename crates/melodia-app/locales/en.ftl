@@ -20,6 +20,13 @@ file-exit = Exit
 
 edit-undo = Undo
 edit-redo = Redo
+edit-cut = Cut
+edit-copy = Copy
+edit-paste = Paste
+edit-insert = Insert
+edit-clear = Clear All Items
+edit-delete-measures = Delete Measures
+edit-select-all = Select All
 edit-preferences = Preferences…
 
 view-scroll = Scroll View
@@ -67,6 +74,8 @@ key-page-up = Page Up
 key-page-down = Page Down
 key-home = Home
 key-end = End
+key-backspace = Backspace
+key-delete = Delete
 
 status-layer = Layer { $number }
 status-page = { $number } of { $count }
@@ -77,6 +86,7 @@ status-exported = { $name } is exported.
 status-printing = Printing { $name }…
 status-printed = { $name } went to the printer.
 
+hint-selection = Selection: click a measure or drag over notes, then copy, paste or delete them
 hint-simple-entry = Simple Entry: A to G write notes, 0 a rest, the number keypad picks the length. Or click on a staff.
 hint-hand-grabber = Hand Grabber: drag to move the page
 hint-zoom = Zoom: click to zoom in, Ctrl+click to zoom out

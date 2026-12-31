@@ -1,4 +1,4 @@
-use melodia_model::{Document, Fraction, MeasureId, Piece, Pitch, StaffId, timed};
+use melodia_model::{Document, Fraction, Interval, MeasureId, Piece, Pitch, StaffId, timed};
 
 use crate::{find, modify};
 
@@ -42,6 +42,17 @@ pub fn pitch_at(document: &Document, place: Place, line: i32) -> Option<Pitch> {
     let (piece, index) = find::measure(document, place.measure).ok()?;
     let piece = &document.pieces[piece];
     let interval = find::written(document, piece, index, place);
+    pitch_in(piece, index, place, line, interval)
+}
+
+/// The same, where notes are written so far from where they sound.
+pub(crate) fn pitch_in(
+    piece: &Piece,
+    index: usize,
+    place: Place,
+    line: i32,
+    interval: Interval,
+) -> Option<Pitch> {
     // An octave line changes the notes, but not the key.
     let key = piece.key_at(place.staff, index).transposed(interval);
     let mut pitch = modify::in_key(line, key)?;

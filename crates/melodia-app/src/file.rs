@@ -6,8 +6,8 @@ use std::sync::{
     mpsc::{Receiver, Sender, channel},
 };
 
-use melodia_edit::State;
-use melodia_engrave::Page;
+use melodia_edit::{Changed, State};
+use melodia_engrave::{Layouter, Page};
 use melodia_model::Document;
 
 /// Something to tell people, in words from the translation files.
@@ -134,12 +134,45 @@ pub(crate) fn ending(name: &str) -> String {
         .map_or(String::new(), |(_, ending)| ending.to_lowercase())
 }
 
+/// The pages of the score, ready for edits.
+pub(crate) enum Pages {
+    Score(Layouter),
+    /// Made up for the interface proof.
+    Proof(Vec<Page>),
+}
+
+impl Pages {
+    pub(crate) fn new(document: &Document) -> Self {
+        let score = document.score();
+        Self::Score(score.map_or_else(Layouter::default, |score| Layouter::new(document, score)))
+    }
+
+    pub(crate) fn all(&self) -> &[Page] {
+        match self {
+            Self::Score(layouter) => layouter.pages(),
+            Self::Proof(pages) => pages,
+        }
+    }
+
+    /// Lays out what an edit changed. Returns which pages look different.
+    pub(crate) fn update(&mut self, document: &Document, changed: &Changed) -> Vec<usize> {
+        let (Self::Score(layouter), Some(score)) = (self, document.score()) else {
+            return Vec::new();
+        };
+        let changed = match changed {
+            Changed::Everything => melodia_engrave::Changed::Everything,
+            Changed::Measures(measures) => melodia_engrave::Changed::Measures(measures),
+        };
+        layouter.update(document, score, changed)
+    }
+}
+
 /// A score that is ready to show. Laying out a long one takes a while, so this
 /// happens where the file is read. On the desktop that is another thread, so the
 /// window goes on meanwhile.
 pub(crate) struct LaidOut {
     pub(crate) opened: Opened,
-    pub(crate) pages: Vec<Page>,
+    pub(crate) pages: Pages,
     /// The score as one long system.
     pub(crate) strips: Vec<Page>,
 }
@@ -147,7 +180,7 @@ pub(crate) struct LaidOut {
 impl LaidOut {
     pub(crate) fn new(document: Document, warnings: Vec<Message>) -> Self {
         Self {
-            pages: melodia_engrave::layout(&document),
+            pages: Pages::new(&document),
             strips: melodia_engrave::strips(&document),
             opened: Opened { document, warnings },
         }
