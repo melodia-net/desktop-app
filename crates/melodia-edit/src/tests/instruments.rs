@@ -1,7 +1,7 @@
 use melodia_model::{
-    Expression, ExpressionKind, Family, GroupSymbol, InstrumentId, KeySignature, NewInstrument,
-    NewScore, NewTempo, PageFormat, PieceInfo, Position, Scope, Sound, StaffAttributes, StaffId,
-    Text, WaitingLyrics,
+    Expression, ExpressionKind, Family, GroupSymbol, InstrumentId, KeySignature, LyricLine,
+    NewInstrument, NewScore, NewTempo, PageFormat, PieceInfo, Position, Scope, Sound,
+    StaffAttributes, StaffId, Text, WaitingLyrics,
 };
 
 use super::*;
