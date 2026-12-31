@@ -6,7 +6,7 @@ use melodia_model::{
     StemDirection, Tie, Tuplet,
 };
 
-use crate::{Changed, Clip, Corner, Place, Region};
+use crate::{Changed, Clip, Corner, Place, Region, WordEdit};
 
 /// A change to a score.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +110,8 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Changes lyrics and chord symbols.
+    Words(WordEdit),
 }
 
 /// An entry that is about to be written.

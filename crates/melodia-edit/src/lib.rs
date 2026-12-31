@@ -41,6 +41,8 @@ mod rests;
 mod simple;
 #[cfg(test)]
 mod tests;
+mod typing;
+mod words;
 
 pub use clip::Clip;
 pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};
@@ -49,3 +51,5 @@ pub use find::{entry_of, look_up};
 pub use place::{Place, pitch_at};
 pub use region::{Corner, Extend, Region, Selection, Stretch};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};
+pub use typing::{ChordTyping, Go, LyricTyping};
+pub use words::{ChordName, ChordSpot, LyricEdit, WordEdit};
