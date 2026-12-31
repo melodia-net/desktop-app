@@ -268,10 +268,7 @@ impl<'a> Score<'a> {
                 continue;
             }
             let own = &stops[first..=index];
-            let signs = own
-                .iter()
-                .filter(|stop| !matches!(stop.kind, StopKind::Barline | StopKind::Beat(_)));
-            let signs = signs.map(|stop| stop.fixed + stop.spring).sum::<Length>();
+            let signs = room_of_signs(own);
             let row = Row::new(own.to_vec(), spacing);
             let measure = own.last().map_or(measures.start, |stop| stop.measure);
             let width = self.set_width(measure);
@@ -305,8 +302,8 @@ impl<'a> Score<'a> {
         let opening = |starts_line| {
             let mut stops = Vec::new();
             self.add_opening(&mut stops, index, starts_line);
-            let natural = stops.iter().map(|stop| stop.fixed + stop.spring);
-            natural.sum::<Length>()
+            let room = stops.iter().map(|stop| stop.fixed + stop.spring);
+            room.sum::<Length>()
         };
         let least = row.least_width();
         let natural = match self.set_width(index) {
@@ -536,8 +533,7 @@ impl<'a> Score<'a> {
                 (StopKind::Beat(_), _) => Length::ZERO,
                 (StopKind::Barline, Some(StopKind::Beat(_))) => spacing.after_barline,
                 (StopKind::RepeatStart, _) => sp(100),
-                (StopKind::Clef | StopKind::Time, Some(StopKind::Beat(_))) => sp(170),
-                (StopKind::Key, Some(StopKind::Beat(_))) => sp(150),
+                (_, Some(StopKind::Beat(_))) => white_before_music(kind),
                 _ => sp(90),
             };
             // Signatures have more air where a line has room.
@@ -1141,6 +1137,28 @@ const START_REPEAT: BarlineLook = BarlineLook {
     repeat_end: false,
     repeat_start: true,
 };
+
+/// The least white between a sign and the first note.
+fn white_before_music(sign: StopKind) -> Length {
+    match sign {
+        StopKind::Clef | StopKind::Time => sp(170),
+        StopKind::Key => sp(150),
+        StopKind::RepeatStart => sp(100),
+        _ => Length::ZERO,
+    }
+}
+
+/// The room that a clef, key and time add to the width of a measure. The white
+/// between the last of them and the first note belongs to the measure, as in
+/// Finale.
+fn room_of_signs(stops: &[Stop]) -> Length {
+    let is_sign = |stop: &&Stop| !matches!(stop.kind, StopKind::Barline | StopKind::Beat(_));
+    let signs = || stops.iter().filter(is_sign);
+    let white = signs().next_back().map_or(Length::ZERO, |last| {
+        last.spring + white_before_music(last.kind)
+    });
+    signs().map(|stop| stop.fixed + stop.spring).sum::<Length>() - white
+}
 
 /// Shortens the ledger lines of neighbours that would touch.
 fn fit_ledger_lines(notes: &mut [Placed<'_>]) {
