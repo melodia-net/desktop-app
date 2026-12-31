@@ -19,6 +19,10 @@ public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uin
 public static extern System.IntPtr GetKeyboardLayout(uint thread);
 [DllImport("user32.dll")]
 public static extern uint MapVirtualKeyEx(uint code, uint type, System.IntPtr layout);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern System.IntPtr SendMessage(System.IntPtr window, uint message, System.IntPtr w, string text);
+[DllImport("user32.dll")]
+public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 '@
 
 $automation = [System.Windows.Automation.AutomationElement]
@@ -28,7 +32,7 @@ function Show-All($Element) {
     Write-Host "In $($Element.Current.ControlType.ProgrammaticName) '$($Element.Current.Name)':"
     $all = [System.Windows.Automation.Condition]::TrueCondition
     $Element.FindAll($scope, $all) | Select-Object -First 100 | ForEach-Object {
-        Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.AutomationId) '$($_.Current.Name)'"
+        Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) $($_.Current.AutomationId) '$($_.Current.Name)'"
     }
 }
 
@@ -45,6 +49,20 @@ function Find-Control([string] $Name, [string] $Type = 'Button') {
     }
     Show-All $window
     throw "No $Type called '$Name'"
+}
+
+# Finds a part of one of Windows' own dialogs by its number and class.
+function Find-Part($Dialog, [string] $Number, [string] $Class) {
+    $condition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, $Number),
+        [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, $Class))
+    foreach ($try in 1..40) {
+        $found = $Dialog.FindFirst($scope, $condition)
+        if ($found) { return [IntPtr] $found.Current.NativeWindowHandle }
+        Start-Sleep -Milliseconds 250
+    }
+    Show-All $Dialog
+    throw "The dialog has no $Class $Number"
 }
 
 function Get-Text($Field) {
@@ -144,23 +162,12 @@ try {
     }
     if (-not $open) { throw 'Ctrl+O opens no dialog' }
     Start-Sleep -Seconds 1
-    # Windows gives the field for the name this number in every language.
-    $field = [System.Windows.Automation.AndCondition]::new(
-        [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '1148'),
-        [System.Windows.Automation.PropertyCondition]::new(
-            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit))
-    foreach ($try in 1..40) {
-        $name = $open.FindFirst($scope, $field)
-        if ($name) { break }
-        Start-Sleep -Milliseconds 250
-    }
-    if (-not $name) {
-        Show-All $open
-        throw 'The dialog has no field for the name'
-    }
-    $name.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($score)
-    $name.SetFocus()
-    Send-Key 0x0D
+    # UI Automation shows the old parts of this dialog without their patterns,
+    # so they get plain window messages. Their numbers are the same in every
+    # language: 1148 is the field for the name, 1 is Open.
+    $field = Find-Part $open '1148' 'Edit'
+    [void] [Melodia.Keyboard]::SendMessage($field, 0x0C, [IntPtr]::Zero, $score)
+    [void] [Melodia.Keyboard]::PostMessage((Find-Part $open '1' 'Button'), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
     foreach ($try in 1..40) {
         $melodia.Refresh()
         if ($melodia.MainWindowTitle -eq "Été.musicxml - $Title") { break }
