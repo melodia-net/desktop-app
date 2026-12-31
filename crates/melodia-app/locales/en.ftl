@@ -202,6 +202,10 @@ left-out-hidden-mark = { $count ->
     [one] One hidden playback mark was left out.
    *[other] { $count } hidden playback marks were left out.
 }
+left-out-mix = { $count ->
+    [one] The reverb, mute or solo of one instrument was left out.
+   *[other] The reverb, mute or solo of { $count } instruments was left out.
+}
 left-out-symbol = { $count ->
     [one] One special symbol on a note was left out.
    *[other] { $count } special symbols on notes were left out.
@@ -394,8 +398,30 @@ play-pause = Pause
 play-rewind = Back to the start
 play-measure = Measure
 play-beat = Beat { $beat }
-play-instruments = Instruments
 play-instrument = Instrument { $number }
+play-metronome = Metronome
+play-clicks = Click along with the music
+play-count-in = Count in one measure before playing
+play-swing = Swing
+swing-written = As the score says
+swing-straight = None
+swing-light = Light
+swing-standard = Standard
+swing-hard = Hard
+mixer = Mixer
+mixer-mute = Mute
+mixer-solo = Solo
+mixer-volume = Volume
+mixer-pan = Left and right
+mixer-reverb = Reverb
+mixer-mute-short = M
+mixer-solo-short = S
+mixer-mute-name = Mute { $name }
+mixer-solo-name = Hear { $name } alone
+mixer-volume-name = Volume of { $name }
+mixer-pan-name = Left or right for { $name }
+mixer-reverb-name = Reverb of { $name }
+mixer-reset = Reset the mixer
 play-failed-title = There is no sound
 play-no-output = { $app } could not open the sound card. Check that loudspeakers or headphones are connected, and that no other program keeps them to itself.
 play-output-lost = The loudspeakers or headphones were disconnected. Press Play to go on.

@@ -13,7 +13,7 @@ use std::fmt;
 use std::io::{Cursor, Read};
 
 use melodia_model::{
-    Barline, Clef, ClefSign, Document, GroupSymbol, InstrumentId, MarkId, Piece, PieceInfo,
+    Barline, Clef, ClefSign, Document, GroupSymbol, InstrumentId, MarkId, Mix, Piece, PieceInfo,
     PieceLayout, Sound, StaffGroup, StaffId, SystemSettings, SystemStart, Text,
 };
 use roxmltree::{Node, ParsingOptions};
@@ -151,6 +151,27 @@ fn child_text<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
 }
 
 /// The number in a child.
+/// How a `midi-instrument` is mixed.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "both are in range"
+)]
+fn mix(midi: Node<'_, '_>) -> Mix {
+    let number = |name| child_number::<f64>(midi, name).filter(|number| number.is_finite());
+    let usual = Mix::default();
+    Mix {
+        volume: number("volume").map_or(usual.volume, |volume| {
+            volume.clamp(0.0, 100.0).round() as u8
+        }),
+        // What comes from behind sounds like what comes from the front.
+        pan: number("pan").map_or(usual.pan, |degrees| {
+            (degrees.to_radians().sin() * 100.0).round() as i8
+        }),
+        ..usual
+    }
+}
+
 fn child_number<T: std::str::FromStr>(node: Node<'_, '_>, name: &str) -> Option<T> {
     child_text(node, name)?.parse().ok()
 }
@@ -295,6 +316,7 @@ impl Reader {
             } else if let Some(program @ 1..=128) = number("midi-program") {
                 added.sound = Sound::Program(program - 1);
             }
+            added.mix = midi.map(mix).unwrap_or_default();
             if let [first, .., last] = added.staves[..] {
                 self.piece.groups.push(StaffGroup {
                     id: ids.next(),

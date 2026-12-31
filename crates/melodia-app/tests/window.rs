@@ -465,8 +465,9 @@ fn a_test_build_shows_its_number() {
     window.get_by_label("Test build 42");
 }
 
+static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
+
 fn open_with_sounds(language: &str, measures: usize) -> Window {
-    static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
     let disk = Disk::default();
     disk.0
         .borrow_mut()
@@ -553,14 +554,63 @@ fn space_in_a_field_plays_nothing() {
 }
 
 #[test]
-fn instruments_can_be_switched_off() {
+fn the_mixer_changes_the_score() {
     let mut window = open_with_sounds("en", 2);
-    click(&mut window, "Instruments");
-    click(&mut window, "Flute");
-    // The menu stays open for the next one.
-    let flute = window.get_by_label("Flute");
-    let heard = flute.accesskit_node().toggled();
-    assert_eq!(heard, Some(egui::accesskit::Toggled::False));
+    let volume = |window: &Window| {
+        let slider = window.get_by_role_and_label(Role::Slider, "Volume of Flute");
+        slider.accesskit_node().numeric_value()
+    };
+    let is_muted = |window: &Window| {
+        let mute = window.get_by_label("Mute Flute").accesskit_node();
+        mute.toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    click(&mut window, "Mixer");
+    click(&mut window, "Mute Flute");
+    assert!(is_muted(&window));
+    let slider = window.get_by_role_and_label(Role::Slider, "Volume of Flute");
+    slider.focus();
+    window.run();
+    window.key_press(Key::ArrowRight);
+    window.run();
+    assert_eq!(volume(&window), Some(81.0));
+    // One undo for a whole drag, which is heard before that.
+    let slider = window.get_by_role_and_label(Role::Slider, "Volume of Flute");
+    let (start, end) = (slider.rect().left_center(), slider.rect().center());
+    window.drag_at(start);
+    window.run();
+    window.hover_at(end);
+    window.run();
+    window.drop_at(end);
+    window.run();
+    assert!(volume(&window) < Some(70.0));
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    window.run();
+    assert_eq!(volume(&window), Some(81.0));
+    click(&mut window, "Reset the mixer");
+    assert_eq!(volume(&window), Some(80.0));
+    assert!(!is_muted(&window));
+}
+
+#[test]
+fn the_metronome_is_remembered() {
+    let mut window = open_with_sounds("en", 2);
+    click(&mut window, "Metronome");
+    click(&mut window, "Click along with the music");
+    let count_in = "Count in one measure before playing";
+    window.get_by_label(count_in);
+    let saved = window.state().as_ref().expect("the app").save();
+    let mut window = open_with(Setup {
+        saved: Some(saved),
+        sounds: Some(SOUNDS),
+        ..setup("en", false)
+    });
+    click(&mut window, "Metronome");
+    let is_on = |name| {
+        let choice = window.get_by_label(name).accesskit_node().toggled();
+        choice == Some(egui::accesskit::Toggled::True)
+    };
+    assert!(is_on("Click along with the music"));
+    assert!(!is_on(count_in));
 }
 
 #[test]

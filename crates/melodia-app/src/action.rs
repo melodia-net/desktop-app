@@ -49,6 +49,7 @@ pub(crate) enum Action {
     LastPage,
     GoToPage,
     DocumentOptions,
+    Mixer,
     About,
 }
 
@@ -133,6 +134,7 @@ impl Action {
             Self::Play => "play-start",
             Self::Rewind => "play-rewind",
             Self::Preferences => "edit-preferences",
+            Self::Mixer => "mixer",
             Self::SwitchView => "view-scroll",
             Self::PagesSingle => "view-pages-single",
             Self::PagesFacing => "view-pages-facing",

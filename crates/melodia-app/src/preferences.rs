@@ -9,6 +9,7 @@ use crate::{
     dialog::{self, Button},
     metatool::Metatools,
     palette::Place,
+    player::Metronome,
     sheet::Arrangement,
     text::{LANGUAGES, Text},
 };
@@ -29,6 +30,7 @@ pub(crate) struct Preferences {
     /// The zooms on Ctrl+1, 2 and 3, in percent.
     pub(crate) zooms: [u32; 3],
     pub(crate) palettes: BTreeMap<String, PaletteState>,
+    pub(crate) metronome: Metronome,
     /// What the letters and digits write in the tools.
     pub(crate) metatools: Metatools,
     /// Paths, the last one opened first.
@@ -68,6 +70,7 @@ impl Default for Preferences {
             // Finale's.
             zooms: [100, 200, 75],
             palettes: BTreeMap::new(),
+            metronome: Metronome::default(),
             metatools: Metatools::default(),
             recent: Vec::new(),
         }

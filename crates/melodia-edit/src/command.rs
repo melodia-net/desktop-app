@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use melodia_model::{
     AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
-    Grace, KeySignature, MarkId, MeasureId, NoteId, Pitch, Placement, StaffId, StemDirection, Tie,
-    TimeSignature, Tremolo, Tuplet,
+    Grace, InstrumentId, KeySignature, MarkId, MeasureId, Mix, NoteId, Pitch, Placement, StaffId,
+    StemDirection, Tie, TimeSignature, Tremolo, Tuplet,
 };
 
 use crate::{Changed, Clip, Corner, Extent, KeyNotes, MarkEdit, NewExpression, Place, Region};
@@ -171,6 +171,14 @@ pub enum Command {
     },
     /// Takes articulations and expressions out.
     DeleteMarks(Vec<MarkId>),
+    /// Mixes an instrument in another way with the others. Nothing looks
+    /// different after that.
+    Mix {
+        /// Which one.
+        instrument: InstrumentId,
+        /// How.
+        mix: Mix,
+    },
 }
 
 /// An entry that is about to be written.

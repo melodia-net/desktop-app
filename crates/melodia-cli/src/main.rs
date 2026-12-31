@@ -107,6 +107,9 @@ fn sound(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
 
     let mut bank = SoundBank::new(SOUNDS)?;
     let mut renderer = Renderer::new(&mut bank, Arc::new(rendition.performance), RATE)?;
+    renderer.set_levels(&melodia_play::levels(piece, &rendition.staves, |one| {
+        one.mix
+    }));
     let mut frames = Vec::new();
     let mut ending = ENDING * RATE as usize;
     let (mut left, mut right) = ([0.0; 1024], [0.0; 1024]);

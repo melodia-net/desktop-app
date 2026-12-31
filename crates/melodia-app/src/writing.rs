@@ -348,6 +348,12 @@ impl App {
 
     /// Notes that the pages no longer show the score as it is.
     pub(crate) fn score_changed(&mut self, changed: Changed) {
+        if changed.is_unseen() {
+            if let Some(player) = &mut self.player {
+                player.mix_changed(self.editor.document());
+            }
+            return;
+        }
         self.edited = Some(match self.edited.take() {
             Some(before) => before.and(changed),
             None => changed,
