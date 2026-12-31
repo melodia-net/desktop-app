@@ -57,21 +57,34 @@ impl melodia_app::Printers for WindowsPrinters {
         });
     }
 
-    fn print(&self, job: PrintJob, inbox: Inbox) {
+    fn print(&self, name: &str, jobs: Vec<PrintJob>, inbox: Inbox) {
         let printers = Arc::clone(&self.printers);
+        let name = name.to_owned();
         let thread = thread::spawn(move || {
-            let pages = (job.pages)();
-            let pages: Vec<&_> = pages.iter().collect();
-            let options = PrintOptions {
-                printer: &job.printer,
-                title: &job.title,
-                copies: job.copies,
-                fit: job.fit,
-            };
-            let result = printers.print(&pages, &options);
+            let mut is_empty = true;
+            let mut result = Ok(());
+            for job in jobs {
+                let pages = (job.pages)();
+                let pages: Vec<&_> = pages.iter().collect();
+                if pages.is_empty() {
+                    continue;
+                }
+                is_empty = false;
+                let options = PrintOptions {
+                    printer: &job.printer,
+                    title: &job.title,
+                    copies: job.copies,
+                    fit: job.fit,
+                };
+                result = printers.print(&pages, &options);
+                if result.is_err() {
+                    break;
+                }
+            }
             inbox.printed(
-                &job.title,
+                &name,
                 match result {
+                    Ok(()) if is_empty => Err(Message::new("print-nothing")),
                     Ok(()) => Ok(true),
                     Err(PrintError::Cancelled) => Ok(false),
                     Err(PrintError::NoPrinter) => Err(Message::new("print-unreachable")),

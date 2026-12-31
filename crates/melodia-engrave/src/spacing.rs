@@ -119,6 +119,82 @@ impl Row {
     }
 }
 
+/// A measure whose width was set, or that stands beside one.
+pub(crate) struct Stretch {
+    /// Its width at full size, without the signs at its start.
+    pub(crate) width: Length,
+    /// The room of the clef, the key and the time at its start.
+    pub(crate) signs: Length,
+    pub(crate) least: Length,
+    /// Its stops in the system, with the barline before it.
+    pub(crate) stops: std::ops::Range<usize>,
+    pub(crate) row: Row,
+}
+
+/// The measures of a system that are stretched in proportion to their widths,
+/// as in Finale. The signs at their start keep their size.
+pub(crate) struct Stretches {
+    pub(crate) all: Vec<Stretch>,
+    /// From the last barline to the end.
+    pub(crate) rest: Row,
+}
+
+impl Stretches {
+    pub(crate) fn natural_width(&self) -> Length {
+        let widths = self.all.iter().map(|own| own.width + own.signs);
+        widths.sum::<Length>() + self.rest.natural_width()
+    }
+
+    /// How wide each measure gets so that all of them fill the line. One whose
+    /// notes would touch gets what it needs, and the others share the rest.
+    fn widths(&self, width: Length) -> Vec<Length> {
+        let mut widths = vec![None; self.all.len()];
+        loop {
+            let both = || self.all.iter().zip(&widths);
+            let taken = both().map(|(own, fixed)| fixed.unwrap_or(own.signs));
+            let left = width - self.rest.natural_width() - taken.sum::<Length>();
+            let free = both().filter(|(_, fixed)| fixed.is_none());
+            let whole: i64 = free.map(|(own, _)| i64::from(own.width.units())).sum();
+            let share = |own: &Stretch| {
+                let part = i64::from(left.max(Length::ZERO).units()) * i64::from(own.width.units())
+                    / whole.max(1);
+                own.signs + Length::from_units(i32::try_from(part).unwrap_or(i32::MAX))
+            };
+            let mut is_done = true;
+            let next: Vec<_> = both()
+                .map(|(own, fixed)| {
+                    let is_short = fixed.is_none() && share(own) < own.least;
+                    is_done &= !is_short;
+                    if is_short { Some(own.least) } else { *fixed }
+                })
+                .collect();
+            if is_done {
+                let widths = both().map(|(own, fixed)| fixed.unwrap_or_else(|| share(own)));
+                return widths.collect();
+            }
+            widths = next;
+        }
+    }
+
+    /// Where every stop goes when the last one should be at `width`.
+    pub(crate) fn places(&self, width: Length) -> Vec<Length> {
+        let mut places = Vec::new();
+        let mut left = Length::ZERO;
+        for (own, width) in self.all.iter().zip(self.widths(width)) {
+            places.truncate(own.stops.start);
+            places.extend(own.row.places(width).into_iter().map(|x| left + x));
+            left += width;
+        }
+        places.pop();
+        // The last barline ends exactly at the edge, whatever was rounded.
+        let rest = self.rest.places(self.rest.natural_width());
+        let last = rest.last().copied().unwrap_or_default();
+        let left = left.max(width - last);
+        places.extend(rest.into_iter().map(|x| left + x));
+        places
+    }
+}
+
 /// How far springs may be pressed together, in thousandths.
 const TIGHTEST: i32 = 600;
 

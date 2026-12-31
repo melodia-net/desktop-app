@@ -4,9 +4,9 @@
 use egui::Ui;
 use melodia_edit::Region;
 use melodia_engrave::{Cropped, Excerpt, Page, excerpt, lines_of, stacked};
-use melodia_model::{Document, Fraction, Length};
+use melodia_model::{Document, Fraction, LayoutId, Length};
 
-use crate::{choice::Choice, text::Text};
+use crate::{choice::Choice, export::lay_out, text::Text};
 
 /// White around lines of music.
 const MARGIN: Length = Length::from_mm(1);
@@ -25,8 +25,8 @@ pub(crate) enum Part {
 
 impl Part {
     /// The lines of music, unless it is made of pages.
-    pub(crate) fn lines(&self, document: &Document) -> Option<Vec<Cropped>> {
-        let layout = document.score()?;
+    pub(crate) fn lines(&self, document: &Document, layout: LayoutId) -> Option<Vec<Cropped>> {
+        let layout = document.layout(layout)?;
         match self {
             Self::Pages(_) => None,
             Self::Lines => Some(lines_of(document, layout, MARGIN)),
@@ -35,15 +35,15 @@ impl Part {
     }
 
     /// The pages, each with its place among all, or the lines as one page.
-    pub(crate) fn pages(&self, document: &Document) -> Vec<(usize, Page)> {
+    pub(crate) fn pages(&self, document: &Document, layout: LayoutId) -> Vec<(usize, Page)> {
         let Self::Pages(chosen) = self else {
-            let lines = self.lines(document).unwrap_or_default();
+            let lines = self.lines(document, layout).unwrap_or_default();
             return stacked(lines, GAP)
                 .map(|page| (0, page))
                 .into_iter()
                 .collect();
         };
-        let pages = melodia_engrave::layout(document).into_iter().enumerate();
+        let pages = lay_out(document, layout).into_iter().enumerate();
         pages.filter(|(index, _)| chosen.contains(index)).collect()
     }
 

@@ -296,6 +296,13 @@ impl SpeedyEntry {
         self.frame = Some(frame);
     }
 
+    /// Moves the frame to another staff, in the same measure.
+    pub fn go_to_staff(&mut self, editor: &Editor, staff: StaffId) {
+        if let Some(frame) = self.frame {
+            self.open_at(editor.document(), staff, frame.measure, frame.layer);
+        }
+    }
+
     /// Does what a key asks for.
     ///
     /// # Errors

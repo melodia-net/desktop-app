@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use melodia_model::{
     AccidentalDisplay, Alteration, Beam, Clef, Duration, EntryId, Fraction, Grace, InstrumentId,
-    KeySignature, MeasureId, Mix, NoteId, Pitch, StaffId, StemDirection, Tie, TimeSignature,
-    Tuplet,
+    KeySignature, LayoutId, MeasureId, Mix, NoteId, Pitch, StaffId, StemDirection, Tie,
+    TimeSignature, Tuplet,
 };
 
-use crate::{Changed, Clip, Corner, Extent, KeyNotes, Place, Region};
+use crate::{Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, PartEdit, Place, Region};
 
 /// A change to a score.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +111,17 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Changes the pages of the score or of a part. The music stays the same.
+    EditLayout {
+        /// The score or the part.
+        layout: LayoutId,
+        /// What to change.
+        edit: LayoutEdit,
+    },
+    /// Makes this the list of linked parts, in this order. One that is not in
+    /// it goes away, but its music stays in the score. See
+    /// [`parts`](crate::parts) and [`missing_parts`](crate::missing_parts).
+    SetParts(Vec<PartEdit>),
     /// Changes the clef of staves from a moment on. The notes sound as before.
     SetClef {
         /// The staves.

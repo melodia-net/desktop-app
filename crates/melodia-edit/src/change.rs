@@ -4,8 +4,9 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use melodia_model::{
-    Anchor, Document, EntryId, Fraction, Ids, InstrumentId, Line, Measure, Mix, Note, NoteId,
-    Passage, Piece, Staff,
+    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, InstrumentId, Layer,
+    Layout, Length, Line, Measure, MeasureId, Mix, Note, NoteId, Offset, Passage, Piece, PieceId,
+    Staff,
 };
 
 use crate::find::{self, Slot};
@@ -31,6 +32,27 @@ enum Old {
     Lines {
         piece: usize,
         lines: Vec<Line>,
+    },
+    /// The score or a part.
+    Layout {
+        index: usize,
+        layout: Box<Layout>,
+    },
+    /// The score and all parts.
+    Layouts(Vec<Layout>),
+    /// The width of a measure that was set in the score or a part.
+    Width {
+        layout: usize,
+        piece: PieceId,
+        measure: MeasureId,
+        width: Length,
+    },
+    /// Something that was moved by hand in the score or a part.
+    Move {
+        layout: usize,
+        element: Element,
+        handle: Handle,
+        offset: Option<Offset>,
     },
     Mix {
         piece: usize,
@@ -79,6 +101,47 @@ impl Old {
                 std::mem::swap(&mut document.pieces[piece].lines, &mut lines);
                 Self::Lines { piece, lines }
             }
+            Self::Layout { index, mut layout } => {
+                std::mem::swap(&mut document.layouts[index], &mut *layout);
+                Self::Layout { index, layout }
+            }
+            Self::Layouts(mut layouts) => {
+                std::mem::swap(&mut document.layouts, &mut layouts);
+                Self::Layouts(layouts)
+            }
+            Self::Width {
+                layout,
+                piece,
+                measure,
+                width,
+            } => {
+                // It is there, or it was taken away.
+                let own = document.layouts[layout].pieces.entry(piece).or_default();
+                if own.measure_widths.remove(&measure).is_none() {
+                    own.measure_widths.insert(measure, width);
+                }
+                Self::Width {
+                    layout,
+                    piece,
+                    measure,
+                    width,
+                }
+            }
+            Self::Move {
+                layout,
+                element,
+                handle,
+                offset,
+            } => {
+                let moves = &mut document.layouts[layout].adjustments;
+                let offset = place_by_hand(moves, element, handle, offset);
+                Self::Move {
+                    layout,
+                    element,
+                    handle,
+                    offset,
+                }
+            }
             Self::Mix {
                 piece,
                 instrument,
@@ -98,6 +161,20 @@ impl Old {
             }
         }
     }
+}
+
+/// Moves something, or puts it back, and returns how far it was moved.
+fn place_by_hand(
+    moves: &mut Adjustments,
+    element: Element,
+    handle: Handle,
+    offset: Option<Offset>,
+) -> Option<Offset> {
+    let old = moves.reset(element, handle);
+    if let Some(offset) = offset {
+        moves.set(element, handle, offset);
+    }
+    old
 }
 
 /// Everything that one step replaced, in order.
@@ -202,6 +279,48 @@ impl<'a> Change<'a> {
         lines
     }
 
+    /// The score or a part, to change.
+    pub(crate) fn layout(&mut self, index: usize) -> &mut Layout {
+        // Later entries of the log are put back first, so once is only enough
+        // if this was the last.
+        let is_kept = |old: &Old| matches!(old, Old::Layout { index: i, .. } if *i == index);
+        let layout = &mut self.document.layouts[index];
+        if !self.log.last().is_some_and(is_kept) {
+            self.log.push(Old::Layout {
+                index,
+                layout: Box::new(layout.clone()),
+            });
+        }
+        layout
+    }
+
+    /// The list of the score and its parts, to change.
+    pub(crate) fn layouts(&mut self) -> &mut Vec<Layout> {
+        let layouts = &mut self.document.layouts;
+        self.log.push(Old::Layouts(layouts.clone()));
+        layouts
+    }
+
+    /// Moves something in the score or a part, or puts it back.
+    pub(crate) fn move_by_hand(
+        &mut self,
+        layout: usize,
+        element: Element,
+        handle: Handle,
+        to: Option<Offset>,
+    ) {
+        let moves = &mut self.document.layouts[layout].adjustments;
+        let offset = place_by_hand(moves, element, handle, to);
+        if offset != to {
+            self.log.push(Old::Move {
+                layout,
+                element,
+                handle,
+                offset,
+            });
+        }
+    }
+
     /// Mixes an instrument in another way.
     pub(crate) fn mix(&mut self, id: InstrumentId, new: Mix) -> Result<(), Refusal> {
         let place = |(piece, content): (usize, &Piece)| {
@@ -294,6 +413,15 @@ impl<'a> Change<'a> {
     /// the score is as it was.
     pub(crate) fn finish(mut self) -> Option<(Log, Changed)> {
         self.remove_loose_lines();
+        self.forget_widths();
+        let is_layout = |old: &&Old| {
+            matches!(
+                old,
+                Old::Layout { .. } | Old::Layouts(_) | Old::Width { .. } | Old::Move { .. }
+            )
+        };
+        // With more than one, each only makes sense after the others.
+        let is_only_one = self.log.iter().filter(is_layout).count() == 1;
         // Once measures came or went, one may be in the log twice, and only all
         // steps together lead back.
         let has_moved = |old: &Old| matches!(old, Old::Measures { .. });
@@ -308,7 +436,10 @@ impl<'a> Change<'a> {
                 let now = self.document.pieces[*piece].measures.get(*index);
                 now != Some(measure)
             }
-            Old::Measures { .. } => true,
+            Old::Measures { .. } | Old::Width { .. } | Old::Move { .. } => true,
+            Old::Layout { .. } | Old::Layouts(_) if !is_only_one => true,
+            Old::Layout { index, layout } => self.document.layouts.get(*index) != Some(layout),
+            Old::Layouts(layouts) => self.document.layouts != *layouts,
             Old::Lines { piece, lines } => self.document.pieces[*piece].lines != *lines,
             Old::Mix {
                 piece,
@@ -324,6 +455,43 @@ impl<'a> Change<'a> {
         Some((Log(self.log), changed))
     }
 
+    /// A width that was set for a measure no longer fits when its notes are
+    /// others. It then follows the music again, as in Finale.
+    fn forget_widths(&mut self) {
+        let mut widths = Vec::new();
+        for old in &self.log {
+            let Old::Measure { piece, measure, .. } = old else {
+                continue;
+            };
+            let piece = &self.document.pieces[*piece];
+            let layouts = self.document.layouts.iter().enumerate();
+            let set = layouts.filter_map(|(layout, own)| {
+                let own = own.pieces.get(&piece.id)?;
+                let width = *own.measure_widths.get(&measure.id)?;
+                Some(Old::Width {
+                    layout,
+                    piece: piece.id,
+                    measure: measure.id,
+                    width,
+                })
+            });
+            let set: Vec<Old> = set.collect();
+            // Most measures have none.
+            if set.is_empty() {
+                continue;
+            }
+            let now = piece.measures.iter().find(|now| now.id == measure.id);
+            if now.is_none_or(|now| rhythm(now) != rhythm(measure)) {
+                widths.extend(set);
+            }
+        }
+        for old in widths {
+            // Putting it back is taking it away.
+            let old = old.put_back(self.document);
+            self.log.push(old);
+        }
+    }
+
     /// Slurs go with the notes that they start or end on, and other lines with
     /// their measures.
     fn remove_loose_lines(&mut self) {
@@ -331,7 +499,7 @@ impl<'a> Change<'a> {
         for old in &self.log {
             touched.extend(match old {
                 Old::Measure { piece, .. } | Old::Measures { piece, .. } => Some(*piece),
-                Old::Lines { .. } | Old::Staves { .. } | Old::Mix { .. } => None,
+                _ => None,
             });
         }
         for piece in touched {
@@ -341,7 +509,7 @@ impl<'a> Change<'a> {
                 let measures = match old {
                     Old::Measure { measure, .. } => std::slice::from_ref(&**measure),
                     Old::Measures { measures, .. } => measures.as_slice(),
-                    Old::Lines { .. } | Old::Staves { .. } | Old::Mix { .. } => continue,
+                    _ => continue,
                 };
                 held.extend(measures.iter().flat_map(entry_ids));
             }
@@ -387,7 +555,16 @@ impl<'a> Change<'a> {
                     }
                     changed.insert(measure.id);
                 }
-                Old::Measures { .. } | Old::Staves { .. } => return Changed::Everything,
+                Old::Width { measure, .. } => {
+                    changed.insert(*measure);
+                }
+                Old::Measures { .. }
+                | Old::Layout { .. }
+                | Old::Layouts(_)
+                | Old::Staves { .. }
+                | Old::Move { .. } => {
+                    return Changed::Everything;
+                }
                 Old::Mix { .. } => {}
                 Old::Lines { piece, lines } => {
                     let now = &self.document.pieces[*piece];
@@ -428,6 +605,24 @@ fn entry_ids(measure: &Measure) -> impl Iterator<Item = EntryId> {
     let layers = measure.music.values().flat_map(|music| &music.layers);
     let entries = layers.flat_map(|layer| layer.passages().flat_map(|(_, entries)| entries));
     entries.map(|entry| entry.id)
+}
+
+/// What decides how much room the notes of a measure take.
+fn rhythm(measure: &Measure) -> impl PartialEq {
+    let passages = measure.music.iter().flat_map(|(staff, music)| {
+        let layers = music.layers.iter().flat_map(Layer::passages);
+        layers.map(move |(at, entries)| (*staff, at, entries))
+    });
+    let rows = passages.map(|(staff, at, entries)| {
+        let entries = entries.iter().map(|entry| {
+            let notes = entry.notes.iter();
+            let notes: Vec<_> = notes.map(|note| (note.pitch, note.accidental)).collect();
+            let (grace, tuplets) = (entry.grace, entry.tuplets.clone());
+            (entry.duration, entry.size, grace, tuplets, notes)
+        });
+        (staff, at, entries.collect::<Vec<_>>())
+    });
+    rows.collect::<Vec<_>>()
 }
 
 /// What a measure says that also holds in later ones.
