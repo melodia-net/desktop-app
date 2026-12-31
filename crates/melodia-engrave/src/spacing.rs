@@ -362,6 +362,22 @@ mod tests {
     }
 
     #[test]
+    fn measures_that_were_put_on_a_line_stay_there() {
+        let need = |keep| Need {
+            natural: sp(1000),
+            least: sp(700),
+            breaks: false,
+            keep,
+        };
+        let mut needs = [need(true); 8];
+        needs[0].keep = false;
+        let lines = break_lines(&needs, |_| sp(4100));
+        assert_eq!((lines.len(), &lines[0]), (1, &(0..8)));
+        needs[4].keep = false;
+        assert_eq!(break_lines(&needs, |_| sp(4100)), [0..4, 4..8]);
+    }
+
+    #[test]
     fn lines_are_filled_evenly() {
         let need = Need {
             natural: sp(1000),
