@@ -179,6 +179,9 @@ private:
         if (!name.empty() && name.front() == '^') {
             name.erase(0, 1);
         }
+        if (name == "cprsym") {
+            return "\u00A9"; // musxdom writes "@"
+        }
         if (!kept.contains(name)) {
             return std::nullopt;
         }
@@ -733,6 +736,9 @@ private:
                     if (data->startFont) {
                         m_json.field("font", data->startFont->getName());
                         m_json.field("size", data->startFont->fontSize);
+                        m_json.optional("bold", data->startFont->bold);
+                        m_json.optional("italic", data->startFont->italic);
+                        m_json.optional("absolute", data->startFont->absolute);
                     }
                     pair("offset", data->startXdisp, data->startYdisp);
                 }
@@ -1452,7 +1458,8 @@ private:
                 // From the margin or the system above to the top line of the first staff.
                 m_json.field("above", drawn((-system->top - system->distanceToPrev) * pageScale));
                 // Finale counts from the top line of the last staff, which is 96 EVPU high.
-                m_json.field("below", drawn((-system->bottom - 96) * pageScale));
+                // Unlike the space above, this follows the size of the system too.
+                m_json.field("below", drawn((-system->bottom - 96) * scale));
                 m_json.optional("space_before_music", drawn(system->extraStartSystemSpace * scale));
                 m_json.optional("space_after_music", drawn(system->extraEndSystemSpace * scale));
                 m_json.optional("locked", static_cast<bool>(m_doc->getOthers()->get<others::SystemLock>(part, static_cast<Cmper>(system->startMeas))));
@@ -1475,6 +1482,9 @@ private:
             object([&] {
                 const auto first = assign->calcStartPageNumber(part).value_or(1);
                 m_json.field("from_page", first);
+                if (const auto page = m_doc->getOthers()->get<others::Page>(part, static_cast<Cmper>(first))) {
+                    m_json.field("percent", std::llround(value(page->calcPageScaling()) * 100));
+                }
                 if (!assign->isMultiAssignedThruLastPage()) {
                     m_json.field("to_page", assign->calcEndPageNumber(part).value_or(first));
                 }

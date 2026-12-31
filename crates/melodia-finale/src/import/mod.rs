@@ -78,6 +78,18 @@ pub(crate) fn import(score: &Score) -> Import {
         font.clone_into(&mut styles.music_font);
     }
 
+    if let Some(region) = score.number_regions.iter().find(|region| !region.hidden) {
+        let look = &mut styles.texts.measure_number;
+        if region.size > 0 {
+            look.size = text::points(region.size);
+            look.fixed_size = region.absolute;
+            (look.bold, look.italic) = (region.bold, region.italic);
+        }
+        if !region.font.is_empty() {
+            look.family = Some(region.font.clone());
+        }
+    }
+
     importer.clefs();
     importer.measures(&mut piece);
     importer.staves(&mut piece);

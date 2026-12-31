@@ -10,7 +10,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable},
 };
-use melodia_app::{App, Files, Inbox, Kind, Setup, Write};
+use melodia_app::{App, Files, Inbox, Kind, PrintJob, Printers, Setup, Write};
 use melodia_midi::Keyboards;
 
 type Window = Harness<'static, Option<App>>;
@@ -268,7 +268,8 @@ fn saves_in_its_own_format_and_exports() {
     press(&mut window, Modifiers::COMMAND, Key::O);
     assert!(window.query_by_label("This file did not open").is_none());
     click(&mut window, "File");
-    window.get_by_label_contains("Export as MusicXML").click();
+    click(&mut window, "Export");
+    window.get_by_label_contains("MusicXML").click();
     window.run();
     assert_eq!(names(&disk)[2], "song.mxl");
     let exported = disk.0.borrow()[2].1.clone();
@@ -296,6 +297,106 @@ fn file_info_shows_what_the_score_says() {
     assert!(window.query_by_label("Lyricist").is_none());
     click(&mut window, "Close");
     assert!(window.query_by_label("Composer").is_none());
+}
+
+#[test]
+fn exports_pages_as_files() {
+    let (mut window, disk) = open_disk("en", &[]);
+    let score = common::quartet(40).into_bytes();
+    let add = ("song.musicxml".to_owned(), score);
+    disk.0.borrow_mut().push(add);
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    click(&mut window, "File");
+    click(&mut window, "Export");
+    window.get_by_label_contains("PDF").click();
+    window.run();
+    window.get_by_label("song.pdf is exported.");
+    let pdf = disk.0.borrow_mut().pop().expect("a PDF");
+    assert_eq!(pdf.0, "song.pdf");
+    assert!(pdf.1.starts_with(b"%PDF-"));
+
+    let ask = |window: &mut Window, pages: &str| {
+        click(window, "File");
+        click(window, "Export");
+        window.get_by_label_contains("Pictures").click();
+        window.run();
+        let field = window.get_by(|node| {
+            node.role() == Role::TextInput && node.label().as_deref() == Some("Pages")
+        });
+        field.click();
+        window.run();
+        type_over(window, pages);
+        click(window, "OK");
+    };
+    // The dialog stays open until the pages exist.
+    ask(&mut window, "2-99");
+    window.get_by_label_contains("Type pages between 1 and");
+    assert_eq!(disk.0.borrow().len(), 1);
+    click(&mut window, "Cancel");
+    ask(&mut window, "2-3");
+    let names: Vec<_> = disk.0.borrow().iter().map(|file| file.0.clone()).collect();
+    assert_eq!(names, ["song.musicxml", "song-3.png", "song-2.png"]);
+    assert!(disk.0.borrow()[1].1.starts_with(b"\x89PNG"));
+    assert_ne!(disk.0.borrow()[1].1, disk.0.borrow()[2].1);
+}
+
+/// The printer, the copies and the first measure of each page.
+type Print = (String, u16, Vec<usize>);
+
+/// Printers that keep what they get.
+#[derive(Clone, Default)]
+struct Paper(Rc<RefCell<Vec<Print>>>);
+
+impl Printers for Paper {
+    fn list(&self) -> Vec<String> {
+        vec!["Laser".to_owned(), "Ink".to_owned()]
+    }
+
+    fn set_up(&self, _printer: &str, _page: (melodia_model::Length, melodia_model::Length)) {}
+
+    fn print(&self, job: PrintJob, inbox: Inbox) {
+        let first = |page: &melodia_engrave::Page| page.measures.first().map_or(0, |m| m.index);
+        let pages = (job.pages)();
+        let pages = pages.iter().map(first).collect();
+        self.0.borrow_mut().push((job.printer, job.copies, pages));
+        inbox.printed(&job.title, Ok(true));
+    }
+}
+
+#[test]
+fn prints_the_chosen_pages() {
+    let disk = Disk::default();
+    let file = ("song.musicxml".to_owned(), common::quartet(40).into_bytes());
+    disk.0.borrow_mut().push(file);
+    let paper = Paper::default();
+    let mut window = open_with(Setup {
+        files: Box::new(disk),
+        printers: Some(Box::new(paper.clone())),
+        ..setup("en", false)
+    });
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    press(&mut window, Modifiers::COMMAND, Key::P);
+    click(&mut window, "OK");
+    window.get_by_label("song went to the printer.");
+    let all = paper.0.borrow_mut().pop().expect("a print");
+    assert_eq!((all.0.as_str(), all.1), ("Laser", 1));
+    assert!(all.2.len() > 2);
+
+    press(&mut window, Modifiers::COMMAND, Key::P);
+    click(&mut window, "This page");
+    click(&mut window, "OK");
+    let one = paper.0.borrow_mut().pop().expect("a print");
+    assert_eq!(one.2, all.2[..1]);
+
+    // It remembers the choice, so all pages are chosen again.
+    press(&mut window, Modifiers::COMMAND, Key::P);
+    window
+        .get_by_role_and_label(Role::RadioButton, "All pages")
+        .click();
+    click(&mut window, "Last page first");
+    click(&mut window, "OK");
+    let reversed = paper.0.borrow_mut().pop().expect("a print");
+    assert!(reversed.2.iter().eq(all.2.iter().rev()));
 }
 
 /// A disk that is slow to save: it keeps what it was asked for.
