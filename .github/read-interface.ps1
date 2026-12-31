@@ -18,6 +18,12 @@ public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll")]
 public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")]
+public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")]
+public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+[DllImport("user32.dll")]
+public static extern System.IntPtr GetKeyboardLayout(uint thread);
+[DllImport("user32.dll")]
 public static extern uint MapVirtualKey(uint code, uint type);
 '@
 
@@ -101,8 +107,18 @@ try {
     $french = [Melodia.Keyboard]::LoadKeyboardLayout('0000040C', 1)
     [void] [Melodia.Keyboard]::PostMessage($melodia.MainWindowHandle, 0x50, [IntPtr]::Zero, $french)
     Start-Sleep -Seconds 1
+    $process = [uint32] 0
+    $thread = [Melodia.Keyboard]::GetWindowThreadProcessId($melodia.MainWindowHandle, [ref] $process)
+    Write-Host ('Keyboard {0:X}, wanted {1:X}' -f [int64] [Melodia.Keyboard]::GetKeyboardLayout($thread), [int64] $french)
+    Write-Host "In front: $([Melodia.Keyboard]::GetForegroundWindow()), Melodia: $($melodia.MainWindowHandle)"
+    Write-Host "Focus is on '$($automation::FocusedElement.Current.Name)'"
+    Send-Key 0x42
+    Start-Sleep -Seconds 1
+    Write-Host "After another b: '$(Get-Text $field)'"
     Send-Key 0x11, 0x41
     Send-Key 0x32
+    Start-Sleep -Seconds 1
+    Write-Host "After é: '$(Get-Text $field)'"
     Send-Key 0xDD
     Send-Key 0x45
     Start-Sleep -Seconds 1
