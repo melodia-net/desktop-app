@@ -15,10 +15,11 @@ use melodia_model::Document;
 
 const HELP: &str = "\
 Usage:
-  melodia-cli convert SCORE FILE     Turn a score into .pdf, .docx, .svg,
-                                     .png, .webp, .musicxml, .mxl or .melodia
-      --dpi NUMBER                   Pixels in an inch for .png, .webp and
-                                     .docx, 300 if left out
+  melodia-cli convert SCORE FILE     Turn a score into .pdf, .docx, .md, .svg,
+                                     .png, .webp, .tif, .jpg, .musicxml, .mxl
+                                     or .melodia
+      --dpi NUMBER                   Pixels in an inch for pictures and .docx,
+                                     300 if left out
       --music-font NAME              'Finale Maestro' or 'Bravura', instead of the
                                      font of the score
       --lines                        Draw each line of music by itself, without
@@ -30,8 +31,8 @@ Usage:
   melodia-cli sound SCORE FILE.wav   Play a score into a sound file
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
-A score is a Melodia, MusicXML or Finale file. A .svg, .png or .webp file
-holds one page or line, so a longer score gives numbered files.";
+A score is a Melodia, MusicXML or Finale file. A picture holds one
+page or line, so a longer score gives numbered files.";
 
 /// The instruments that come with Melodia.
 static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");

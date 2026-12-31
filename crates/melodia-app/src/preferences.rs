@@ -3,17 +3,20 @@
 use std::collections::BTreeMap;
 
 use egui::ThemePreference;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     dialog::{self, Button},
     palette::Place,
+    recipe::Exported,
     sheet::Arrangement,
     signing::Metatools,
     text::{LANGUAGES, Text},
 };
 
 const RECENT_FILES: usize = 10;
+/// A thick book has about as many pieces.
+const SCORES_WITH_EXPORTS: usize = 300;
 const SCALES: std::ops::RangeInclusive<u32> = 75..=200;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -33,6 +36,10 @@ pub(crate) struct Preferences {
     pub(crate) metatools: Metatools,
     /// Paths, the last one opened first.
     pub(crate) recent: Vec<String>,
+    /// The files that were made from scores, with the path of each score. The
+    /// last one used first.
+    #[serde(deserialize_with = "known_exports")]
+    pub(crate) exports: Vec<(String, Vec<Exported>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -57,6 +64,20 @@ impl Theme {
     ];
 }
 
+/// Leaves out files that another version made in a way that this one does not
+/// know, so that they cost nobody their other settings.
+fn known_exports<'de, D: Deserializer<'de>>(
+    saved: D,
+) -> Result<Vec<(String, Vec<Exported>)>, D::Error> {
+    let scores = Vec::<(String, Vec<serde_json::Value>)>::deserialize(saved)?;
+    let scores = scores.into_iter().map(|(score, files)| {
+        let files = files.into_iter();
+        let known = files.filter_map(|file| serde_json::from_value(file).ok());
+        (score, known.collect())
+    });
+    Ok(scores.collect())
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
@@ -70,6 +91,7 @@ impl Default for Preferences {
             palettes: BTreeMap::new(),
             metatools: Metatools::default(),
             recent: Vec::new(),
+            exports: Vec::new(),
         }
     }
 }
@@ -98,6 +120,22 @@ impl Preferences {
             Theme::Dark => ThemePreference::Dark,
         });
         ctx.set_zoom_factor(crate::from_percent(self.interface_scale));
+    }
+
+    /// The files that were made from the score at a path.
+    pub(crate) fn exports_of(&self, score: &str) -> Vec<Exported> {
+        let mut scores = self.exports.iter();
+        let found = scores.find(|(path, _)| path == score);
+        found.map(|(_, files)| files.clone()).unwrap_or_default()
+    }
+
+    pub(crate) fn set_exports(&mut self, score: &str, files: &[Exported]) {
+        self.exports.retain(|(path, _)| path != score);
+        if !files.is_empty() {
+            let entry = (score.to_owned(), files.to_vec());
+            self.exports.insert(0, entry);
+            self.exports.truncate(SCORES_WITH_EXPORTS);
+        }
     }
 
     pub(crate) fn add_recent(&mut self, path: &str) {
@@ -216,6 +254,15 @@ mod tests {
         assert_eq!(Preferences::read(None), defaults);
         let older = Preferences::read(Some(r#"{"scroll_view":true,"gone":1}"#));
         assert!(older.scroll_view);
+        // A file that a later version made in a new way, and one that is known.
+        let newer = r#"{"scroll_view":true,"exports":[["a.melodia",[
+            {"path":"a.new","recipe":{"format":"New","part":"Whole"}},
+            {"path":"a.pdf","recipe":{"format":"Pdf","part":"Whole"}}]]]}"#;
+        let newer = Preferences::read(Some(newer));
+        assert!(newer.scroll_view);
+        let known = newer.exports_of("a.melodia");
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].path, "a.pdf");
         // A size that hides the dialog to change it back.
         let huge = Preferences::read(Some(r#"{"interface_scale":90000}"#));
         assert_eq!(huge.interface_scale, 200);

@@ -4,7 +4,8 @@
 use egui::Ui;
 use melodia_edit::Region;
 use melodia_engrave::{Cropped, Excerpt, Page, excerpt, lines_of, stacked};
-use melodia_model::{Document, Fraction, Length};
+use melodia_model::{Document, Fraction, Length, MeasureId, PieceId, StaffId};
+use serde::{Deserialize, Serialize};
 
 use crate::{choice::Choice, text::Text};
 
@@ -14,13 +15,52 @@ const MARGIN: Length = Length::from_mm(1);
 const GAP: Length = Length::from_mm(4);
 
 /// A part of a score. It stays what it is while a file is made of it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Part {
+    /// All pages, however many there are.
+    Whole,
     /// Pages, counted from 0.
     Pages(Vec<usize>),
     /// Each line of music by itself, without the texts of the pages.
     Lines,
-    Measures(Excerpt),
+    Measures(Measures),
+}
+
+/// Whole measures, and what to show at their edges. Like an [`Excerpt`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Measures {
+    piece: PieceId,
+    first: MeasureId,
+    last: MeasureId,
+    /// None for all that the layout shows.
+    staves: Vec<StaffId>,
+    time: bool,
+    barline: bool,
+    names: bool,
+    numbers: bool,
+}
+
+impl Measures {
+    /// Whether they are still in the score.
+    pub(crate) fn are_in(&self, document: &Document) -> bool {
+        let piece = document.piece(self.piece);
+        piece.is_some_and(|piece| {
+            piece.measure_index(self.first).is_some() && piece.measure_index(self.last).is_some()
+        })
+    }
+
+    fn excerpt(&self) -> Excerpt {
+        Excerpt {
+            piece: self.piece,
+            first: self.first,
+            last: self.last,
+            staves: self.staves.clone(),
+            time: self.time,
+            barline: self.barline,
+            names: self.names,
+            numbers: self.numbers,
+        }
+    }
 }
 
 impl Part {
@@ -28,36 +68,40 @@ impl Part {
     pub(crate) fn lines(&self, document: &Document) -> Option<Vec<Cropped>> {
         let layout = document.score()?;
         match self {
-            Self::Pages(_) => None,
+            Self::Whole | Self::Pages(_) => None,
             Self::Lines => Some(lines_of(document, layout, MARGIN)),
-            Self::Measures(asked) => Some(excerpt(document, layout, asked, MARGIN)),
+            Self::Measures(asked) => Some(excerpt(document, layout, &asked.excerpt(), MARGIN)),
         }
     }
 
     /// The pages, each with its place among all, or the lines as one page.
     pub(crate) fn pages(&self, document: &Document) -> Vec<(usize, Page)> {
-        let Self::Pages(chosen) = self else {
+        if matches!(self, Self::Lines | Self::Measures(_)) {
             let lines = self.lines(document).unwrap_or_default();
             return stacked(lines, GAP)
                 .map(|page| (0, page))
                 .into_iter()
                 .collect();
-        };
+        }
         let pages = melodia_engrave::layout(document).into_iter().enumerate();
-        pages.filter(|(index, _)| chosen.contains(index)).collect()
+        let is_chosen = |index: &usize| match self {
+            Self::Pages(chosen) => chosen.contains(index),
+            _ => true,
+        };
+        pages.filter(|(index, _)| is_chosen(index)).collect()
     }
 
     /// What tells a file with this part from one of the whole score, such as
     /// "m5-8".
     pub(crate) fn mark(&self, document: &Document) -> Option<String> {
-        let Self::Measures(excerpt) = self else {
+        let Self::Measures(measures) = self else {
             return None;
         };
-        let piece = document.piece(excerpt.piece)?;
+        let piece = document.piece(measures.piece)?;
         let numbers = piece.measure_numbers();
         let number = |id| *numbers.get(piece.measure_index(id)?)?;
-        let first = number(excerpt.first);
-        let last = number(excerpt.last);
+        let first = number(measures.first);
+        let last = number(measures.last);
         Some(match (first.or(last)?, last.or(first)?) {
             (first, last) if first == last => format!("m{first}"),
             (first, last) => format!("m{first}-{last}"),
@@ -86,13 +130,20 @@ pub(crate) struct PartChoice {
 }
 
 impl PartChoice {
+    pub(crate) fn lines() -> Self {
+        Self {
+            kind: Kind::Lines,
+            ..Self::default()
+        }
+    }
+
     /// Shows the choices, with single lines only where `lines` is set.
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
         text: &Text,
         count: usize,
-        selected: Option<&Excerpt>,
+        selected: Option<&Measures>,
         lines: bool,
     ) {
         if self.kind == Kind::Measures && selected.is_none() {
@@ -124,12 +175,13 @@ impl PartChoice {
         &self,
         current: usize,
         count: usize,
-        selected: Option<Excerpt>,
+        selected: Option<Measures>,
     ) -> Option<Part> {
         Some(match self.kind {
+            Kind::Pages if self.pages.is_all() => Part::Whole,
             Kind::Pages => Part::Pages(self.pages.pages(current, count)?),
             Kind::Lines => Part::Lines,
-            Kind::Measures => Part::Measures(Excerpt {
+            Kind::Measures => Part::Measures(Measures {
                 time: self.time,
                 barline: self.barline,
                 names: self.names,
@@ -140,9 +192,9 @@ impl PartChoice {
     }
 }
 
-/// The measures of a region as an excerpt that shows nothing extra. Whoever
+/// The measures of a region, with nothing extra at their edges. Whoever
 /// selected only a part of a measure gets all of it.
-pub(crate) fn measures_of(document: &Document, region: &Region) -> Option<Excerpt> {
+pub(crate) fn measures_of(document: &Document, region: &Region) -> Option<Measures> {
     let (first, _) = region.from;
     let (last, until) = region.to;
     let mut pieces = document.pieces.iter();
@@ -155,7 +207,7 @@ pub(crate) fn measures_of(document: &Document, region: &Region) -> Option<Excerp
         to
     };
     let is_all = region.staves.len() == piece.staves.len();
-    Some(Excerpt {
+    Some(Measures {
         piece: piece.id,
         first,
         last: piece.measures.get(to)?.id,
@@ -170,21 +222,6 @@ pub(crate) fn measures_of(document: &Document, region: &Region) -> Option<Excerp
         names: false,
         numbers: false,
     })
-}
-
-/// Says what a picture shows, for those who cannot see it.
-pub(crate) fn describe(text: &Text, title: &str, part: &Part) -> impl Fn(usize) -> String + use<> {
-    let is_page = matches!(part, Part::Pages(_));
-    let what = text.get(if is_page { "part-page" } else { "part-line" });
-    let title = title.to_owned();
-    move |index| {
-        let number = index + 1;
-        if title.is_empty() {
-            format!("{what} {number}")
-        } else {
-            format!("{title}, {what} {number}")
-        }
-    }
 }
 
 #[cfg(test)]

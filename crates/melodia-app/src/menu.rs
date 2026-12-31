@@ -25,9 +25,10 @@ impl App {
                         Action::ExportPdf,
                         Action::ExportWord,
                         Action::ExportPictures,
+                        Action::ExportMarkdown,
                         Action::ExportMusicXml,
                     ];
-                    self.items(ui, &[&kinds], &mut chosen);
+                    self.items(ui, &[&kinds, &[Action::ExportAgain]], &mut chosen);
                 });
                 ui.separator();
                 self.items(ui, &[&[Action::FileInfo]], &mut chosen);
@@ -177,6 +178,7 @@ impl App {
         match action {
             Action::Undo => self.editor.undo_steps().len() > 0,
             Action::Redo => self.editor.redo_steps().len() > 0,
+            Action::ExportAgain => !self.exported.is_empty() && self.round.is_none(),
             Action::Cut
             | Action::Copy
             | Action::Paste
