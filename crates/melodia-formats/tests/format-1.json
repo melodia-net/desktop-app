@@ -1,0 +1,913 @@
+{
+  "format": 1,
+  "software": "Test",
+  "document": {
+    "ids": 30,
+    "pieces": [
+      {
+        "id": 2,
+        "info": {
+          "title": "Été \"1\"",
+          "subtitle": "for two",
+          "composer": "A",
+          "arranger": "B",
+          "lyricist": "C",
+          "copyright": "D",
+          "description": "E\nF"
+        },
+        "instruments": [
+          {
+            "id": 3,
+            "name": {
+              "runs": [
+                {
+                  "content": {
+                    "plain": "Piano"
+                  }
+                }
+              ]
+            },
+            "short_name": {
+              "runs": [
+                {
+                  "content": {
+                    "plain": "Pno."
+                  }
+                }
+              ]
+            },
+            "transposition": {
+              "steps": 1,
+              "semitones": 2
+            },
+            "sound": {
+              "program": 0
+            },
+            "staves": [
+              4,
+              5
+            ]
+          }
+        ],
+        "staves": [
+          {
+            "id": 4,
+            "clef": {
+              "sign": "g",
+              "line": 2,
+              "octave": 0
+            },
+            "attributes": {
+              "lines": 5,
+              "size": 90,
+              "notation": "standard",
+              "clefs": true,
+              "key_signatures": false,
+              "time_signatures": true,
+              "barlines": true,
+              "stems": true,
+              "rests": false,
+              "transposition": {
+                "steps": 0,
+                "semitones": 0
+              }
+            },
+            "styles": [
+              {
+                "style": 15,
+                "start": [
+                  7,
+                  "1/4"
+                ],
+                "end": [
+                  8,
+                  "0/1"
+                ]
+              }
+            ]
+          },
+          {
+            "id": 5,
+            "clef": {
+              "sign": "f",
+              "line": 4,
+              "octave": 0
+            },
+            "attributes": {
+              "lines": 5,
+              "size": 100,
+              "notation": "standard",
+              "clefs": true,
+              "key_signatures": true,
+              "time_signatures": true,
+              "barlines": true,
+              "stems": true,
+              "rests": true,
+              "transposition": null
+            }
+          }
+        ],
+        "groups": [
+          {
+            "id": 6,
+            "first": 4,
+            "last": 5,
+            "symbol": "brace",
+            "joined_barlines": true
+          }
+        ],
+        "measures": [
+          {
+            "id": 7,
+            "time": {
+              "parts": [
+                {
+                  "counts": [
+                    3,
+                    2
+                  ],
+                  "unit": "eighth"
+                }
+              ],
+              "symbol": {
+                "as": {
+                  "parts": [
+                    {
+                      "counts": [
+                        5
+                      ],
+                      "unit": "eighth"
+                    }
+                  ]
+                }
+              }
+            },
+            "key": {
+              "key": {
+                "fifths": -3,
+                "mode": "minor"
+              },
+              "hidden": true
+            },
+            "length": "5/8",
+            "unnumbered": true,
+            "barline": "dashed",
+            "repeat_start": true,
+            "repeat_end": 3,
+            "ending": {
+              "id": 21,
+              "passes": [
+                1,
+                2
+              ],
+              "text": {
+                "runs": [
+                  {
+                    "content": {
+                      "plain": "1–2"
+                    }
+                  }
+                ]
+              },
+              "measures": 1,
+              "closed": true
+            },
+            "navigation": [
+              {
+                "id": 22,
+                "kind": {
+                  "dal_segno": "coda"
+                },
+                "text": {
+                  "runs": [
+                    {
+                      "content": {
+                        "plain": "D.S."
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "expressions": [
+              {
+                "id": 23,
+                "scope": {
+                  "staff": 4
+                },
+                "at": "1/12",
+                "kind": {
+                  "dynamic": {
+                    "dynamic": "mf",
+                    "words": {
+                      "runs": [
+                        {
+                          "content": {
+                            "plain": "dolce"
+                          },
+                          "style": {
+                            "family": "Inter",
+                            "size": 3072,
+                            "bold": false,
+                            "italic": true
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "placement": "below",
+                "hidden": true
+              },
+              {
+                "id": 24,
+                "scope": {
+                  "staff": 4
+                },
+                "at": "1/12",
+                "kind": {
+                  "tempo": {
+                    "words": {
+                      "runs": [
+                        {
+                          "content": {
+                            "plain": "Allegro"
+                          }
+                        }
+                      ]
+                    },
+                    "metronome": {
+                      "unit": {
+                        "value": "quarter",
+                        "dots": 1
+                      },
+                      "millibeats_per_minute": 66500
+                    },
+                    "show_metronome": true
+                  }
+                },
+                "placement": "below",
+                "hidden": true
+              },
+              {
+                "id": 25,
+                "scope": {
+                  "staff": 4
+                },
+                "at": "1/12",
+                "kind": {
+                  "rehearsal_mark": null
+                },
+                "placement": "below",
+                "hidden": true
+              }
+            ],
+            "chords": [
+              {
+                "id": 26,
+                "staff": 4,
+                "at": "0/1",
+                "root": {
+                  "step": "b",
+                  "alteration": {
+                    "quarter_tones": -2
+                  }
+                },
+                "suffix": "maj7",
+                "bass": {
+                  "step": "d"
+                }
+              }
+            ],
+            "texts": [
+              {
+                "id": 27,
+                "scope": "piece",
+                "at": "0/1",
+                "text": {
+                  "runs": [
+                    {
+                      "content": {
+                        "music": ""
+                      },
+                      "style": {
+                        "family": "Inter",
+                        "size": 3072,
+                        "bold": false,
+                        "italic": true
+                      }
+                    }
+                  ]
+                },
+                "placement": "above"
+              }
+            ],
+            "music": {
+              "4": {
+                "layers": [
+                  {},
+                  {
+                    "first": [
+                      {
+                        "id": 16,
+                        "duration": {
+                          "value": "eighth",
+                          "dots": 1
+                        },
+                        "notes": [
+                          {
+                            "id": 17,
+                            "pitch": {
+                              "step": "f",
+                              "alteration": {
+                                "quarter_tones": 2
+                              },
+                              "octave": 4
+                            },
+                            "drum": 36,
+                            "tie": {
+                              "placement": "below",
+                              "let_ring": true
+                            },
+                            "tie_from_nowhere": true,
+                            "accidental": "parenthesised",
+                            "head": "diamond",
+                            "cross_staff": 5
+                          }
+                        ],
+                        "tuplets": [
+                          {
+                            "count": 3,
+                            "unit": {
+                              "value": "eighth"
+                            },
+                            "normal_count": 2,
+                            "normal_unit": {
+                              "value": "eighth"
+                            },
+                            "number": "ratio",
+                            "bracket": "shown",
+                            "placement": "above"
+                          }
+                        ],
+                        "grace": {
+                          "slashed": true
+                        },
+                        "stem": "up",
+                        "beam": {
+                          "partial": 1
+                        },
+                        "rest_position": -2,
+                        "tremolo": {
+                          "repeated": 3
+                        },
+                        "articulations": [
+                          {
+                            "id": 18,
+                            "kind": {
+                              "fermata": "long"
+                            },
+                            "placement": "above"
+                          },
+                          {
+                            "id": 19,
+                            "kind": {
+                              "symbol": ""
+                            }
+                          }
+                        ],
+                        "lyrics": [
+                          {
+                            "line": {
+                              "verse": 1
+                            },
+                            "text": {
+                              "runs": [
+                                {
+                                  "content": {
+                                    "plain": "la"
+                                  }
+                                }
+                              ]
+                            },
+                            "connection": "hyphen"
+                          }
+                        ],
+                        "size": 70,
+                        "hidden": true,
+                        "silent": true
+                      }
+                    ],
+                    "second": [
+                      {
+                        "at": "3/8",
+                        "entries": [
+                          {
+                            "id": 20,
+                            "duration": {
+                              "value": "n4096th"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "clefs": [
+                  {
+                    "at": "1/4",
+                    "clef": {
+                      "sign": "c",
+                      "line": 4,
+                      "octave": -1
+                    },
+                    "hidden": true
+                  }
+                ],
+                "key": {
+                  "key": {
+                    "fifths": -3,
+                    "mode": "minor"
+                  },
+                  "hidden": true
+                },
+                "time": {
+                  "parts": [
+                    {
+                      "counts": [
+                        3,
+                        2
+                      ],
+                      "unit": "eighth"
+                    }
+                  ],
+                  "symbol": {
+                    "as": {
+                      "parts": [
+                        {
+                          "counts": [
+                            5
+                          ],
+                          "unit": "eighth"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": 8,
+            "barline": "final"
+          }
+        ],
+        "lines": [
+          {
+            "id": 28,
+            "kind": {
+              "slur": "dashed"
+            },
+            "start": {
+              "entry": 16
+            },
+            "end": {
+              "entry": 20
+            },
+            "placement": "above"
+          },
+          {
+            "id": 29,
+            "kind": {
+              "text": {
+                "text": {
+                  "runs": [
+                    {
+                      "content": {
+                        "plain": "rit."
+                      }
+                    }
+                  ]
+                },
+                "style": "dotted",
+                "hook": true
+              }
+            },
+            "start": {
+              "entry": 16
+            },
+            "end": {
+              "position": {
+                "staff": 4,
+                "measure": 8,
+                "at": "1/4"
+              }
+            }
+          }
+        ],
+        "numbering": [
+          {
+            "start": 8,
+            "first_number": 10,
+            "prefix": "A",
+            "show": {
+              "every": 5
+            }
+          }
+        ]
+      }
+    ],
+    "styles": {
+      "shared": {
+        "key": "house",
+        "name": "House style",
+        "revision": 3
+      },
+      "music_font": "Bravura",
+      "text_font": "Libertinus Serif",
+      "texts": {
+        "title": {
+          "size": 5632,
+          "fixed_size": true
+        },
+        "subtitle": {
+          "size": 3584,
+          "fixed_size": true
+        },
+        "composer": {
+          "size": 2816,
+          "fixed_size": true
+        },
+        "lyricist": {
+          "size": 2816,
+          "fixed_size": true
+        },
+        "copyright": {
+          "size": 2048,
+          "fixed_size": true
+        },
+        "page_number": {
+          "size": 2816,
+          "fixed_size": true
+        },
+        "running_head": {
+          "size": 2560,
+          "fixed_size": true
+        },
+        "page_text": {
+          "size": 2816,
+          "fixed_size": true
+        },
+        "instrument_name": {
+          "size": 3072
+        },
+        "measure_number": {
+          "size": 2304,
+          "italic": true
+        },
+        "tempo": {
+          "size": 3584,
+          "bold": true
+        },
+        "expressive": {
+          "size": 3072,
+          "italic": true
+        },
+        "technique": {
+          "size": 3072
+        },
+        "rehearsal_mark": {
+          "size": 4096,
+          "bold": true
+        },
+        "lyrics": {
+          "size": 3072
+        },
+        "chord_symbol": {
+          "size": 3328
+        },
+        "fingering": {
+          "size": 2304
+        },
+        "tuplet": {
+          "size": 2560,
+          "italic": true
+        },
+        "navigation": {
+          "size": 3072,
+          "italic": true
+        },
+        "ending": {
+          "size": 2816
+        }
+      },
+      "engraving": {
+        "staff_line": 169,
+        "ledger_line": 261,
+        "ledger_extension": 538,
+        "stem": 169,
+        "stem_length": 5376,
+        "stem_shortest": 3840,
+        "beam": 768,
+        "beam_gap": 384,
+        "beam_max_rise": 2304,
+        "thin_barline": 261,
+        "thick_barline": 768,
+        "barline_gap": 614,
+        "repeat_dot_gap": 384,
+        "slur_middle": 323,
+        "slur_end": 138,
+        "tie_middle": 323,
+        "tie_end": 138,
+        "hairpin": 200,
+        "hairpin_opening": 1843,
+        "tuplet_bracket": 200,
+        "octave_line": 200,
+        "ending_line": 215,
+        "bracket": 691,
+        "accidental_gap": 338,
+        "dot_gap": 691,
+        "grace_size": 62,
+        "small_clef_size": 72,
+        "staff_distance": 14592,
+        "instrument_distance": 16128,
+        "system_gap": 10752,
+        "clearance": 614
+      },
+      "spacing": {
+        "quarter": 6144,
+        "ratio": 150,
+        "note_gap": 538,
+        "after_barline": 1997,
+        "before_barline": 461,
+        "fill_last_line": 60
+      },
+      "staff_styles": [
+        {
+          "id": 15,
+          "name": "Slashes",
+          "changes": {
+            "lines": 1,
+            "size": 80,
+            "notation": "slashes",
+            "clefs": false,
+            "key_signatures": false,
+            "time_signatures": false,
+            "barlines": false,
+            "stems": false,
+            "rests": false,
+            "transposition": {
+              "steps": 0,
+              "semitones": 0
+            }
+          }
+        }
+      ]
+    },
+    "layouts": [
+      {
+        "id": 1,
+        "name": {
+          "runs": [
+            {
+              "content": {
+                "plain": "Score"
+              }
+            }
+          ]
+        },
+        "page": {
+          "width": 152391,
+          "height": 215524,
+          "margins": {
+            "top": 10885,
+            "bottom": 10885,
+            "left": 10885,
+            "right": 10885
+          },
+          "left_pages": {
+            "top": 8708,
+            "bottom": 8708,
+            "left": 8708,
+            "right": 8708
+          },
+          "first_page_top": 21770,
+          "size": 83,
+          "first_indent": 0
+        },
+        "first_page_number": -1,
+        "concert_pitch": true,
+        "pieces": {
+          "2": {
+            "staves": [],
+            "systems": {
+              "8": {
+                "start": "page",
+                "locked": true,
+                "indent_left": 3628,
+                "indent_right": 0,
+                "distance": 14513,
+                "size": 95,
+                "staves": {
+                  "5": {
+                    "distance": 6531,
+                    "visible": false
+                  }
+                }
+              }
+            },
+            "measure_widths": {
+              "7": 29027
+            },
+            "excluded": true
+          }
+        },
+        "texts": [
+          {
+            "id": 9,
+            "text": {
+              "runs": [
+                {
+                  "content": {
+                    "insert": "title"
+                  }
+                }
+              ]
+            },
+            "kind": "title",
+            "first_page": 1,
+            "last_page": 1,
+            "side": "centre",
+            "offset": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": 10,
+            "text": {
+              "runs": [
+                {
+                  "content": {
+                    "insert": "subtitle"
+                  }
+                }
+              ]
+            },
+            "kind": "subtitle",
+            "first_page": 1,
+            "last_page": 1,
+            "side": "centre",
+            "offset": {
+              "x": 0,
+              "y": 7257
+            }
+          },
+          {
+            "id": 11,
+            "text": {
+              "runs": [
+                {
+                  "content": {
+                    "insert": "lyricist"
+                  }
+                }
+              ]
+            },
+            "kind": "lyricist",
+            "first_page": 1,
+            "last_page": 1,
+            "offset": {
+              "x": 0,
+              "y": 12336
+            }
+          },
+          {
+            "id": 12,
+            "text": {
+              "runs": [
+                {
+                  "content": {
+                    "insert": "composer"
+                  }
+                }
+              ]
+            },
+            "kind": "composer",
+            "first_page": 1,
+            "last_page": 1,
+            "side": "right",
+            "offset": {
+              "x": 0,
+              "y": 12336
+            }
+          },
+          {
+            "id": 13,
+            "text": {
+              "runs": [
+                {
+                  "content": {
+                    "insert": "copyright"
+                  }
+                }
+              ]
+            },
+            "kind": "copyright",
+            "first_page": 1,
+            "last_page": 1,
+            "side": "centre",
+            "bottom": true,
+            "offset": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": 14,
+            "text": {
+              "runs": [
+                {
+                  "content": {
+                    "insert": "page_number"
+                  }
+                }
+              ]
+            },
+            "kind": "page_number",
+            "first_page": 2,
+            "side": "outside",
+            "offset": {
+              "x": 0,
+              "y": -5805
+            }
+          }
+        ],
+        "adjustments": [
+          {
+            "element": {
+              "tuplet": [
+                16,
+                0
+              ]
+            },
+            "handle": "end",
+            "by": {
+              "x": 1,
+              "y": 2
+            }
+          },
+          {
+            "element": {
+              "note": 17
+            },
+            "by": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "element": {
+              "line": [
+                28,
+                1
+              ]
+            },
+            "handle": "control_start",
+            "by": {
+              "x": -3,
+              "y": 64
+            }
+          }
+        ]
+      },
+      {
+        "id": 30,
+        "name": {
+          "runs": [
+            {
+              "content": {
+                "plain": "Part"
+              }
+            }
+          ]
+        },
+        "page": {
+          "width": 152391,
+          "height": 215524,
+          "margins": {
+            "top": 10885,
+            "bottom": 10885,
+            "left": 10885,
+            "right": 10885
+          },
+          "left_pages": null,
+          "first_page_top": null,
+          "size": 83,
+          "first_indent": 0
+        },
+        "first_page_number": 1
+      }
+    ]
+  }
+}

@@ -1,21 +1,26 @@
+use serde::{Deserialize, Serialize};
+
 use crate::{
     Alteration, Duration, EntryId, Fraction, GroupId, InstrumentId, MarkId, MeasureId, NoteId,
-    Placement, StaffId, Step, Text,
+    Placement, StaffId, Step, Text, is_default,
 };
 
 /// A mark on a single note, chord or rest.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Articulation {
     /// Its identity.
     pub id: MarkId,
     /// What it is.
     pub kind: ArticulationKind,
     /// The side it is on.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
 }
 
 /// The marks that attach to a note.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "most names say it all")]
 pub enum ArticulationKind {
     Staccato,
@@ -54,7 +59,8 @@ pub enum ArticulationKind {
 }
 
 /// How long a fermata holds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum FermataLength {
     Short,
@@ -64,7 +70,8 @@ pub enum FermataLength {
 }
 
 /// The direction in which a chord is rolled.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum ArpeggioDirection {
     #[default]
@@ -74,7 +81,8 @@ pub enum ArpeggioDirection {
 }
 
 /// A mark at a point in a measure: dynamics, tempo and other text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Expression {
     /// Its identity.
     pub id: MarkId,
@@ -85,13 +93,16 @@ pub struct Expression {
     /// What it is.
     pub kind: ExpressionKind,
     /// The side of the staff that it is on.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
     /// Takes effect in playback but is not printed.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub hidden: bool,
 }
 
 /// Which staves something is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Scope {
     /// One staff.
     Staff(StaffId),
@@ -100,7 +111,8 @@ pub enum Scope {
 }
 
 /// What an expression says. The kind also decides its default look and place.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ExpressionKind {
     /// A dynamic, optionally with words, such as "p dolce".
     Dynamic {
@@ -122,18 +134,23 @@ pub enum ExpressionKind {
 }
 
 /// A tempo mark. It may have words, a metronome mark or both.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tempo {
     /// Words, such as "Allegro".
+    #[serde(default, skip_serializing_if = "is_default")]
     pub words: Option<Text>,
     /// The metronome mark.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub metronome: Option<Metronome>,
     /// Whether the metronome mark is printed too.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub show_metronome: bool,
 }
 
 /// A metronome mark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Metronome {
     /// The note value that is counted.
     pub unit: Duration,
@@ -142,7 +159,8 @@ pub struct Metronome {
 }
 
 /// A dynamic mark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "these are the marks themselves")]
 pub enum Dynamic {
     Niente,
@@ -172,7 +190,8 @@ pub enum Dynamic {
 }
 
 /// Something that stretches from one place to another: a slur or a line.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Line {
     /// Its identity.
     pub id: MarkId,
@@ -183,11 +202,13 @@ pub struct Line {
     /// Where it ends.
     pub end: Anchor,
     /// The side it is on.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
 }
 
 /// A musical position on a staff.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Position {
     /// The staff.
     pub staff: StaffId,
@@ -198,7 +219,8 @@ pub struct Position {
 }
 
 /// What the end of a line holds on to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Anchor {
     /// An entry, as for slurs.
     Entry(EntryId),
@@ -207,7 +229,8 @@ pub enum Anchor {
 }
 
 /// The kinds of line.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LineKind {
     /// A slur or phrase mark.
     Slur(LineStyle),
@@ -236,7 +259,8 @@ pub enum LineKind {
 }
 
 /// How a line is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum LineStyle {
     #[default]
@@ -249,7 +273,8 @@ pub enum LineStyle {
 }
 
 /// How a pedal line is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PedalStyle {
     /// "Ped." and an asterisk.
     #[default]
@@ -261,18 +286,22 @@ pub enum PedalStyle {
 }
 
 /// A syllable under a note.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Syllable {
     /// Verse, chorus or section.
     pub line: LyricLine,
     /// The text.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub text: Text,
     /// What connects it to the next note.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub connection: LyricConnection,
 }
 
 /// One line of lyrics.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum LyricLine {
     Verse(u8),
@@ -281,7 +310,8 @@ pub enum LyricLine {
 }
 
 /// What follows a syllable.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LyricConnection {
     /// The word is complete.
     #[default]
@@ -293,7 +323,8 @@ pub enum LyricConnection {
 }
 
 /// A chord symbol above a staff.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ChordSymbol {
     /// Its identity.
     pub id: MarkId,
@@ -302,24 +333,30 @@ pub struct ChordSymbol {
     /// Time since the start of the measure.
     pub at: Fraction,
     /// The root, as it sounds. None is "N.C.".
+    #[serde(default, skip_serializing_if = "is_default")]
     pub root: Option<ChordNote>,
     /// What follows the root, such as "m7" or "maj7(#11)".
+    #[serde(default, skip_serializing_if = "is_default")]
     pub suffix: String,
     /// The bass note after a slash.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub bass: Option<ChordNote>,
 }
 
 /// The name of a note in a chord symbol.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ChordNote {
     /// The note name.
     pub step: Step,
     /// How it is altered.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub alteration: Alteration,
 }
 
 /// Text that belongs to a measure.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MeasureText {
     /// Its identity.
     pub id: MarkId,
@@ -328,13 +365,16 @@ pub struct MeasureText {
     /// Time since the start of the measure.
     pub at: Fraction,
     /// The text.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub text: Text,
     /// The side of the staff that it is on.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
 }
 
 /// Anything on the page that can be moved by hand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Element {
     /// A whole note, chord or rest.
     Entry(EntryId),
@@ -369,11 +409,16 @@ pub enum Element {
 }
 
 /// A piece of something that is split over systems: 0 is the first system.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct Segment(pub u16);
 
 /// The part of an [`Element`] that was moved.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Handle {
     /// All of it.
     #[default]

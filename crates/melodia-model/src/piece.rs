@@ -1,59 +1,81 @@
+use serde::{Deserialize, Serialize};
+
 use crate::{
     Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument, InstrumentId, Interval, KeySignature,
     Line, Measure, MeasureId, PieceId, Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles,
-    Text, TimeSignature,
+    Text, TimeSignature, is_default,
 };
 
 /// One piece of music, such as a song or a movement.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Piece {
     /// Its identity.
     pub id: PieceId,
     /// Title, composer and the like.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub info: PieceInfo,
     /// The instruments, in score order.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub instruments: Vec<Instrument>,
     /// The staves, from top to bottom.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub staves: Vec<Staff>,
     /// Staves that are joined at the left. Outer groups come first.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub groups: Vec<StaffGroup>,
     /// The measures, with the music of every staff.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub measures: Vec<Measure>,
     /// Slurs, hairpins and other lines. They live here because they can run
     /// from one measure to another.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub lines: Vec<Line>,
     /// How measures are numbered, in order of their first measure.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub numbering: Vec<NumberRegion>,
 }
 
 /// Title, composer and the like.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[expect(missing_docs, reason = "the names say it all")]
 pub struct PieceInfo {
+    #[serde(default, skip_serializing_if = "is_default")]
     pub title: String,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub subtitle: String,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub composer: String,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub arranger: String,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub lyricist: String,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub copyright: String,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub description: String,
 }
 
 /// A stretch of measures with one way of numbering.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NumberRegion {
     /// The measure it starts at.
     pub start: MeasureId,
     /// The number of that measure.
     pub first_number: i32,
     /// Text before each number.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub prefix: String,
     /// Which numbers are printed.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub show: ShowNumbers,
 }
 
 /// Which measure numbers are printed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ShowNumbers {
     /// None.
     Never,

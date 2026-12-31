@@ -3,11 +3,14 @@ use std::fmt;
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
+use serde::{Deserialize, Serialize};
+
 /// An exact amount of musical time, as a fraction of a whole note.
 ///
 /// A quarter note is 1/4. The same type holds durations and positions within a
 /// measure, so tuplets never drift. It is always in lowest terms.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
 pub struct Fraction {
     numerator: i64,
     denominator: i64,
@@ -114,6 +117,29 @@ impl fmt::Debug for Fraction {
 impl fmt::Display for Fraction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}/{}", self.numerator, self.denominator)
+    }
+}
+
+impl From<Fraction> for String {
+    fn from(fraction: Fraction) -> Self {
+        fraction.to_string()
+    }
+}
+
+/// Reads what [`Display`](fmt::Display) writes, such as `3/8`.
+impl TryFrom<String> for Fraction {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        // Far more than music needs, and far less than would overflow.
+        const MOST: u64 = 1 << 40;
+        let fits = |number: &i64| number.unsigned_abs() <= MOST;
+        let (top, bottom) = text.split_once('/').ok_or("a fraction needs a slash")?;
+        let number = |text: &str| text.parse().ok().filter(fits);
+        number(top)
+            .zip(number(bottom))
+            .and_then(|(top, bottom)| Self::checked_new(top, bottom))
+            .ok_or("not a usable fraction")
     }
 }
 

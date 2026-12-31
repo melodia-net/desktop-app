@@ -1,12 +1,16 @@
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
+use serde::{Deserialize, Serialize};
+
 /// A distance on the page, stored as a whole number of 1/64 EVPU.
 ///
 /// An EVPU is 1/288 inch, the unit Finale uses, and 1/64 EVPU is the finest
 /// step Finale stores. Whole numbers keep imported positions exact and make
 /// layout identical on every platform.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct Length(i32);
 
 impl Length {
