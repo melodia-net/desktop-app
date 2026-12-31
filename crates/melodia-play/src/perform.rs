@@ -39,6 +39,8 @@ pub struct Rendition {
     pub performance: Performance,
     /// Which place of the piece is played when.
     pub timeline: Timeline,
+    /// The staff that each part plays. A metronome comes after them.
+    pub staves: Vec<StaffId>,
 }
 
 /// Plays a piece as it is written, with its repeats, tempo, dynamics and
@@ -79,6 +81,7 @@ pub fn perform_with(
         index,
         piece,
         parts: Vec::new(),
+        staves: Vec::new(),
         numbers: HashMap::new(),
         notes: Vec::new(),
         volumes: Vec::new(),
@@ -151,6 +154,8 @@ struct Player<'a> {
     late: Late,
     timeline: Timeline,
     parts: Vec<Part>,
+    /// The staff of each part.
+    staves: Vec<StaffId>,
     /// The number of the part for each sound of each staff.
     numbers: HashMap<(StaffId, Sound), usize>,
     notes: Vec<Note>,
@@ -205,6 +210,7 @@ impl Player<'_> {
             self.play_tones(staff, &tones);
         }
         Rendition {
+            staves: self.staves,
             performance: Performance::new(self.parts, self.notes, self.volumes)
                 .lasting(self.timeline.end()),
             timeline: self.timeline,
@@ -493,9 +499,10 @@ impl Player<'_> {
     }
 
     fn part(&mut self, staff: StaffId, sound: Sound) -> usize {
-        let parts = &mut self.parts;
+        let (parts, staves) = (&mut self.parts, &mut self.staves);
         *self.numbers.entry((staff, sound)).or_insert_with(|| {
             parts.push(Part { sound });
+            staves.push(staff);
             parts.len() - 1
         })
     }

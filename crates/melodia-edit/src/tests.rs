@@ -8,6 +8,7 @@ use melodia_model::{
 use super::*;
 
 mod clip;
+mod signatures;
 mod simple;
 mod speedy;
 
@@ -522,6 +523,25 @@ fn unsaved_changes_are_known() {
     assert!(editor.has_unsaved_changes());
 }
 
+#[test]
+fn mixing_shows_nothing_and_can_be_undone() {
+    let mut editor = score("");
+    let instrument = editor.document().pieces[0].instruments[0].id;
+    let mix = melodia_model::Mix {
+        muted: true,
+        ..Default::default()
+    };
+    let command = Command::Mix { instrument, mix };
+    assert!(editor.run(&command).unwrap().changed.is_unseen());
+    assert_eq!(editor.run(&command), Err(Refusal::NothingToDo));
+    let now = |editor: &Editor| editor.document().pieces[0].instruments[0].mix;
+    assert_eq!(now(&editor), mix);
+    assert!(editor.undo().unwrap().is_unseen());
+    assert_eq!(now(&editor), melodia_model::Mix::default());
+    editor.redo();
+    assert_eq!(now(&editor), mix);
+}
+
 /// Numbers that look random and are the same in every run.
 struct Dice(u32);
 
@@ -596,12 +616,49 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
         measure: piece.measures[dice.roll(piece.measures.len())].id,
         at: eighths(dice).min(Fraction::new(7, 8)),
     };
+    let extents = [
+        Extent::Next,
+        Extent::End,
+        Extent::Measure(region.to.0),
+        Extent::Moment(region.to.0, at.at),
+    ];
+    let extent = dice.pick(&extents)?;
     // Scores would soon be very long.
     let may_grow = piece.measures.len() < 12;
     let clip = Clip::copy(editor.document(), &region)
         .filter(|_| may_grow)
         .map(std::sync::Arc::new);
-    Some(match dice.roll(20) {
+    Some(match dice.roll(23) {
+        20 => Command::SetClef {
+            staves: vec![at.staff],
+            from: (at.measure, at.at),
+            extent,
+            clef: dice.pick(&[Clef::TREBLE, Clef::BASS, Clef::ALTO])?,
+        },
+        21 => Command::SetKey {
+            from: measure,
+            extent,
+            key: KeySignature {
+                fifths: [-4, -1, 0, 2, 5][dice.roll(5)],
+                mode: Mode::Major,
+            },
+            notes: dice.pick(&[
+                KeyNotes::Transpose { up: true },
+                KeyNotes::Transpose { up: false },
+                KeyNotes::Keep,
+                KeyNotes::Respell,
+                KeyNotes::KeepLines,
+            ])?,
+        },
+        22 => Command::SetTime {
+            from: measure,
+            extent,
+            time: TimeSignature::new(
+                2 + u16::from(dice.roll(4) > 0) + u16::from(dice.roll(3) > 0),
+                Quarter,
+            ),
+            rebar: true,
+        },
         16 | 17 => Command::Paste { clip: clip?, at },
         18 => Command::InsertClip { clip: clip?, at },
         19 => Command::Clear(region),

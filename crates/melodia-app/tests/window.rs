@@ -554,14 +554,41 @@ fn space_in_a_field_plays_nothing() {
 }
 
 #[test]
-fn instruments_can_be_switched_off() {
+fn the_mixer_changes_the_score() {
     let mut window = open_with_sounds("en", 2);
-    click(&mut window, "Instruments");
-    click(&mut window, "Flute");
-    // The menu stays open for the next one.
-    let flute = window.get_by_label("Flute");
-    let heard = flute.accesskit_node().toggled();
-    assert_eq!(heard, Some(egui::accesskit::Toggled::False));
+    let volume = |window: &Window| {
+        let slider = window.get_by_role_and_label(Role::Slider, "Volume of Flute");
+        slider.accesskit_node().numeric_value()
+    };
+    let is_muted = |window: &Window| {
+        let mute = window.get_by_label("Mute Flute").accesskit_node();
+        mute.toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    click(&mut window, "Mixer");
+    click(&mut window, "Mute Flute");
+    assert!(is_muted(&window));
+    let slider = window.get_by_role_and_label(Role::Slider, "Volume of Flute");
+    slider.focus();
+    window.run();
+    window.key_press(Key::ArrowRight);
+    window.run();
+    assert_eq!(volume(&window), Some(81.0));
+    // One undo for a whole drag, which is heard before that.
+    let slider = window.get_by_role_and_label(Role::Slider, "Volume of Flute");
+    let (start, end) = (slider.rect().left_center(), slider.rect().center());
+    window.drag_at(start);
+    window.run();
+    window.hover_at(end);
+    window.run();
+    window.drop_at(end);
+    window.run();
+    assert!(volume(&window) < Some(70.0));
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    window.run();
+    assert_eq!(volume(&window), Some(81.0));
+    click(&mut window, "Reset the mixer");
+    assert_eq!(volume(&window), Some(80.0));
+    assert!(!is_muted(&window));
 }
 
 #[test]

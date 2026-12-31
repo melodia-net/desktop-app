@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use melodia_play::{Event, Part, Performance, Sound};
+use melodia_play::{Event, Level, Part, Performance, Sound};
 use web_time::Instant;
 
 use crate::bank::{Font, Keys, SoundBank};
@@ -29,6 +29,7 @@ const STALE: Duration = Duration::from_millis(500);
 pub struct Instrument {
     unpacker: Unpacker,
     sound: Sound,
+    level: Level,
     font: Option<Arc<Font>>,
     output: Option<Output>,
     /// Whether the sound card has the current sound.
@@ -123,6 +124,7 @@ impl Instrument {
         let mut instrument = Self {
             unpacker: Unpacker::new(bank),
             sound: Sound::PIANO,
+            level: Level::default(),
             font: None,
             output: None,
             is_loaded: false,
@@ -149,6 +151,16 @@ impl Instrument {
         if self.sound != sound {
             self.sound = sound;
             self.unpack();
+        }
+    }
+
+    /// Mixes it in another way.
+    pub fn set_level(&mut self, level: Level) {
+        if self.level != level {
+            self.level = level;
+            if let Some(output) = self.output.as_mut().filter(|_| self.is_loaded) {
+                output.send(Command::Mix(0, level));
+            }
         }
     }
 
@@ -209,7 +221,8 @@ impl Instrument {
         let part = Part { sound: self.sound };
         let nothing = Arc::new(Performance::new(vec![part], Vec::new(), Vec::new()));
         let synth = Synth::new(font, &nothing, output.rate);
-        let player = Player::new(synth, nothing, None, output.rate);
+        let mut player = Player::new(synth, nothing, None, output.rate);
+        player.mix(0, self.level);
         output.send(Command::Load(Box::new(player)));
         self.is_loaded = true;
         if let Some(mut hands) = output.take_hands() {

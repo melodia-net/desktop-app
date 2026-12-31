@@ -10,6 +10,7 @@ use crate::{
     palette::Place,
     player::Metronome,
     sheet::Arrangement,
+    signing::Metatools,
     text::{LANGUAGES, Text},
 };
 
@@ -30,6 +31,8 @@ pub(crate) struct Preferences {
     pub(crate) zooms: [u32; 3],
     pub(crate) palettes: BTreeMap<String, PaletteState>,
     pub(crate) metronome: Metronome,
+    /// What the letters and digits write in the tools.
+    pub(crate) metatools: Metatools,
     /// Paths, the last one opened first.
     pub(crate) recent: Vec<String>,
 }
@@ -68,6 +71,7 @@ impl Default for Preferences {
             zooms: [100, 200, 75],
             palettes: BTreeMap::new(),
             metronome: Metronome::default(),
+            metatools: Metatools::default(),
             recent: Vec::new(),
         }
     }

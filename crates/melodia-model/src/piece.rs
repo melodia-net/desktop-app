@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Articulation, ArticulationKind, Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument,
-    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, PieceId, Sound,
-    Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature, is_default, timed,
+    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, Mix, PieceId,
+    Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature, is_default,
+    timed,
 };
 
 /// One piece of music, such as a song or a movement.
@@ -121,6 +122,7 @@ impl Piece {
             short_name: Text::default(),
             transposition: Interval::UNISON,
             sound: Sound::Unset,
+            mix: Mix::default(),
             staves: staves.iter().map(|staff| staff.id).collect(),
         });
         self.staves.extend(staves);
@@ -145,6 +147,17 @@ impl Piece {
         self.instruments
             .iter()
             .find(|instrument| instrument.staves.contains(&staff))
+    }
+
+    /// The groups of staves in a system that starts with a measure.
+    pub fn groups_at(&self, measure: usize) -> impl Iterator<Item = &StaffGroup> {
+        self.groups.iter().filter(move |group| {
+            group.measures.is_none_or(|(first, last)| {
+                let starts = self.measure_index(first).unwrap_or(0);
+                let ends = self.measure_index(last).unwrap_or(usize::MAX);
+                (starts..=ends).contains(&measure)
+            })
+        })
     }
 
     /// Every entry with the index of its measure and its staff.

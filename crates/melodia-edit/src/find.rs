@@ -42,6 +42,17 @@ pub(crate) fn measure(document: &Document, id: MeasureId) -> Result<(usize, usiz
         .ok_or(Refusal::Gone)
 }
 
+/// The same, if a moment is in the measure.
+pub(crate) fn moment(
+    document: &Document,
+    id: MeasureId,
+    at: Fraction,
+) -> Result<(usize, usize), Refusal> {
+    let (piece, index) = measure(document, id)?;
+    let is_inside = at >= Fraction::ZERO && at < document.pieces[piece].measure_length(index);
+    is_inside.then_some((piece, index)).ok_or(Refusal::Gone)
+}
+
 /// The rows of entries of a measure.
 fn slots(piece: usize, index: usize, measure: &Measure) -> impl Iterator<Item = (Slot, &[Entry])> {
     measure.music.iter().flat_map(move |(&staff, music)| {

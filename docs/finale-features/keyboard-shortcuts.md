@@ -109,7 +109,18 @@ A metatool is one key that places one marking. Hold the key and click a note.
 | Shift + letter or digit | Assign a marking to that key |
 | Hyphen + click | Repeat the last marking |
 
-They exist for the Articulation, Expression, Tuplet, Time Signature, Clef, Chord, Key Signature, Staff Style and Repeat tools. The user can program all of them. The 2012 page lists built-in assignments only for the Selection tool; whether Finale's stock documents come with preset articulation and expression keys needs checking in real files.
+They exist for the Articulation, Expression, Tuplet, Time Signature, Clef, Chord, Key Signature, Staff Style and Repeat tools. The user can program all of them. Finale 27 comes with these keys, from [its manual](https://usermanuals.finalemusic.com/FinaleMac/Content/Finale/ht-metatools.htm). Tuplets and chords have none.
+
+| Tool | Keys |
+|---|---|
+| Articulation | S staccato, E tenuto, W tenuto with staccato, A accent, Z accent with staccato, Q accent with tenuto, X and V marcato, G marcato with staccato, M and K mordents, J turn, T trill, 1 to 5 fingerings, O natural harmonic, H harmonic, I augmented, U up-bow, D down-bow, F fermata, 6 and 7 measured tremolo, 8 unmeasured tremolo, C caesura, B breath mark, P and L pedal down and up, R rolled chord, N slashed grace note, 9 and 0 parentheses |
+| Expression | 1 ffff, 2 fff, 3 ff, 4 f, 5 mf, 6 mp, 7 p, 8 pp, 9 ppp, 0 pppp, F fp, G fz, H and S sf, Z sfz, T a tempo, E accel., R rit., C cresc., D dim., Q and W an octave up and down, O arco, P pizz., M rehearsal mark |
+| Smart Shape | S slur, V dashed slur, < crescendo, > diminuendo, 8 8va, 1 15ma, T trill, E trill extension, G glissando, P pedal, L line, D dashed line, K bracket, Y dashed bracket, O double-ended bracket, J and I crescendo and diminuendo in words, R rit., A accel., N, U and H harmonics, M palm mute, X tab slide, 9 slide, B and 4 to 6 bends, 2 hammer-on, 3 pull-off, 0 tap, W and C glissando between notes and between measures |
+| Clef | 1 treble, 2 alto, 3 tenor, 4 bass, 5 and D percussion, 6 and E treble an octave down and up, 7 and F bass an octave down and up, 8 and A baritone (F and C clef), 9 French violin, B mezzo-soprano, C soprano, G none, H and I tablature |
+| Key Signature | 1 to 7 major keys with that many sharps, 8 C major, Q to U major keys with 1 to 7 flats, A A minor, S to K minor keys with 1 to 7 sharps, Z to M minor keys with 1 to 7 flats |
+| Time Signature | 1 to 9 that many quarters, 0 12/4, Q to P 1/8, 2/8, 3/8, 4/8, 3+2/8, 6/8, 4+3/8, 8/8, 9/8, 12/8, A to F 1/2 to 4/2, X cut time, C common time, V 3/4 in one |
+| Repeat | 1 to 4 D.C. al Fine, D.C. al Coda, D.S. al Fine, D.S. al Coda, 5 To Coda, F Fine, C Coda, S segno, G go to measure |
+| Staff Style | S slashes, R rhythmic, B, K and A blank (layer 1, layer 4, all), Z and Q the same with rests, M normal, O and T one- and two-bar repeat, F five lines, L and N one line, H and D hide, X note shapes, E stemless, Y lyrics and chords only, G X noteheads |
 
 ## KEY-05 Simple Entry (caret)
 

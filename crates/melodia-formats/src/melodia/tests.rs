@@ -45,6 +45,13 @@ fn sample() -> Document {
             semitones: 2,
         },
         sound: Sound::Program(0),
+        mix: Mix {
+            volume: 70,
+            pan: -20,
+            reverb: 30,
+            muted: true,
+            solo: true,
+        },
         staves: vec![upper, lower],
     };
     let style = ids.next();
@@ -69,6 +76,7 @@ fn sample() -> Document {
         name: "House style".to_owned(),
         revision: 3,
     });
+    piece.groups[0].measures = Some((first, second));
     piece.staves[0].attributes = StaffAttributes {
         lines: 5,
         size: 90,

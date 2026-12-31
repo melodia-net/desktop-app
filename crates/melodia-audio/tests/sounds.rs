@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use melodia_audio::{BankError, Renderer, SoundBank};
-use melodia_play::{Note, Part, Performance, Sound, Volume};
+use melodia_play::{Level, Note, Part, Performance, Sound, Volume};
 
 const RATE: u32 = 48_000;
 
@@ -186,4 +186,38 @@ fn a_damaged_file_is_refused() {
         SoundBank::new(&b"RIFF\0\0\0\0sfbk"[..]).err(),
         Some(BankError::Invalid)
     );
+}
+
+#[test]
+fn the_mixer_changes_a_part_while_it_sounds() {
+    let parts = vec![
+        Part {
+            sound: Sound::instrument(73),
+        },
+        Part {
+            sound: Sound::instrument(73),
+        },
+    ];
+    let notes = vec![note(0, 60, 0, 2000), note(1, 66, 0, 2000)];
+    let performance = Arc::new(Performance::new(parts, notes, Vec::new()));
+    let mut renderer = Renderer::new(&mut bank(), performance, RATE).unwrap();
+    let mut render = |levels: [Level; 2]| {
+        renderer.set_levels(&levels);
+        let (mut left, mut right) = (vec![0.0; 24_000], vec![0.0; 24_000]);
+        renderer.render(&mut left, &mut right);
+        // The room rings on for a while.
+        [left, right].map(|side| [261.6, 370.0].map(|note| strength(&side[12_000..], note)))
+    };
+    let usual = Level::default();
+    let [left, right] = render([usual; 2]);
+    let side = Level {
+        left: 0.0,
+        room: 0.0,
+        ..usual
+    };
+    let [silent, loud] = render([side, usual]);
+    assert!(silent[0] < 0.1 * left[0] && loud[0] > 0.5 * right[0]);
+    assert!(silent[1] > 0.5 * left[1]);
+    let [muted, _] = render([usual, Level::SILENT]);
+    assert!(muted[1] < 0.1 * left[1] && muted[0] > 0.5 * left[0]);
 }

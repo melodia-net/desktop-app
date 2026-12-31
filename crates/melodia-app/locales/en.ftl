@@ -92,6 +92,9 @@ status-printed = { $name } went to the printer.
 hint-selection = Selection: click a measure or drag over notes, then copy, paste or delete them
 hint-simple-entry = Simple Entry: A to G write notes, 0 a rest, the number keypad picks the length. Or click on a staff.
 hint-speedy-entry = Speedy Entry: the arrows move, 1 to 8 write a note, Enter adds to a chord, 0 leaves
+hint-clef = Clef: double-click a measure or a selected region. Or hold T, B or A and click between notes.
+hint-key-signature = Key Signature: double-click a measure or a selected region
+hint-time-signature = Time Signature: double-click a measure or a selected region. Or hold 2 to 6 or 9 and click.
 hint-hand-grabber = Hand Grabber: drag to move the page
 hint-zoom = Zoom: click to zoom in, Ctrl+click to zoom out
 
@@ -182,6 +185,10 @@ left-out-hidden-mark = { $count ->
     [one] One hidden playback mark was left out.
    *[other] { $count } hidden playback marks were left out.
 }
+left-out-mix = { $count ->
+    [one] The reverb, mute or solo of one instrument was left out.
+   *[other] The reverb, mute or solo of { $count } instruments was left out.
+}
 left-out-symbol = { $count ->
     [one] One special symbol on a note was left out.
    *[other] { $count } special symbols on notes were left out.
@@ -207,7 +214,6 @@ finale-clef = Unknown clefs, now treble clefs: { $count }
 finale-staff-lines = Staves with special line spacing, now evenly spaced: { $count }
 finale-staff-setting = Staff settings that were left out: { $count }
 finale-name-change = Staff names that change partway, now the same throughout: { $count }
-finale-group = Brackets or group names for some measures only, now for the whole piece: { $count }
 finale-duration = Unusual note values, printed as the nearest one: { $count }
 finale-tuplet = Tuplets that made no sense and were removed: { $count }
 finale-timing = Places where notes start at another time than in Finale: { $count }
@@ -375,7 +381,6 @@ play-pause = Pause
 play-rewind = Back to the start
 play-measure = Measure
 play-beat = Beat { $beat }
-play-instruments = Instruments
 play-instrument = Instrument { $number }
 play-metronome = Metronome
 play-clicks = Click along with the music
@@ -386,10 +391,86 @@ swing-straight = None
 swing-light = Light
 swing-standard = Standard
 swing-hard = Hard
+mixer = Mixer
+mixer-mute = Mute
+mixer-solo = Solo
+mixer-volume = Volume
+mixer-pan = Left and right
+mixer-reverb = Reverb
+mixer-mute-short = M
+mixer-solo-short = S
+mixer-mute-name = Mute { $name }
+mixer-solo-name = Hear { $name } alone
+mixer-volume-name = Volume of { $name }
+mixer-pan-name = Left or right for { $name }
+mixer-reverb-name = Reverb of { $name }
+mixer-reset = Reset the mixer
 play-failed-title = There is no sound
 play-no-output = { $app } could not open the sound card. Check that loudspeakers or headphones are connected, and that no other program keeps them to itself.
 play-output-lost = The loudspeakers or headphones were disconnected. Press Play to go on.
 play-damaged-sounds = The instrument sounds are damaged. Installing { $app } again repairs them.
+
+change-clef-title = Change Clef
+clef-treble = Treble clef
+clef-alto = Alto clef
+clef-tenor = Tenor clef
+clef-bass = Bass clef
+clef-percussion = Percussion clef
+clef-treble-low = Treble clef, an octave lower
+clef-bass-low = Bass clef, an octave lower
+clef-baritone = Baritone clef (F clef on the third line)
+clef-mezzo-soprano = Mezzo-soprano clef
+clef-soprano = Soprano clef
+clef-baritone-c = Baritone clef (C clef on the fifth line)
+clef-french-violin = French violin clef
+clef-sub-bass = Sub-bass clef
+clef-treble-high = Treble clef, an octave higher
+clef-bass-high = Bass clef, an octave higher
+clef-treble-higher = Treble clef, two octaves higher
+clef-bass-lower = Bass clef, two octaves lower
+clef-tablature = Tablature clef
+
+key-signature-title = Key Signature
+key-choice = Key
+key-more-sharps = One sharp more, or one flat fewer
+key-more-flats = One flat more, or one sharp fewer
+key-mode-major = Major
+key-mode-minor = Minor
+key-major = { $note } major
+key-minor = { $note } minor
+key-transpose = Transpose notes
+key-direction = Direction
+key-up = Up
+key-down = Down
+key-keep = Hold notes to original pitches
+key-spelling = Spelling
+key-chromatically = Chromatically
+key-enharmonically = Enharmonically
+key-keep-lines = Hold notes to same staff lines (modally)
+pitch-c = C
+pitch-d = D
+pitch-e = E
+pitch-f = F
+pitch-g = G
+pitch-a = A
+pitch-b = B
+pitch-sharp = { $note } sharp
+pitch-flat = { $note } flat
+
+time-signature-title = Time Signature
+time-beats = Number of beats
+time-beats-help = Such as 3, or 3+2+2
+time-unit = Beat duration
+time-abbreviate = Abbreviate, as C or a crossed C
+time-rebar = Rebar music
+
+region = Measure region
+region-through = Measure { $number } through
+region-last = Last measure
+region-end = Measure { $number } through end of piece
+region-next = Measure { $number } to next change
+
+signature-assign = To write this, hold { $key } and click a measure.
 
 recover-title = Unsaved work from last time
 recover-question = { $app } ended before this score was saved. It kept a copy, with all but perhaps the last few seconds of your changes.
