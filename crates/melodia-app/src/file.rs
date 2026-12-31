@@ -10,6 +10,8 @@ use melodia_edit::{Changed, State};
 use melodia_engrave::{Layouter, Page};
 use melodia_model::Document;
 
+use crate::backup::Found;
+
 /// Something to tell people, in words from the translation files.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -69,7 +71,9 @@ pub struct Written {
 }
 
 impl Written {
-    pub(crate) fn new(contents: Vec<u8>) -> Self {
+    /// A file that says everything.
+    #[must_use]
+    pub fn new(contents: Vec<u8>) -> Self {
         Self {
             contents,
             warnings: Vec::new(),
@@ -189,6 +193,10 @@ impl LaidOut {
 
 /// What an [`Inbox`] sends to the app.
 pub(crate) enum Delivery {
+    /// Whether a crash left work behind.
+    Recovered(Option<Found>),
+    /// No copy could be made of unsaved work.
+    NotKept(Message),
     Started {
         name: String,
     },
@@ -326,7 +334,7 @@ impl Inbox {
         (reader.read)(contents)
     }
 
-    fn send(&self, delivery: Delivery) {
+    pub(crate) fn send(&self, delivery: Delivery) {
         // Nobody listens any more while the program closes.
         let _ = self.sender.send(delivery);
         self.ctx.request_repaint();
