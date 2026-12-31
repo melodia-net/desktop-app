@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     dialog::{self, Button},
+    metatool::Metatools,
     palette::Place,
     player::Metronome,
     sheet::Arrangement,
-    signing::Metatools,
     text::{LANGUAGES, Text},
 };
 

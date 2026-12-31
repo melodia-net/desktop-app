@@ -10,15 +10,19 @@ mod choice;
 mod cursor;
 mod dialog;
 mod export;
+mod expression;
 mod file;
 mod icon;
 mod info;
 mod ink;
 mod instruments;
 mod keys;
+mod marking;
 mod measure;
 mod menu;
+mod metatool;
 mod mixer;
+mod on_note;
 mod options;
 mod page;
 mod palette;
@@ -55,6 +59,7 @@ use egui::Ui;
 use export::{PictureDialog, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
+use marking::Marking;
 use melodia_edit::{
     Changed, Editor, Frame, Refusal, SimpleEntry, SpeedyEntry, SpeedyStroke, look_up,
 };
@@ -176,6 +181,9 @@ pub struct App {
     lyric_line: LyricLine,
     /// The open dialog for a clef, key or time signature.
     signing: Option<Signing>,
+    marking: Marking,
+    /// The tool that the next key in Simple Entry belongs to.
+    waits: Option<Tool>,
     /// The letter or digit that is held down in a tool that knows such keys.
     held: Option<char>,
     /// Whether clicks in Simple Entry take notes out.
@@ -343,6 +351,8 @@ impl App {
             typing: None,
             lyric_line: LyricLine::Verse(1),
             signing: None,
+            marking: Marking::default(),
+            waits: None,
             held: None,
             erases: false,
             refusal: None,
@@ -416,12 +426,18 @@ impl App {
         if has_score && self.is_speedy() {
             self.press_speedy(ui.ctx());
         }
+        if writes && self.waits.is_some() {
+            self.press_waiting(ui.ctx());
+        }
         for press in keys::pressed(ui.ctx(), writes) {
             self.stay();
             self.press(press);
         }
         if has_score && self.is_signing() {
             self.press_signature(ui.ctx());
+        }
+        if has_score && self.is_marking() {
+            self.press_marks(ui.ctx());
         }
         if has_score && self.is_selecting() {
             for press in selecting::pressed(ui.ctx()) {
@@ -439,6 +455,7 @@ impl App {
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
         self.show_palettes(ui);
         self.lay_out();
+        self.find_marks();
 
         let is_writing = self.is_writing();
         let pointer = match self.tool {
@@ -446,9 +463,12 @@ impl App {
             _ if self.is_typing_tool() => Pointer::Type,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
-            _ if self.is_selecting() => Pointer::Choose,
+            // Without handles, Tab goes on to the buttons as everywhere.
+            _ if self.is_marking() && self.marking.has_handles() => Pointer::Handles,
+            _ if self.is_selecting() || self.is_marking() => Pointer::Choose,
             _ => Pointer::Look,
         };
+        let is_marking = self.is_marking();
         let (canvas, pages) = if self.in_scroll_view() {
             (&mut self.scroll_view, self.strips.as_slice())
         } else {
@@ -472,9 +492,12 @@ impl App {
             let target = selecting.target(editor, corner);
             ink::of_selection(document, pages, region.as_ref(), target.as_ref())
         };
+        let marking = &self.marking;
+        let draw_marks = |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages);
         let draw: Option<&canvas::Draw<'_>> = match pointer {
             Pointer::Write if is_writing => Some(&draw),
             Pointer::Write => Some(&draw_frame),
+            Pointer::Choose | Pointer::Handles if is_marking => Some(&draw_marks),
             Pointer::Choose => Some(&choose),
             // The field for the words is no drawing.
             Pointer::Type => Some(&|_: &[Page], _| Vec::new()),
@@ -490,6 +513,8 @@ impl App {
                 self.click_speedy(touch);
             } else if self.is_signing() {
                 self.touch_signature(touch);
+            } else if self.is_marking() {
+                self.touch_marks(touch);
             } else {
                 self.touch_selection(touch);
             }
@@ -769,6 +794,7 @@ impl App {
         self.chords = Chords::default();
         self.speedy.forget();
         self.selecting.forget();
+        self.marking.forget();
         self.typing = None;
         self.refusal = None;
         self.start_tool();
@@ -864,7 +890,11 @@ impl App {
             values.set("name", news.name.as_str());
             self.text.get_with(news.key, &values)
         } else {
-            self.text.get(self.refusal().unwrap_or(self.tool.hint()))
+            let hint = match self.waits {
+                Some(_) => "hint-waits",
+                None => self.refusal().unwrap_or(self.tool.hint()),
+            };
+            self.text.get(hint)
         };
         ui.add(egui::Label::new(hint).truncate());
     }
@@ -942,6 +972,7 @@ impl App {
         }
         self.show_wizard(ctx);
         self.show_signing(ctx);
+        self.show_marking(ctx);
         self.export_dialogs(ctx);
         self.show_parts_dialog(ctx);
         self.show_print_dialog(ctx);

@@ -1,14 +1,14 @@
 use std::fmt;
 use std::sync::Arc;
 
-use melodia_model::{
-    AccidentalDisplay, Alteration, Beam, Clef, Duration, EntryId, Fraction, Grace, InstrumentId,
-    KeySignature, LayoutId, MeasureId, Mix, NoteId, Pitch, StaffId, StemDirection, Tie,
-    TimeSignature, Tuplet,
-};
-
 use crate::{
-    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, PartEdit, Place, Region, WordEdit,
+    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, PartEdit, Place,
+    Region, WordEdit,
+};
+use melodia_model::{
+    AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
+    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NoteId, Pitch, Placement,
+    StaffId, StemDirection, Tie, TimeSignature, Tremolo, Tuplet,
 };
 
 /// A change to a score.
@@ -160,6 +160,32 @@ pub enum Command {
         /// measure keeps its notes.
         rebar: bool,
     },
+    /// Puts marks on notes, chords or rests. One that is already there stays
+    /// single, and rests only get what can stand on them.
+    Articulate {
+        /// Which ones.
+        entries: Vec<EntryId>,
+        /// The marks that each of them gets.
+        marks: Vec<ArticulationKind>,
+        /// The side that they are on.
+        placement: Placement,
+    },
+    /// Writes an expression at places in the music.
+    Express {
+        /// The places. For a mark of the whole score, any staff will do.
+        places: Vec<Corner>,
+        /// What to write.
+        expression: NewExpression,
+    },
+    /// Changes articulations or expressions.
+    EditMarks {
+        /// Which ones.
+        marks: Vec<MarkId>,
+        /// What to change.
+        edit: MarkEdit,
+    },
+    /// Takes articulations and expressions out.
+    DeleteMarks(Vec<MarkId>),
     /// Mixes an instrument in another way with the others. Nothing looks
     /// different after that.
     Mix {
@@ -219,6 +245,8 @@ pub enum EntryEdit {
     Beam(Beam),
     /// Whether it is left out of print.
     Hidden(bool),
+    /// Strokes through the stem, or none.
+    Tremolo(Option<Tremolo>),
 }
 
 /// A change to a single note.
