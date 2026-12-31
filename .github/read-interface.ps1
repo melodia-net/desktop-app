@@ -7,7 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace Melodia -Name Keyboard -MemberDefinition @'
 [DllImport("user32.dll")]
 public static extern bool SetForegroundWindow(System.IntPtr window);
@@ -140,14 +140,26 @@ try {
     }
     if (-not $open) { throw 'Ctrl+O opens no dialog' }
     Start-Sleep -Seconds 1
-    # The dialog starts in its field for the name.
-    [System.Windows.Forms.SendKeys]::SendWait("$score{ENTER}")
+    # Windows gives the field for the name this number in every language.
+    $name = $open.FindFirst($scope, [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '1148'),
+        [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
+    $name.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($score)
+    $name.SetFocus()
+    Send-Key 0x0D
     foreach ($try in 1..40) {
         $melodia.Refresh()
         if ($melodia.MainWindowTitle -eq "Été.musicxml - $Title") { break }
         Start-Sleep -Milliseconds 250
     }
-    if ($melodia.MainWindowTitle -ne "Été.musicxml - $Title") { throw "The score did not open: '$($melodia.MainWindowTitle)'" }
+    if ($melodia.MainWindowTitle -ne "Été.musicxml - $Title") {
+        Write-Host 'What there is:'
+        $window.FindAll($scope, [System.Windows.Automation.Condition]::TrueCondition) | Select-Object -First 80 | ForEach-Object {
+            Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.AutomationId) '$($_.Current.Name)'"
+        }
+        throw "The score did not open: '$($melodia.MainWindowTitle)'"
+    }
     Write-Host 'A score opens from the dialog'
 } finally {
     $melodia.Refresh()
