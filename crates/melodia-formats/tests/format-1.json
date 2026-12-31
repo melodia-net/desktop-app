@@ -67,6 +67,7 @@
               "barlines": true,
               "stems": true,
               "rests": false,
+              "measure_numbers": true,
               "transposition": {
                 "steps": 0,
                 "semitones": 0
@@ -103,6 +104,7 @@
               "barlines": true,
               "stems": true,
               "rests": true,
+              "measure_numbers": false,
               "transposition": null
             }
           }
@@ -530,6 +532,11 @@
             "prefix": "A",
             "show": {
               "every": 5
+            },
+            "staves": "bottom",
+            "place": {
+              "x": 384,
+              "y": -2816
             }
           }
         ]
@@ -674,6 +681,7 @@
             "barlines": false,
             "stems": false,
             "rests": false,
+            "measure_numbers": true,
             "transposition": {
               "steps": 0,
               "semitones": 0

@@ -64,10 +64,21 @@ impl Importer<'_> {
             // The instrument has it.
             staff.attributes.transposition = None;
             staff.attributes.clefs &= !clef.blank;
+            staff.attributes.measure_numbers =
+                !self.numbers_only_there() && source.hide_measure_numbers != Some(true);
             piece.staves.push(staff);
         }
         self.instruments(piece);
         self.groups(piece);
+    }
+
+    /// Whether only the top or bottom staff has measure numbers, whatever the
+    /// others say.
+    fn numbers_only_there(&self) -> bool {
+        self.score
+            .number_regions
+            .iter()
+            .any(|region| region.only_there)
     }
 
     /// The clef that is printed. Some instruments are written in another clef
@@ -309,6 +320,8 @@ impl Importer<'_> {
             barlines: shown(staff.hide_barlines),
             stems: shown(staff.hide_stems),
             rests: shown(staff.hide_rests),
+            measure_numbers: shown(staff.hide_measure_numbers)
+                .filter(|_| !self.numbers_only_there()),
             transposition: staff.transposition.as_ref().map(|by| interval(Some(by))),
         }
     }

@@ -4,9 +4,10 @@ use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam, ChordNote,
     ChordSymbol, Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression,
     ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
-    LyricConnection, LyricLine, MeasureId, MeasureText, Note, NoteId, NoteValue, Offset, PageHand,
-    PieceLayout, Pitch, Placement, Position, Scope, Segment, StaffGroup, Step, Stroke, Syllable,
-    SystemSettings, SystemStaff, SystemStart, Tempo, Text, Tie,
+    LyricConnection, LyricLine, MeasureId, MeasureText, Note, NoteId, NoteValue, NumberRegion,
+    NumberedStaves, Offset, PageHand, PieceLayout, Pitch, Placement, Position, Scope, Segment,
+    ShowNumbers, StaffGroup, Step, Stroke, Syllable, SystemSettings, SystemStaff, SystemStart,
+    Tempo, Text, Tie,
 };
 
 use std::collections::BTreeSet;
@@ -951,4 +952,28 @@ fn a_drawing_is_drawn_from_the_place_of_its_text() {
     let rise = (to.x - from.x).scale(30, 100);
     assert!((from.y - to.y - rise).abs() < Length::from_units(4));
     assert!(from.y < pages[0].measures[0].top_left.y);
+}
+
+#[test]
+fn measure_numbers_stand_on_the_staves_that_show_them() {
+    let mut document = piano(4, &[NoteValue::Quarter; 4]);
+    let second = document.pieces[0].measures[1].id;
+    let numbers = |document: &Document| of(&layout(document), Element::MeasureNumber(second)).len();
+    assert_eq!(numbers(&document), 0);
+    let region = NumberRegion {
+        start: document.pieces[0].measures[0].id,
+        first_number: 1,
+        prefix: String::new(),
+        show: ShowNumbers::Every(2),
+        staves: NumberedStaves::Top,
+        place: None,
+    };
+    document.pieces[0].numbering.push(region);
+    assert_eq!(numbers(&document), 1);
+    document.pieces[0].staves[1].attributes.measure_numbers = true;
+    assert_eq!(numbers(&document), 2);
+    document.pieces[0].numbering[0].staves = NumberedStaves::None;
+    assert_eq!(numbers(&document), 1);
+    document.pieces[0].numbering[0].show = ShowNumbers::Every(3);
+    assert_eq!(numbers(&document), 0);
 }

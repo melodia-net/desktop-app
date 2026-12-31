@@ -4,9 +4,9 @@
 use melodia_model::{
     AccidentalDisplay, Alteration, Anchor, Beam, Clef, ClefSign, Duration, Dynamic, Element,
     ExpressionKind, Fraction, GroupSymbol, Handle, Insert, Interval, Length, LineKind,
-    LyricConnection, NoteValue, Offset, PageHand, PageSide, PageTextKind, Piece, Pitch, Placement,
-    Scope, Segment, ShowNumbers, Step, Stroke, SystemStart, TextContent, TimeSymbol, Tremolo,
-    TupletNumber, timed,
+    LyricConnection, NoteValue, NumberedStaves, Offset, PageHand, PageSide, PageTextKind, Piece,
+    Pitch, Placement, Scope, Segment, ShowNumbers, Step, Stroke, SystemStart, TextContent,
+    TimeSymbol, Tremolo, TupletNumber, timed,
 };
 use serde_json::{Value, json};
 
@@ -951,4 +951,40 @@ fn a_drawing_keeps_its_lines() {
     };
     assert_eq!(text.strokes, [expected]);
     assert_eq!(losses(&import), [Loss::ShapeExpression]);
+}
+
+#[test]
+fn measure_numbers_keep_their_staves_and_place() {
+    let score = |only_there: bool| {
+        let import = read(
+            1,
+            &json!({
+                "staves": [
+                    {"id": 1, "clef": 0, "lines": 5, "hide_measure_numbers": true},
+                    {"id": 2, "clef": 1, "lines": 5},
+                ],
+                "number_regions": [{
+                    "from_measure": 1, "to_measure": 2, "first_number": 1, "at_system_start": true,
+                    "on_top": true, "only_there": only_there, "offset": [6, 44],
+                }],
+            }),
+        );
+        piece(&import).clone()
+    };
+    let piece = score(false);
+    let region = &piece.numbering[0];
+    assert_eq!(region.staves, NumberedStaves::Top);
+    let place = region.place.unwrap();
+    assert_eq!(
+        (place.x, place.y),
+        (Length::from_evpu(6), Length::from_evpu(-44))
+    );
+    let shown = |piece: &Piece| {
+        let staves = piece.staves.iter();
+        staves
+            .map(|staff| staff.attributes.measure_numbers)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&piece), [false, true]);
+    assert_eq!(shown(&score(true)), [false, false]);
 }

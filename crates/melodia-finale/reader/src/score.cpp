@@ -938,7 +938,11 @@ private:
                         m_json.optional("italic", data->startFont->italic);
                         m_json.optional("absolute", data->startFont->absolute);
                     }
-                    pair("offset", data->startXdisp, data->startYdisp);
+                    m_json.optional("on_top", data->showOnTop);
+                    m_json.optional("on_bottom", data->showOnBottom);
+                    m_json.optional("only_there", data->excludeOthers);
+                    const bool atStart = data->showOnStart || !data->showOnEvery;
+                    pair("offset", atStart ? data->startXdisp : data->multipleXdisp, atStart ? data->startYdisp : data->multipleYdisp);
                 }
             });
         }

@@ -96,6 +96,8 @@ pub struct StaffAttributes {
     pub stems: bool,
     /// Shows rests.
     pub rests: bool,
+    /// Shows measure numbers, also when it isn't the top staff.
+    pub measure_numbers: bool,
     /// Transposes differently from the instrument, as after a change of
     /// instrument.
     pub transposition: Option<Interval>,
@@ -113,6 +115,7 @@ impl Default for StaffAttributes {
             barlines: true,
             stems: true,
             rests: true,
+            measure_numbers: false,
             transposition: None,
         }
     }
@@ -189,6 +192,8 @@ changes! {
     stems: bool,
     /// Shows rests.
     rests: bool,
+    /// Shows measure numbers, also when it isn't the top staff.
+    measure_numbers: bool,
     /// Transposes differently from the instrument.
     transposition: Interval,
 }

@@ -183,6 +183,7 @@ exchange! {
         hide_keys: Option<bool>,
         hide_times: Option<bool>,
         hide_rests: Option<bool>,
+        hide_measure_numbers: Option<bool>,
         hide_stems: Option<bool>,
         hide_ties: Option<bool>,
         hide_dots: Option<bool>,
@@ -283,6 +284,12 @@ exchange! {
         hidden: bool,
         at_system_start: bool,
         every: Option<i64>,
+        on_top: bool,
+        on_bottom: bool,
+        /// Not on staves that would show them otherwise.
+        only_there: bool,
+        /// From the top line of the staff, at the start of the measure.
+        offset: Option<Offset>,
         font: String,
         /// In points.
         size: i64,

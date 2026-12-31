@@ -61,6 +61,7 @@ fn sample() -> Document {
             barlines: Some(false),
             stems: Some(false),
             rests: Some(false),
+            measure_numbers: Some(true),
             transposition: Some(Interval::UNISON),
         },
     });
@@ -80,6 +81,7 @@ fn sample() -> Document {
         barlines: true,
         stems: true,
         rests: false,
+        measure_numbers: true,
         transposition: Some(Interval::UNISON),
     };
     piece.staves[0].styles.push(StyleRegion {
@@ -92,6 +94,11 @@ fn sample() -> Document {
         first_number: 10,
         prefix: "A".to_owned(),
         show: ShowNumbers::Every(5),
+        staves: NumberedStaves::Bottom,
+        place: Some(Offset {
+            x: Length::from_evpu(6),
+            y: Length::from_evpu(-44),
+        }),
     });
 
     let triplet = Tuplet {
