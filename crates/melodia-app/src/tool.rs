@@ -18,6 +18,16 @@ pub(crate) struct Item {
     pub(crate) icon: Icon,
 }
 
+impl Item {
+    /// Whether it does something in a real score yet.
+    pub(crate) fn is_ready(&self) -> bool {
+        matches!(
+            self.choice,
+            Choice::Tool(Tool::Selection | Tool::HandGrabber | Tool::Zoom)
+        )
+    }
+}
+
 macro_rules! choices {
     ($(#[$doc:meta])* $kind:ident, $items:ident: $($choice:ident $name:literal $icon:ident,)+) => {
         $(#[$doc])*
@@ -103,6 +113,18 @@ impl Default for Selected {
 }
 
 impl Selected {
+    /// The key of the text that says what the tool does, or its name.
+    pub(crate) fn tool_hint(&self) -> &'static str {
+        match self.tool {
+            Tool::HandGrabber => "hint-hand-grabber",
+            Tool::Zoom => "hint-zoom",
+            tool => TOOLS
+                .iter()
+                .find(|item| item.choice == Choice::Tool(tool))
+                .map_or("tool-selection", |item| item.name),
+        }
+    }
+
     pub(crate) fn has(&self, choice: Choice) -> bool {
         match choice {
             Choice::Tool(tool) => self.tool == tool,

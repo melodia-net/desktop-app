@@ -1,12 +1,17 @@
 //! Tool palettes that can sit on any side of the window or float above it.
 
+use std::collections::BTreeMap;
+
 use egui::{
     Area, Context, EventFilter, Frame, Id, Key, Modifiers, Order, Panel, Pos2, Rect, Role,
     ScrollArea, Sense, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, vec2,
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     icon,
+    preferences::PaletteState,
     text::Text,
     theme,
     tool::{Choice, DURATIONS, Item, MODIFIERS, Selected, TOOLS},
@@ -22,13 +27,27 @@ const FLOATING: usize = 6;
 /// A palette dropped this close to a side docks there.
 const DOCK_DISTANCE: f32 = 56.0;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Place {
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum Place {
     Left,
     Right,
     Top,
     Bottom,
-    Floating(Pos2),
+    Floating(#[serde(with = "position")] Pos2),
+}
+
+/// Saves a position as two numbers.
+mod position {
+    use egui::Pos2;
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(position: &Pos2, to: S) -> Result<S::Ok, S::Error> {
+        [position.x, position.y].serialize(to)
+    }
+
+    pub(super) fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<Pos2, D::Error> {
+        <[f32; 2]>::deserialize(from).map(Pos2::from)
+    }
 }
 
 impl Place {
@@ -249,14 +268,38 @@ impl Palette {
 }
 
 /// All palettes and where they are.
-pub(crate) struct Palettes([Palette; 2]);
+pub(crate) struct Palettes(Vec<Palette>);
 
 impl Palettes {
-    pub(crate) fn new() -> Self {
-        Self([
-            Palette::new("palette-main", TOOLS),
-            Palette::new("palette-simple-entry", DURATIONS.iter().chain(MODIFIERS)),
-        ])
+    /// Creates the palettes that are ready for music, or all of them.
+    pub(crate) fn new(all: bool, saved: &BTreeMap<String, PaletteState>) -> Self {
+        let ready = |item: &&Item| all || item.is_ready();
+        let mut palettes = vec![
+            Palette::new("palette-main", TOOLS.iter().filter(ready)),
+            Palette::new(
+                "palette-simple-entry",
+                DURATIONS.iter().chain(MODIFIERS).filter(ready),
+            ),
+        ];
+        palettes.retain(|palette| !palette.items.is_empty());
+        for palette in &mut palettes {
+            if let Some(state) = saved.get(palette.name) {
+                palette.place = state.place;
+                palette.open = state.open;
+            }
+        }
+        Self(palettes)
+    }
+
+    /// Notes where each palette is, to save it.
+    pub(crate) fn save(&self, states: &mut BTreeMap<String, PaletteState>) {
+        for palette in &self.0 {
+            let state = PaletteState {
+                place: palette.place,
+                open: palette.open,
+            };
+            states.insert(palette.name.to_owned(), state);
+        }
     }
 
     /// Shows the palettes. Call it before the score, which takes what is left.
@@ -264,10 +307,10 @@ impl Palettes {
         let mut picked = None;
         // A palette that moves during this frame shows in its new place in the
         // next one, not twice in this one.
-        let places = self.0.each_ref().map(|palette| palette.place);
+        let places: Vec<Place> = self.0.iter().map(|palette| palette.place).collect();
         for (side, _) in Place::SIDES {
-            let mut docked = std::iter::zip(&mut self.0, places)
-                .filter(|(palette, place)| palette.open && *place == side)
+            let mut docked = std::iter::zip(&mut self.0, &places)
+                .filter(|(palette, place)| palette.open && **place == side)
                 .map(|(palette, _)| palette)
                 .peekable();
             if docked.peek().is_none() {
@@ -302,8 +345,8 @@ impl Palettes {
                 });
             }
         }
-        for (palette, place) in std::iter::zip(&mut self.0, places) {
-            if let Place::Floating(position) = place
+        for (palette, place) in std::iter::zip(&mut self.0, &places) {
+            if let Place::Floating(position) = *place
                 && palette.open
             {
                 let area = Area::new(palette.id())

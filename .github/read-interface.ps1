@@ -1,13 +1,13 @@
 # Opens the interface proof and uses it through UI Automation, which is what
 # Narrator and other Windows screen readers read. Then types accented letters
-# on a French keyboard, and switches keyboards.
+# on a French keyboard, switches keyboards and opens a score.
 param(
     [Parameter(Mandatory)] [string] $Program,
     [Parameter(Mandatory)] [string] $Title
 )
 $ErrorActionPreference = 'Stop'
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -Namespace Melodia -Name Keyboard -MemberDefinition @'
 [DllImport("user32.dll")]
 public static extern bool SetForegroundWindow(System.IntPtr window);
@@ -19,10 +19,22 @@ public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uin
 public static extern System.IntPtr GetKeyboardLayout(uint thread);
 [DllImport("user32.dll")]
 public static extern uint MapVirtualKeyEx(uint code, uint type, System.IntPtr layout);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern System.IntPtr SendMessage(System.IntPtr window, uint message, System.IntPtr w, string text);
+[DllImport("user32.dll")]
+public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 '@
 
 $automation = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]::Descendants
+
+function Show-All($Element) {
+    Write-Host "In $($Element.Current.ControlType.ProgrammaticName) '$($Element.Current.Name)':"
+    $all = [System.Windows.Automation.Condition]::TrueCondition
+    $Element.FindAll($scope, $all) | Select-Object -First 100 | ForEach-Object {
+        Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.ClassName) $($_.Current.AutomationId) '$($_.Current.Name)'"
+    }
+}
 
 # Finds a control by its name, waiting for it to appear.
 function Find-Control([string] $Name, [string] $Type = 'Button') {
@@ -35,12 +47,22 @@ function Find-Control([string] $Name, [string] $Type = 'Button') {
         if ($found) { return $found }
         Start-Sleep -Milliseconds 250
     }
-    Write-Host 'What there is:'
-    $all = [System.Windows.Automation.Condition]::TrueCondition
-    $window.FindAll($scope, $all) | ForEach-Object {
-        Write-Host "  $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'"
-    }
+    Show-All $window
     throw "No $Type called '$Name'"
+}
+
+# Finds a part of one of Windows' own dialogs by its number and class.
+function Find-Part($Dialog, [string] $Number, [string] $Class) {
+    $condition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, $Number),
+        [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, $Class))
+    foreach ($try in 1..40) {
+        $found = $Dialog.FindFirst($scope, $condition)
+        if ($found) { return [IntPtr] $found.Current.NativeWindowHandle }
+        Start-Sleep -Milliseconds 250
+    }
+    Show-All $Dialog
+    throw "The dialog has no $Class $Number"
 }
 
 function Get-Text($Field) {
@@ -121,6 +143,41 @@ try {
     Start-Sleep -Seconds 1
     if ((Get-Text $field) -cne "${typed}b") { throw "Typed b after '$typed', but the field has '$(Get-Text $field)'" }
     Write-Host 'Typing goes on after switching keyboards'
+
+    # Escape closes Document Options, Ctrl+O opens Windows' own dialog.
+    $score = Join-Path $env:RUNNER_TEMP 'Été.musicxml'
+    Set-Content -Path $score -Encoding utf8 -Value @'
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+'@
+    Send-Key 0x1B
+    Start-Sleep -Seconds 1
+    Send-Key 0x11, 0x4F
+    $dialog = [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, '#32770')
+    foreach ($try in 1..40) {
+        $open = $window.FindFirst($scope, $dialog)
+        if ($open) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if (-not $open) { throw 'Ctrl+O opens no dialog' }
+    Start-Sleep -Seconds 1
+    # UI Automation shows the old parts of this dialog without their patterns,
+    # so they get plain window messages. Their numbers are the same in every
+    # language: 1148 is the field for the name, 1 is Open.
+    $field = Find-Part $open '1148' 'Edit'
+    [void] [Melodia.Keyboard]::SendMessage($field, 0x0C, [IntPtr]::Zero, $score)
+    [void] [Melodia.Keyboard]::PostMessage((Find-Part $open '1' 'Button'), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero)
+    foreach ($try in 1..40) {
+        $melodia.Refresh()
+        if ($melodia.MainWindowTitle -eq "Été.musicxml - $Title") { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if ($melodia.MainWindowTitle -ne "Été.musicxml - $Title") {
+        Show-All $window
+        throw "The score did not open: '$($melodia.MainWindowTitle)'"
+    }
+    Write-Host 'A score opens from the dialog'
 } finally {
     $melodia.Refresh()
     if ($melodia.HasExited) { Write-Host "Melodia stopped with code $($melodia.ExitCode)" }

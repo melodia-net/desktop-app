@@ -1,0 +1,140 @@
+//! Opening scores. Choosing and reading files differs between the desktop and
+//! the web, so those programs do it and deliver the contents here.
+
+use std::sync::{
+    Arc,
+    mpsc::{Receiver, Sender, channel},
+};
+
+use melodia_model::Document;
+
+/// Something to tell people, in words from the translation files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    /// The key of the text in the translation files.
+    pub key: &'static str,
+    /// The text's `$count`, if it has one.
+    pub count: Option<usize>,
+}
+
+impl Message {
+    /// A message without a number.
+    #[must_use]
+    pub fn new(key: &'static str) -> Self {
+        Self { key, count: None }
+    }
+}
+
+/// A score that was read from a file.
+#[derive(Debug)]
+pub struct Opened {
+    /// The score.
+    pub document: Document,
+    /// What did not come across, or needs a look.
+    pub warnings: Vec<Message>,
+}
+
+/// Turns the contents of a file into a score.
+pub type Read = dyn Fn(&[u8]) -> Result<Opened, Message> + Send + Sync;
+
+/// Reads one kind of file.
+pub struct Reader {
+    /// The endings of its file names, without the dot and in lower case.
+    pub extensions: &'static [&'static str],
+    /// Does the reading. It may take its time, because the desktop program calls
+    /// it on a thread of its own.
+    pub read: Box<Read>,
+}
+
+/// How the program that Melodia runs in gets at files.
+pub trait Files {
+    /// Asks for a file with one of the endings, and delivers its contents. Does
+    /// nothing if none is chosen. It must not wait for the answer. `kind` is
+    /// what to call files with those endings.
+    fn choose(&self, kind: &str, extensions: &[&'static str], inbox: Inbox);
+
+    /// Delivers the contents of the file at a path from an earlier delivery.
+    fn load(&self, path: &str, inbox: Inbox);
+
+    /// Delivers the contents of a file that was dropped on the window.
+    fn take_dropped(&self, file: egui::DroppedFileHandle, inbox: Inbox);
+}
+
+/// What an [`Inbox`] sends to the app.
+pub(crate) enum Delivery {
+    Started {
+        name: String,
+    },
+    Done {
+        name: String,
+        path: Option<String>,
+        result: Result<Box<Opened>, Message>,
+    },
+}
+
+/// Where the contents of a file go. It can be sent to another thread.
+#[derive(Clone)]
+pub struct Inbox {
+    ctx: egui::Context,
+    readers: Arc<[Reader]>,
+    sender: Sender<Delivery>,
+}
+
+impl Inbox {
+    pub(crate) fn new(ctx: &egui::Context, readers: Vec<Reader>) -> (Self, Receiver<Delivery>) {
+        let (sender, receiver) = channel();
+        let inbox = Self {
+            ctx: ctx.clone(),
+            readers: readers.into(),
+            sender,
+        };
+        (inbox, receiver)
+    }
+
+    /// All endings that some reader knows.
+    pub(crate) fn extensions(&self) -> Vec<&'static str> {
+        self.readers
+            .iter()
+            .flat_map(|reader| reader.extensions)
+            .copied()
+            .collect()
+    }
+
+    /// Reads the score in a file and hands it to the app. `path` is what
+    /// [`Files::load`] can open again later. Contents that could not be read
+    /// from the disk are an error.
+    pub fn deliver(&self, name: &str, path: Option<String>, contents: std::io::Result<Vec<u8>>) {
+        self.send(Delivery::Started {
+            name: name.to_owned(),
+        });
+        let result = match contents {
+            Ok(contents) => self.read(name, &contents),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Err(Message::new("open-missing"))
+            }
+            Err(_) => Err(Message::new("open-unreadable")),
+        };
+        self.send(Delivery::Done {
+            name: name.to_owned(),
+            path,
+            result: result.map(Box::new),
+        });
+    }
+
+    fn read(&self, name: &str, contents: &[u8]) -> Result<Opened, Message> {
+        let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
+        let ending = ending.to_lowercase();
+        let reader = self
+            .readers
+            .iter()
+            .find(|reader| reader.extensions.contains(&ending.as_str()))
+            .ok_or(Message::new("open-unknown"))?;
+        (reader.read)(contents)
+    }
+
+    fn send(&self, delivery: Delivery) {
+        // Nobody listens any more while the program closes.
+        let _ = self.sender.send(delivery);
+        self.ctx.request_repaint();
+    }
+}

@@ -6,6 +6,8 @@
 //!
 //! The graphics card's own work comes on top, so this is not the whole frame.
 
+mod common;
+
 use std::time::{Duration, Instant};
 
 use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Vec2, vec2};
@@ -24,7 +26,7 @@ struct Window {
 impl Window {
     fn open(size: Vec2, pixels_per_point: f32) -> Self {
         let ctx = Context::default();
-        let app = melodia_app::App::interface_proof(&ctx, &[]);
+        let app = melodia_app::App::new(&ctx, common::setup("en", true));
         let mut window = Self {
             ctx,
             app,

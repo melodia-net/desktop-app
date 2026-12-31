@@ -1,6 +1,8 @@
 //! Tries the interface proof the way a person at the keyboard, with a mouse or
 //! with a screen reader would.
 
+mod common;
+
 use egui::{Event, Key, Modifiers, Pos2, Role};
 use egui_kittest::{
     Harness, Node,
@@ -9,37 +11,31 @@ use egui_kittest::{
 
 const CTRL_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 
-fn open(language: &str) -> Harness<'static> {
-    let language = language.to_owned();
-    let mut app = None;
-    let mut window = Harness::builder()
-        .with_size([1280.0, 720.0])
-        .build_ui(move |ui| {
-            app.get_or_insert_with(|| {
-                melodia_app::App::interface_proof(ui.ctx(), std::slice::from_ref(&language))
-            })
-            .ui(ui);
-        });
-    window.run();
-    window
+type Window = Harness<'static, Option<melodia_app::App>>;
+
+fn open(language: &str) -> Window {
+    common::open(
+        Harness::builder().with_size([1280.0, 720.0]),
+        common::setup(language, true),
+    )
 }
 
-fn press(window: &mut Harness<'_>, modifiers: Modifiers, key: Key) {
+fn press(window: &mut Window, modifiers: Modifiers, key: Key) {
     window.key_press_modifiers(modifiers, key);
     window.run();
 }
 
 /// A button, not the status bar's text with the same words.
-fn button<'a>(window: &'a Harness<'_>, name: &'a str) -> Node<'a> {
+fn button<'a>(window: &'a Window, name: &'a str) -> Node<'a> {
     window.get_by_role_and_label(Role::Button, name)
 }
 
-fn is_on(window: &Harness<'_>, name: &str) -> bool {
+fn is_on(window: &Window, name: &str) -> bool {
     let toggled = button(window, name).accesskit_node().toggled();
     toggled == Some(egui::accesskit::Toggled::True)
 }
 
-fn focused(window: &Harness<'_>) -> Option<String> {
+fn focused(window: &Window) -> Option<String> {
     let node = window.query_by(|node| node.is_focused())?;
     node.accesskit_node().label()
 }
@@ -103,7 +99,7 @@ fn a_palette_can_be_moved_from_the_keyboard() {
 fn a_dialog_reads_lengths_in_any_unit() {
     let mut window = open("fr");
     press(&mut window, CTRL_ALT, Key::A);
-    let thickness = |window: &Harness<'_>| window.get_by_label("Épaisseur").value();
+    let thickness = |window: &Window| window.get_by_label("Épaisseur").value();
     assert_eq!(thickness(&window).as_deref(), Some("12"));
 
     window.get_by_label("Épaisseur").focus();
@@ -214,4 +210,43 @@ fn every_control_has_a_name() {
             window.run();
         }
     }
+}
+
+#[test]
+fn switches_between_pages_and_one_long_system() {
+    let mut window = open("en");
+    press(&mut window, Modifiers::COMMAND, Key::PageDown);
+    // AltGr+E types € on many keyboards, and Windows calls that Ctrl+Alt+E.
+    press(&mut window, CTRL_ALT, Key::E);
+    window.get_by_label("2 of 100");
+    press(&mut window, Modifiers::COMMAND, Key::E);
+    assert!(window.query_by_label("2 of 100").is_none());
+    press(&mut window, Modifiers::COMMAND, Key::End);
+    press(&mut window, Modifiers::COMMAND, Key::E);
+    window.get_by_label("2 of 100");
+}
+
+#[test]
+fn goes_to_a_page_and_shows_pages_side_by_side() {
+    let mut window = open("en");
+    window.get_by_label("1 of 100").click();
+    window.run();
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    window.event(Event::Text("40".to_owned()));
+    window.run();
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    window.get_by_label("40 of 100");
+
+    window.get_by_label("View").click();
+    window.run();
+    window.get_by_label("Facing pages").click();
+    window.run();
+    let page = |window: &Window, number| {
+        let name = format!("Page {number} of 100");
+        window.get_by_label(&name).rect()
+    };
+    press(&mut window, Modifiers::COMMAND, Key::OpenBracket);
+    let (left, right) = (page(&window, 40), page(&window, 41));
+    assert!((left.top() - right.top()).abs() < 0.5, "{left:?} {right:?}");
+    assert!(left.right() <= right.left());
 }

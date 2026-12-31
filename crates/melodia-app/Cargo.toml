@@ -15,7 +15,10 @@ workspace = true
 egui.workspace = true
 fluent-bundle.workspace = true
 melodia-engrave.workspace = true
+melodia-formats.workspace = true
 melodia-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 unic-langid.workspace = true
 
 [dev-dependencies]
