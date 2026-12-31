@@ -109,6 +109,15 @@ pub(crate) fn pressed(ctx: &Context, writes: bool) -> Vec<Press> {
     })
 }
 
+/// The digit of a key above the letters, by its place. The keypad does not
+/// count.
+pub(crate) fn digit(key: Key, physical: Option<Key>) -> Option<usize> {
+    let place = physical.unwrap_or(key);
+    // Without Num Lock, the keypad has arrows where its digits were.
+    let digit = DIGITS.iter().position(|own| *own == place);
+    digit.filter(|_| !moves(key) && !KEYPAD.contains(&key))
+}
+
 fn goes_on(press: Press) -> bool {
     matches!(
         press,
@@ -137,10 +146,7 @@ fn meaning(key: Key, physical: Option<Key>, modifiers: Modifiers) -> Option<Pres
         return Some(Press::Stroke(Stroke::Respell));
     }
     let place = physical.unwrap_or(key);
-    // Without Num Lock, the keypad has arrows where its digits were.
-    if let Some(digit) = DIGITS.iter().position(|own| *own == place)
-        && !moves(key)
-    {
+    if let Some(digit) = digit(key, physical) {
         return on_digit(digit, ctrl, alt, shift);
     }
     let stroke = match (key, ctrl, alt) {

@@ -33,7 +33,13 @@ impl App {
             ui.menu_button(self.text.get("menu-edit"), |ui| {
                 self.items(
                     ui,
-                    &[&[Action::Undo, Action::Redo], &[Action::Preferences]],
+                    &[
+                        &[Action::Undo, Action::Redo],
+                        &[Action::Cut, Action::Copy, Action::Paste, Action::Insert],
+                        &[Action::Clear, Action::DeleteMeasures],
+                        &[Action::SelectAll],
+                        &[Action::Preferences],
+                    ],
                     &mut chosen,
                 );
             });
@@ -130,6 +136,8 @@ impl App {
             Key::PageDown => self.text.get("key-page-down"),
             Key::Home => self.text.get("key-home"),
             Key::End => self.text.get("key-end"),
+            Key::Backspace => self.text.get("key-backspace"),
+            Key::Delete => self.text.get("key-delete"),
             key => key.symbol_or_name().to_owned(),
         };
         let mac = matches!(ctx.os(), OperatingSystem::Mac | OperatingSystem::IOS);
@@ -159,6 +167,13 @@ impl App {
         match action {
             Action::Undo => self.editor.undo_steps().len() > 0,
             Action::Redo => self.editor.redo_steps().len() > 0,
+            Action::Cut
+            | Action::Copy
+            | Action::Paste
+            | Action::Insert
+            | Action::Clear
+            | Action::DeleteMeasures
+            | Action::SelectAll => self.can_edit(action),
             _ => true,
         }
     }

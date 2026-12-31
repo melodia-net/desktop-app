@@ -22,6 +22,7 @@ mod player;
 mod preferences;
 mod prompt;
 mod save;
+mod selecting;
 mod sheet;
 mod text;
 mod theme;
@@ -33,9 +34,9 @@ use std::sync::mpsc::Receiver;
 use action::Action;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use file::{Delivery, LaidOut};
+use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Editor, Refusal, SimpleEntry};
+use melodia_edit::{Changed, Editor, Refusal, SimpleEntry};
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_model::Document;
@@ -44,6 +45,7 @@ use palette::Palettes;
 use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use prompt::{Prompt, Question};
+use selecting::Selecting;
 use sheet::Arrangement;
 use text::Text;
 use tool::Tool;
@@ -98,9 +100,9 @@ pub struct App {
     file_name: Option<String>,
     /// Where the open file is, if the program can find it again.
     path: Option<String>,
-    pages: Vec<Page>,
-    /// Whether the score was edited since it was laid out.
-    pages_are_old: bool,
+    pages: Pages,
+    /// What was edited since the pages were laid out.
+    edited: Option<Changed>,
     page_view: Canvas,
     /// The score as one long system, if it can be shown that way.
     strips: Vec<Page>,
@@ -113,6 +115,7 @@ pub struct App {
     palettes: Palettes,
     tool: Tool,
     simple: SimpleEntry,
+    selecting: Selecting,
     /// Whether clicks in Simple Entry take notes out.
     erases: bool,
     /// Why the last key or click did nothing.
@@ -186,11 +189,11 @@ impl App {
             file_name: None,
             path: None,
             pages: if proof {
-                placeholder::orchestral_score(100)
+                Pages::Proof(placeholder::orchestral_score(100))
             } else {
-                melodia_engrave::layout(&document)
+                Pages::new(&document)
             },
-            pages_are_old: false,
+            edited: None,
             saving: false,
             save_again: false,
             leaving: None,
@@ -209,6 +212,7 @@ impl App {
             preferences,
             tool: Tool::Selection,
             simple: SimpleEntry::default(),
+            selecting: Selecting::default(),
             erases: false,
             refusal: None,
             editor: Editor::new(document),
@@ -244,10 +248,17 @@ impl App {
         let has_keys = ui.memory(|memory| memory.top_modal_layer().is_none());
         let score_has_focus = self.canvas().has_focus();
         let has_menu = egui::Popup::is_any_open(ui.ctx());
-        let writes = has_keys && !has_menu && score_has_focus && self.is_writing();
+        let has_score = has_keys && !has_menu && score_has_focus;
+        let writes = has_score && self.is_writing();
         for press in keys::pressed(ui.ctx(), writes) {
             self.stay();
             self.press(press);
+        }
+        if has_score && self.is_selecting() {
+            for press in selecting::pressed(ui.ctx()) {
+                self.stay();
+                self.press_selected(ui.ctx(), press);
+            }
         }
         if has_keys {
             for action in action::pressed(ui.ctx(), score_has_focus) {
@@ -265,12 +276,13 @@ impl App {
             _ if is_writing => Pointer::Write,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
-            _ => Pointer::Select,
+            Tool::Selection if self.proof.is_none() => Pointer::Choose,
+            _ => Pointer::Look,
         };
         let (canvas, pages) = if self.in_scroll_view() {
-            (&mut self.scroll_view, &self.strips)
+            (&mut self.scroll_view, self.strips.as_slice())
         } else {
-            (&mut self.page_view, &self.pages)
+            (&mut self.page_view, self.pages.all())
         };
         let player = self.player.as_ref();
         let heard = player.and_then(|player| player.heard(self.editor.document()));
@@ -278,10 +290,25 @@ impl App {
         let draw = |pages: &[Page], hovered| {
             ink::of_simple_entry(document, pages, simple, erases, hovered)
         };
-        let draw: Option<&canvas::Draw<'_>> = if is_writing { Some(&draw) } else { None };
-        if let Some(click) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
+        let (editor, selecting) = (&self.editor, &self.selecting);
+        let region = selecting.region(editor);
+        let choose = |pages: &[Page], hovered: Option<canvas::Spot>| {
+            let corner = hovered.and_then(|spot| ink::corner(document, pages, spot));
+            let target = selecting.target(editor, corner);
+            ink::of_selection(document, pages, region.as_ref(), target.as_ref())
+        };
+        let draw: Option<&canvas::Draw<'_>> = match pointer {
+            Pointer::Write => Some(&draw),
+            Pointer::Choose => Some(&choose),
+            _ => None,
+        };
+        if let Some(touch) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
             self.stay();
-            self.click(click);
+            if is_writing {
+                self.click(touch);
+            } else {
+                self.touch_selection(touch);
+            }
             // The score is laid out again before it is shown.
             ui.ctx().request_repaint();
         }
@@ -317,6 +344,15 @@ impl App {
         self.preferences.scroll_view && !self.strips.is_empty()
     }
 
+    /// The pages of the view that is open.
+    fn shown(&self) -> &[Page] {
+        if self.in_scroll_view() {
+            &self.strips
+        } else {
+            self.pages.all()
+        }
+    }
+
     fn canvas(&mut self) -> &mut Canvas {
         if self.in_scroll_view() {
             &mut self.scroll_view
@@ -340,6 +376,13 @@ impl App {
             Action::New => self.leave_for(ctx, Next::New),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
+            Action::Cut
+            | Action::Copy
+            | Action::Paste
+            | Action::Insert
+            | Action::Clear
+            | Action::DeleteMeasures
+            | Action::SelectAll => self.edit_selected(ctx, action),
             Action::Open => {
                 let extensions = self.inbox.extensions();
                 let kind = self.text.get("open-scores");
@@ -399,7 +442,7 @@ impl App {
             Action::FirstPage => self.canvas().go(Move::Start),
             Action::LastPage => self.canvas().go(Move::End),
             Action::GoToPage => {
-                let count = u32::try_from(self.pages.len()).unwrap_or(u32::MAX);
+                let count = u32::try_from(self.pages.all().len()).unwrap_or(u32::MAX);
                 let now = u32::try_from(self.page_view.current_page() + 1).unwrap_or(1);
                 self.prompt = Some(Prompt::new(Question::Page, now, count));
             }
@@ -478,10 +521,11 @@ impl App {
         }
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
-        (self.pages_are_old, self.strips_are_old) = (false, false);
+        (self.edited, self.strips_are_old) = (None, false);
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
+        self.selecting.forget();
         self.refusal = None;
         if self.is_writing() {
             self.simple.start(&self.editor);
@@ -535,7 +579,7 @@ impl App {
                 ui.separator();
                 let mut values = FluentArgs::new();
                 values.set("number", self.page_view.current_page() + 1);
-                values.set("count", self.pages.len());
+                values.set("count", self.pages.all().len());
                 let page = self.text.get_with("status-page", &values);
                 if ui.add(egui::Button::new(page).frame(false)).clicked() {
                     self.run(ui.ctx(), Action::GoToPage);

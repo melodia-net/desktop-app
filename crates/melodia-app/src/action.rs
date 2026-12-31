@@ -13,6 +13,13 @@ pub(crate) enum Action {
     Exit,
     Undo,
     Redo,
+    Cut,
+    Copy,
+    Paste,
+    Insert,
+    Clear,
+    DeleteMeasures,
+    SelectAll,
     /// Starts the music, or stops it where it is.
     Play,
     Rewind,
@@ -60,6 +67,8 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL, Key::S), Action::Save),
     (keys(CTRL, Key::Z), Action::Undo),
     (keys(CTRL, Key::Y), Action::Redo),
+    (keys(CTRL, Key::I), Action::Insert),
+    (keys(CTRL, Key::A), Action::SelectAll),
     (keys(Modifiers::NONE, Key::Space), Action::Play),
     (keys(CTRL, Key::E), Action::SwitchView),
     (keys(CTRL, Key::Equals), Action::ZoomIn),
@@ -81,6 +90,17 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(Modifiers::NONE, Key::End), Action::ScreenRight),
 ];
 
+/// Shortcuts that arrive another way, only for the menus to show. The window
+/// turns the first three into messages about the clipboard. The others belong
+/// to the Selection tool.
+const SHOWN: &[(KeyboardShortcut, Action)] = &[
+    (keys(CTRL, Key::X), Action::Cut),
+    (keys(CTRL, Key::C), Action::Copy),
+    (keys(CTRL, Key::V), Action::Paste),
+    (keys(Modifiers::NONE, Key::Backspace), Action::Clear),
+    (keys(Modifiers::NONE, Key::Delete), Action::DeleteMeasures),
+];
+
 impl Action {
     /// The key of its name in the translation files.
     pub(crate) fn name(self) -> &'static str {
@@ -94,6 +114,13 @@ impl Action {
             Self::Exit => "file-exit",
             Self::Undo => "edit-undo",
             Self::Redo => "edit-redo",
+            Self::Cut => "edit-cut",
+            Self::Copy => "edit-copy",
+            Self::Paste => "edit-paste",
+            Self::Insert => "edit-insert",
+            Self::Clear => "edit-clear",
+            Self::DeleteMeasures => "edit-delete-measures",
+            Self::SelectAll => "edit-select-all",
             Self::Play => "play-start",
             Self::Rewind => "play-rewind",
             Self::Preferences => "edit-preferences",
@@ -125,6 +152,7 @@ impl Action {
     pub(crate) fn shortcut(self) -> Option<KeyboardShortcut> {
         SHORTCUTS
             .iter()
+            .chain(SHOWN)
             .find_map(|(keys, action)| (*action == self).then_some(*keys))
     }
 }
@@ -168,7 +196,7 @@ fn is_bracket(key: Key) -> bool {
 fn belongs_to_text(key: Key) -> bool {
     matches!(
         key,
-        Key::PageUp | Key::PageDown | Key::Home | Key::End | Key::Z | Key::Y
+        Key::PageUp | Key::PageDown | Key::Home | Key::End | Key::Z | Key::Y | Key::A
     )
 }
 

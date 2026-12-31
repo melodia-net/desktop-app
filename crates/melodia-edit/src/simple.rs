@@ -1083,11 +1083,7 @@ fn triplet(unit: NoteValue) -> Tuplet {
 /// Two changes as one.
 pub(crate) fn both(one: Option<Changed>, other: Option<Changed>) -> Option<Changed> {
     match (one, other) {
-        (Some(Changed::Measures(mut one)), Some(Changed::Measures(other))) => {
-            one.extend(other);
-            Some(Changed::Measures(one))
-        }
-        (Some(_), Some(_)) => Some(Changed::Everything),
+        (Some(one), Some(other)) => Some(one.and(other)),
         (one, other) => one.or(other),
     }
 }

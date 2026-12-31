@@ -52,10 +52,12 @@ pub(crate) enum Move {
 /// What the mouse does on the score.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Pointer {
-    Select,
+    /// Nothing.
+    Look,
     Pan,
     Zoom,
-    /// Clicks go to [`Shown::click`].
+    /// Chooses music, and drags it elsewhere.
+    Choose,
     Write,
 }
 
@@ -69,10 +71,24 @@ pub(crate) struct Spot {
 /// Makes what a tool draws over the pages, for where the mouse is.
 pub(crate) type Draw<'a> = dyn Fn(&[Page], Option<Spot>) -> Vec<Ink> + 'a;
 
-/// A click for the tool.
+/// What the mouse does for a tool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gesture {
+    Click,
+    /// The second of two clicks. The first was a [`Gesture::Click`].
+    DoubleClick,
+    /// The start of dragging, at the point where the button went down.
+    Start,
+    Move,
+    End,
+}
+
+/// A gesture for the tool, and where on the score it is.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Click {
-    pub(crate) spot: Spot,
+pub(crate) struct Touch {
+    pub(crate) gesture: Gesture,
+    /// Nothing beside the pages.
+    pub(crate) spot: Option<Spot>,
     pub(crate) modifiers: egui::Modifiers,
 }
 
@@ -167,10 +183,10 @@ impl Canvas {
     }
 
     /// Forgets the drawings of the pages that an edit changed.
-    pub(crate) fn show_edited(&mut self, old: &[Page], new: &[Page]) {
+    pub(crate) fn show_edited(&mut self, changed: &[usize], count: usize) {
         self.drawings
-            .retain(|index, _| old.get(*index) == new.get(*index));
-        self.current_page = self.current_page.min(new.len().saturating_sub(1));
+            .retain(|index, _| *index < count && !changed.contains(index));
+        self.current_page = self.current_page.min(count.saturating_sub(1));
     }
 
     /// Scrolls just far enough to show a place.
@@ -227,7 +243,7 @@ impl Canvas {
         pointer: Pointer,
         heard: Option<Heard>,
         draw: Option<&Draw<'_>>,
-    ) -> Option<Click> {
+    ) -> Option<Touch> {
         let mut cursor = heard.and_then(|heard| {
             Some(Cursor {
                 line: cursor::find(pages, &heard)?,
@@ -283,18 +299,39 @@ impl Canvas {
                     let spot = |at: Pos2| self.spot(&sheet, at - content.min.to_vec2());
                     let hovered = score.hover_pos().and_then(spot);
                     for ink in draw(pages, hovered) {
+                        if ink.page >= sheet.pages.len() {
+                            continue;
+                        }
                         let paper = sheet.pages[ink.page].translate(content.min.to_vec2());
                         let corner = paper.min.round_to_pixels(ui.pixels_per_point());
                         let paper = Rect::from_min_size(corner, paper.size());
                         let painter = ui.painter().with_clip_rect(paper.intersect(ui.clip_rect()));
+                        for (from, to) in &ink.areas {
+                            let place = |at: &Point| {
+                                let x = page::inches(at.x.to_inches(), self.scale);
+                                let y = page::inches(at.y.to_inches(), self.scale);
+                                paper.min + vec2(x, y)
+                            };
+                            let area = Rect::from_two_pos(place(from), place(to));
+                            painter.rect_filled(area, 0.0, ink.color);
+                        }
                         page::paint_in(&painter, paper, &ink.instructions, self.scale, ink.color);
                     }
-                    if score.clicked()
-                        && let Some(spot) = score.interact_pointer_pos().and_then(spot)
-                    {
-                        let modifiers = ui.input(|input| input.modifiers);
-                        click = Some(Click { spot, modifiers });
-                    }
+                    // A finger that drags moves the pages.
+                    let touch = ui.input(egui::InputState::any_touches);
+                    let gesture = gesture(&score).filter(|gesture| {
+                        !touch || matches!(gesture, Gesture::Click | Gesture::DoubleClick)
+                    });
+                    let at = if gesture == Some(Gesture::Start) {
+                        ui.input(|input| input.pointer.press_origin())
+                    } else {
+                        score.interact_pointer_pos()
+                    };
+                    click = gesture.map(|gesture| Touch {
+                        gesture,
+                        spot: at.and_then(spot),
+                        modifiers: ui.input(|input| input.modifiers),
+                    });
                 }
                 if let Some(cursor) = cursor {
                     let line = self
@@ -424,17 +461,18 @@ impl Canvas {
             score.request_focus();
         }
         // Someone who writes goes on with the keyboard right away.
-        if pointer == Pointer::Write
+        let has_keys = matches!(pointer, Pointer::Write | Pointer::Choose);
+        if has_keys
             && ui.memory(|memory| memory.focused().is_none() && memory.top_modal_layer().is_none())
             && !egui::Popup::is_any_open(ui.ctx())
         {
             score.request_focus();
         }
         self.has_focus = score.has_focus();
-        if self.has_focus && pointer == Pointer::Write {
-            // Tab writes a rest, and the arrows and Escape have work here too.
+        if self.has_focus && has_keys {
+            // The arrows and Escape have work here, and Tab writes a rest.
             let keys = egui::EventFilter {
-                tab: true,
+                tab: pointer == Pointer::Write,
                 horizontal_arrows: true,
                 vertical_arrows: true,
                 escape: true,
@@ -475,7 +513,7 @@ impl Canvas {
             Pointer::Pan => Some(CursorIcon::Grab),
             Pointer::Zoom if ui.input(|input| input.modifiers.command) => Some(CursorIcon::ZoomOut),
             Pointer::Zoom => Some(CursorIcon::ZoomIn),
-            Pointer::Select | Pointer::Write => None,
+            Pointer::Look | Pointer::Choose | Pointer::Write => None,
         };
         match cursor {
             Some(cursor) => score.on_hover_and_drag_cursor(cursor),
@@ -661,6 +699,24 @@ impl Canvas {
     }
 }
 
+/// What the main button of the mouse does.
+fn gesture(score: &egui::Response) -> Option<Gesture> {
+    let button = PointerButton::Primary;
+    Some(if score.double_clicked() {
+        Gesture::DoubleClick
+    } else if score.clicked() {
+        Gesture::Click
+    } else if score.drag_started_by(button) {
+        Gesture::Start
+    } else if score.drag_stopped_by(button) {
+        Gesture::End
+    } else if score.dragged_by(button) {
+        Gesture::Move
+    } else {
+        return None;
+    })
+}
+
 /// Turns a page into triangles, with its top left corner at zero.
 fn triangles(ctx: &Context, page: &Page, scale: f32) -> Mesh {
     // Nothing shows this layer. It only collects what the page draws.
@@ -750,7 +806,7 @@ mod tests {
             let (text, pages) = (&score.text, &score.pages);
             score
                 .canvas
-                .show(ui, text, pages, Pointer::Select, heard, None);
+                .show(ui, text, pages, Pointer::Look, heard, None);
         };
         let mut window = Harness::builder()
             .with_size(WINDOW)

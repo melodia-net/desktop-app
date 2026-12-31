@@ -19,6 +19,20 @@ pub enum Changed {
     Everything,
 }
 
+impl Changed {
+    /// Two changes as one.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Measures(mut one), Self::Measures(other)) => {
+                one.extend(other);
+                Self::Measures(one)
+            }
+            _ => Self::Everything,
+        }
+    }
+}
+
 /// A score that is being written, with all the steps that led to it.
 #[derive(Debug)]
 pub struct Editor {

@@ -1,10 +1,10 @@
 //! What the writing tools draw over the pages, and what is under the mouse.
 
 use egui::Color32;
-use melodia_edit::{Caret, Extras, Place, SimpleEntry, entry_of, look_up};
+use melodia_edit::{Caret, Corner, Extras, Place, Region, SimpleEntry, Stretch, entry_of, look_up};
 use melodia_engrave::{GlyphRun, Instruction, MeasureArea, Page, PlacedGlyph, Point, Shape};
 use melodia_model::{
-    Document, Element, EntryId, Fraction, Length, MeasureId, NoteId, NoteValue, StaffId,
+    Document, Element, EntryId, Fraction, Length, MeasureId, NoteId, NoteValue, PieceId, StaffId,
 };
 use melodia_text::{Font, FontId, smufl};
 
@@ -17,6 +17,8 @@ use crate::{
 pub(crate) struct Ink {
     pub(crate) page: usize,
     pub(crate) color: Color32,
+    /// Boxes to fill, by two of their corners.
+    pub(crate) areas: Vec<(Point, Point)>,
     pub(crate) instructions: Vec<Instruction>,
 }
 
@@ -369,6 +371,7 @@ pub(crate) fn of_simple_entry(
             all.push(Ink {
                 page: room.page,
                 color: SUGGESTED,
+                areas: Vec::new(),
                 instructions: room.symbol(document, what, spot.at.x - half, line),
             });
         }
@@ -384,6 +387,7 @@ pub(crate) fn of_simple_entry(
         all.push(Ink {
             page: room.page,
             color: SELECTED,
+            areas: Vec::new(),
             instructions: draw_caret(document, pages, &room, what, caret),
         });
     }
@@ -427,6 +431,7 @@ fn selected(document: &Document, pages: &[Page], hit: Hit, color: Color32) -> Op
     Some(Ink {
         page,
         color,
+        areas: Vec::new(),
         instructions: instructions.cloned().collect(),
     })
 }
@@ -437,6 +442,148 @@ pub(crate) fn place_of(document: &Document, pages: &[Page], simple: &SimpleEntry
         Some(caret) => caret.place,
         None => look_up(document, simple.entry()?)?.0,
     };
+    let room = Room::of(document, pages, place)?;
+    Some(Line {
+        page: room.page,
+        x: room.x_at(document, pages, place.at).to_inches(),
+        top: room.top.to_inches(),
+        bottom: room.bottom().to_inches(),
+    })
+}
+
+/// The colour over selected music, and over where it would go. Notes show
+/// through it.
+const CHOSEN: Color32 = Color32::from_rgba_premultiplied(18, 48, 90, 90);
+const LANDING: Color32 = Color32::from_rgba_premultiplied(10, 80, 40, 90);
+
+/// The place in the music at a point.
+pub(crate) fn corner(document: &Document, pages: &[Page], spot: Spot) -> Option<Corner> {
+    let room = Room::at(document, pages, spot)?;
+    // A little before a note still means that note.
+    let x = spot.at.x + room.space.scale(1, 2);
+    let before = room.area.moments.iter().rev().find(|(_, at)| *at <= x);
+    Some(Corner {
+        staff: room.staff,
+        measure: room.area.measure,
+        at: before.map_or(Fraction::ZERO, |(at, _)| *at),
+    })
+}
+
+/// The staff that starts to the right of a point.
+pub(crate) fn staff_right_of(
+    document: &Document,
+    pages: &[Page],
+    spot: Spot,
+) -> Option<(PieceId, StaffId)> {
+    let areas = pages.get(spot.page)?.measures.iter();
+    let ahead = areas.filter(|area| area.top_left.x > spot.at.x);
+    let first = ahead.min_by_key(|area| (away_from(area, spot.at.y), area.top_left.x))?;
+    let inside = Spot {
+        at: Point {
+            x: first.top_left.x,
+            ..spot.at
+        },
+        ..spot
+    };
+    let staff = Room::at(document, pages, inside)?.staff;
+    Some((first.piece, staff))
+}
+
+fn away_from(area: &MeasureArea, y: Length) -> Length {
+    away(y, area.top_left.y, area.bottom_right.y)
+}
+
+/// What the Selection tool draws: the selected region, and where it would go.
+pub(crate) fn of_selection(
+    document: &Document,
+    pages: &[Page],
+    region: Option<&Region>,
+    target: Option<&Region>,
+) -> Vec<Ink> {
+    let mut all = Vec::new();
+    for (region, color) in [(region, CHOSEN), (target, LANDING)] {
+        let Some(region) = region else {
+            continue;
+        };
+        for (page, areas) in boxes(document, pages, region) {
+            all.push(Ink {
+                page,
+                color,
+                areas,
+                instructions: Vec::new(),
+            });
+        }
+    }
+    all
+}
+
+/// The boxes of a region on each page, one for each system.
+fn boxes(
+    document: &Document,
+    pages: &[Page],
+    region: &Region,
+) -> Vec<(usize, Vec<(Point, Point)>)> {
+    let Some(piece) = document
+        .pieces
+        .iter()
+        .find(|piece| piece.measure_index(region.from.0).is_some())
+    else {
+        return Vec::new();
+    };
+    let (Some(first), Some(last)) = (
+        piece.measure_index(region.from.0),
+        piece.measure_index(region.to.0),
+    ) else {
+        return Vec::new();
+    };
+    let mut all = Vec::new();
+    for (index, page) in pages.iter().enumerate() {
+        let mut boxes: Vec<(Point, Point)> = Vec::new();
+        let areas = page.measures.iter().filter(|area| area.piece == piece.id);
+        for area in areas.filter(|area| (first..=last).contains(&area.index)) {
+            let own = area.staves.iter();
+            let mut own = own.filter(|staff| region.staves.contains(&staff.staff));
+            let Some(top) = own.next() else {
+                continue;
+            };
+            let bottom = own.next_back().unwrap_or(top);
+            let Some(room) = Room::new(document, index, area, top.staff, Fraction::ZERO) else {
+                continue;
+            };
+            let mut left = area.top_left.x;
+            if area.index == first && region.from.1 > Fraction::ZERO {
+                left = room.x_at(document, pages, region.from.1) - top.space.scale(1, 2);
+            }
+            let mut right = area.bottom_right.x;
+            if area.index == last && region.to.1 < piece.measure_length(last) {
+                right = room.x_at(document, pages, region.to.1) - top.space.scale(1, 2);
+            }
+            let from = Point {
+                x: left,
+                y: top.top - top.space,
+            };
+            let to = Point {
+                x: right,
+                y: bottom.top + bottom.space * 5,
+            };
+            match boxes.last_mut() {
+                // Measures beside each other share one box, without a seam.
+                Some(before) if before.1 == Point { x: left, y: to.y } && before.0.y == from.y => {
+                    before.1.x = right;
+                }
+                _ => boxes.push((from, to)),
+            }
+        }
+        if !boxes.is_empty() {
+            all.push((index, boxes));
+        }
+    }
+    all
+}
+
+/// The end of a selection that moves, to keep it in the window.
+pub(crate) fn end_of(document: &Document, pages: &[Page], stretch: Stretch) -> Option<Line> {
+    let place = Place::new(stretch.staff, stretch.measure, stretch.from);
     let room = Room::of(document, pages, place)?;
     Some(Line {
         page: room.page,

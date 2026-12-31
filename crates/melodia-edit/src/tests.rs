@@ -7,6 +7,7 @@ use melodia_model::{
 
 use super::*;
 
+mod clip;
 mod simple;
 
 /// A score of one staff with four measures, which starts with some music.
@@ -538,7 +539,8 @@ impl Dice {
 
 fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
     let piece = &editor.document().pieces[0];
-    let measure = dice.roll(piece.measures.len());
+    let index = dice.roll(piece.measures.len());
+    let measure = index;
     let entries: Vec<_> = piece.entries().map(|(_, _, entry)| entry.id).collect();
     let all_notes = piece.entries().flat_map(|(_, _, entry)| &entry.notes);
     let notes: Vec<_> = all_notes.map(|note| note.id).collect();
@@ -580,7 +582,28 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
         NoteEdit::Respell,
         NoteEdit::Tie(Some(Tie::default())),
     ];
-    Some(match dice.roll(16) {
+    let staves = vec![place.staff];
+    let last = dice.roll(piece.measures.len() - index) + index;
+    let eighths = |dice: &mut Dice| Fraction::new(i64::try_from(dice.roll(9)).unwrap(), 8);
+    let region = Region {
+        staves,
+        from: (measure, eighths(dice).min(piece.measure_length(index))),
+        to: (piece.measures[last].id, piece.measure_length(last)),
+    };
+    let at = Corner {
+        staff: place.staff,
+        measure: piece.measures[dice.roll(piece.measures.len())].id,
+        at: eighths(dice).min(Fraction::new(7, 8)),
+    };
+    // Scores would soon be very long.
+    let may_grow = piece.measures.len() < 12;
+    let clip = Clip::copy(editor.document(), &region)
+        .filter(|_| may_grow)
+        .map(std::sync::Arc::new);
+    Some(match dice.roll(20) {
+        16 | 17 => Command::Paste { clip: clip?, at },
+        18 => Command::InsertClip { clip: clip?, at },
+        19 => Command::Clear(region),
         0..5 => Command::Enter { place, entry },
         5 => Command::Insert { place, entry },
         6 => Command::EnterTuplet {

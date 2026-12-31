@@ -258,3 +258,101 @@ fn asks_before_work_is_lost() {
         .collect();
     assert_eq!(all, ["D5:q"]);
 }
+
+/// Drags with the main button held.
+fn drag(window: &mut Window, from: egui::Pos2, to: egui::Pos2, modifiers: Modifiers) {
+    window.hover_at(from);
+    window.run();
+    let button = |window: &mut Window, pos, pressed| {
+        let event = egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        window.event_modifiers(event, modifiers);
+        window.step();
+    };
+    button(window, from, true);
+    for step in [0.5, 1.0] {
+        window.event_modifiers(egui::Event::PointerMoved(from.lerp(to, step)), modifiers);
+        window.step();
+    }
+    button(window, to, false);
+    window.run();
+}
+
+/// A window with `C5 D5 E5 F5` and `G5 A5` in the first two measures.
+fn with_a_tune() -> (Window, Disk) {
+    let (mut window, disk) = open("en");
+    click(&mut window, "Simple Entry");
+    keys(&mut window, &[Key::C, Key::D, Key::E, Key::F]);
+    keys(&mut window, &[KEYPAD[6], Key::G, Key::A]);
+    keys(&mut window, &[Key::Escape, Key::Escape]);
+    assert_eq!(saved(&mut window, &disk), TUNE);
+    (window, disk)
+}
+
+const TUNE: &str = "C5:q D5:q E5:q F5:q | G5:h A5:h | ";
+
+#[test]
+fn measures_are_copied_pasted_and_deleted() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    let measure = |window: &Window, index| on_staff(window, &tune, index, 0.5, 4);
+
+    let first = measure(&window, 0);
+    click_at(&mut window, first, Modifiers::NONE);
+    window.event(egui::Event::Copy);
+    window.run();
+    let second = measure(&window, 1);
+    click_at(&mut window, second, Modifiers::NONE);
+    window.event(egui::Event::Paste("anything".to_owned()));
+    window.run();
+    let twice = "C5:q D5:q E5:q F5:q | C5:q D5:q E5:q F5:q | ";
+    assert_eq!(saved(&mut window, &disk), twice);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(saved(&mut window, &disk), TUNE);
+
+    // Insert makes room. The new measure is then selected, and Delete takes it out.
+    press(&mut window, Modifiers::COMMAND, Key::I);
+    let inserted = "C5:q D5:q E5:q F5:q | C5:q D5:q E5:q F5:q | G5:h A5:h | ";
+    assert_eq!(saved(&mut window, &disk), inserted);
+    press(&mut window, Modifiers::NONE, Key::Delete);
+    assert_eq!(saved(&mut window, &disk), TUNE);
+
+    // Backspace leaves a rest.
+    press(&mut window, Modifiers::NONE, Key::Backspace);
+    assert_eq!(saved(&mut window, &disk), "C5:q D5:q E5:q F5:q |  | ");
+}
+
+#[test]
+fn some_notes_are_dragged_transposed_and_carried() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    let from = over_note(&window, &tune, 1, 4);
+    let to = over_note(&window, &tune, 2, 4);
+    drag(&mut window, from, to, Modifiers::NONE);
+    keys(&mut window, &[Key::Num9]);
+    let moved = "C5:q D6:q E6:q F5:q | G5:h A5:h | ";
+    assert_eq!(saved(&mut window, &disk), moved);
+    press(&mut window, Modifiers::SHIFT, Key::ArrowRight);
+    keys(&mut window, &[Key::Num6]);
+    let moved = "C5:q C6:q D6:q E5:q | G5:h A5:h | ";
+    assert_eq!(saved(&mut window, &disk), moved);
+
+    // The selection goes along to where it is dropped.
+    let now = document(&mut window, &disk);
+    let from = over_note(&window, &now, 1, 4);
+    let onto = over_note(&window, &now, 0, 4);
+    drag(&mut window, from, onto, Modifiers::NONE);
+    let carried = "C6:q D6:q E5:q E5:q | G5:h A5:h | ";
+    assert_eq!(saved(&mut window, &disk), carried);
+
+    // Shift makes it whole measures, and the menu clears them.
+    let from = over_note(&window, &now, 1, 4);
+    drag(&mut window, from, onto, Modifiers::SHIFT);
+    click(&mut window, "Edit");
+    click(&mut window, "Clear All Items Backspace");
+    assert_eq!(saved(&mut window, &disk), " | G5:h A5:h | ");
+}
