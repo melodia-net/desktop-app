@@ -64,11 +64,13 @@ impl Importer<'_> {
                         .by_ref()
                         .take(name.chars().count() + 1)
                         .for_each(drop);
-                    if let Some(insert) = insert(&name) {
-                        text.runs.push(TextRun {
+                    match insert(&name) {
+                        Some(insert) => text.runs.push(TextRun {
                             content: TextContent::Insert(insert),
                             style: style.clone(),
-                        });
+                        }),
+                        // Such as the date or the name of the file.
+                        None => self.lose(Loss::TextSymbol),
                     }
                     continue;
                 }

@@ -109,7 +109,7 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 
 The C++ is a small helper program, `melodia-finale-reader`, in `crates/melodia-finale/reader`. It gets a file on its standard input and answers with JSON on its standard output. It has a memory limit and a time limit, and it opens no files itself, so a damaged file can stop the helper but not Melodia. Rust unpacks `.musx`, runs the helper and turns the answer into the model. What does not fit the model is counted in a report.
 
-Every one of about 1,100 sample files in finale-mus-reader can be read, from Finale 1 to 27. In the 547 that exist both as `.mus` and as Finale 27's own conversion, all pitches and times are the same. Those files are tiny, though. Full-length scores by real users are still **(to prove)**. Known gaps: ossias and older page layouts are not read from `.mus`, and drawn shapes, fretboards and changes made only in a linked part are not brought over yet.
+Every one of about 1,100 sample files in finale-mus-reader can be read, from Finale 1 to 27. In the 547 that exist both as `.mus` and as Finale 27's own conversion, all pitches and times are the same. Those files are tiny, so 62 full-length scores by one composer were tried too, from solo parts to an orchestral score of 37,000 notes. All of them open, no note is missing, and every note starts when it does in Finale. How they look on the page is still **(to prove)**. Known gaps: the hand-made curves of slurs become automatic, ossias and older page layouts are not read from `.mus`, and drawn shapes, fretboards and changes made only in a linked part are not brought over yet.
 
 ### Print and PDF
 

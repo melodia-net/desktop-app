@@ -22,7 +22,8 @@ impl Importer<'_> {
                 let said: Vec<&str> = source.text.iter().map(|run| run.text.as_str()).collect();
                 let at = source.at.0;
                 let key = (source.measure, at, source.kind.as_str(), said);
-                if is_for_all(source) && !listed.insert(key) {
+                let shown = source.staff <= 0 || self.staff(source.staff).is_some();
+                if shown && is_for_all(source) && !listed.insert(key) {
                     continue;
                 }
             }
@@ -54,6 +55,10 @@ impl Importer<'_> {
     }
 
     fn expression(&mut self, source: &exchange::Expression, piece: &mut Piece) {
+        // Like lines, marks stay behind when their staff is deleted.
+        if source.staff > 0 && self.staff(source.staff).is_none() {
+            return;
+        }
         if source.kind == "shape" {
             self.lose(Loss::ShapeExpression);
             return;

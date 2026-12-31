@@ -117,7 +117,7 @@ pub enum Loss {
     ChordSymbol,
     /// A fretboard diagram was left out.
     Fretboard,
-    /// A symbol in a text was left out.
+    /// A symbol, or an automatic text such as the date, was left out of a text.
     TextSymbol,
     /// A text is on more pages or at another side than it was.
     PageText,

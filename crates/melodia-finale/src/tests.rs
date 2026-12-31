@@ -330,10 +330,15 @@ fn marks_moved_by_hand_stay_where_they_were_put() {
                     {"text": "q", "glyphs": [["metNoteQuarterUp", 0xECA5]]},
                     {"text": " = 50)"},
                 ],
+            }, {
+                // Left behind by a staff that was deleted.
+                "measure": 1, "staff": 9, "at": [0, 1], "kind": "dynamics",
+                "text": [{"text": "f", "glyphs": [["dynamicForte", 0xE522]]}],
             }],
         }),
     );
     let expressions = &piece(&import).measures[0].expressions;
+    assert_eq!(expressions.len(), 2);
     assert!(matches!(
         expressions[0].kind,
         ExpressionKind::Dynamic {
