@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use melodia_model::{
-    ArpeggioDirection, ArticulationKind, Entry, ExpressionKind, Fraction, LineKind, Piece, Scope,
-    StaffId, TimedEntry, Tremolo, timed,
+    ArpeggioDirection, ArticulationKind, Entry, ExpressionKind, Fraction, LineKind, MarkId, Piece,
+    Scope, StaffId, TimedEntry, Tremolo, timed,
 };
 
 use crate::dynamics::{Loudness, loudness};
@@ -320,7 +320,7 @@ impl Player<'_> {
             };
             tone.from += self.play_graces(&graces, &tone, tones);
             graces.clear();
-            self.play_entry(timed.entry, &tone, tones);
+            self.play_entry(step.measure, timed.entry, &tone, tones);
             last = Some(tone);
         }
         // Grace notes at the end, as after a trill.
@@ -357,12 +357,22 @@ impl Player<'_> {
         wait
     }
 
-    fn play_entry(&self, entry: &Entry, tone: &Tone, tones: &mut Vec<Tone>) {
+    fn play_entry(&self, measure: usize, entry: &Entry, tone: &Tone, tones: &mut Vec<Tone>) {
         let rolled = entry.articulations.iter().find_map(|mark| match mark.kind {
             ArticulationKind::Arpeggio(direction) => Some(direction),
             _ => None,
         });
-        let count = u32::try_from(entry.notes.len()).unwrap_or(1).max(1);
+        let size = |entry: &Entry| u32::try_from(entry.notes.len()).unwrap_or(1);
+        let own = size(entry);
+        // A roll that goes on over several staves counts all of their notes.
+        let part = |chords: &Vec<(MarkId, &Entry)>| {
+            let place = chords.iter().position(|(_, chord)| chord.id == entry.id)?;
+            let below: u32 = chords[place + 1..].iter().map(|chord| size(chord.1)).sum();
+            let all: u32 = chords.iter().map(|chord| size(chord.1)).sum();
+            Some((below, all))
+        };
+        let joined = rolled.map(|_| self.piece.joined_rolls(measure));
+        let (below, count) = (joined.iter().flatten().find_map(part)).unwrap_or((0, own.max(1)));
         let length = self.timeline.time(tone.end).saturating_sub(tone.from);
         // A short chord is rolled faster.
         let roll = ROLL.min(length / 2 / count);
@@ -372,8 +382,8 @@ impl Player<'_> {
             };
             let place = match rolled {
                 None => 0,
-                Some(ArpeggioDirection::Down) => count - 1 - number,
-                Some(ArpeggioDirection::Up | ArpeggioDirection::Unmarked) => number,
+                Some(ArpeggioDirection::Down) => count - 1 - below - number,
+                Some(ArpeggioDirection::Up | ArpeggioDirection::Unmarked) => below + number,
             };
             let note = Tone {
                 key,

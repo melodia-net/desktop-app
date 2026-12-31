@@ -2,7 +2,7 @@
 //! a note.
 
 use melodia_model::{
-    Anchor, Dynamic, Element, ExpressionKind, Fraction, Length, Line, LineKind, LineStyle,
+    Anchor, Dynamic, Element, ExpressionKind, Fraction, Length, Line, LineKind, LineStyle, MarkId,
     Metronome, NavigationKind, NoteValue, Offset, PedalStyle, Placement, Scope, Segment, StaffId,
     Tempo, Text, TextLook, Until,
 };
@@ -25,8 +25,9 @@ struct Item {
     start: Fraction,
     ink: Ink,
     areas: Vec<Rect>,
-    /// Whether someone moved it.
-    by_hand: bool,
+    /// How far someone moved it, from beside which staff, and whether from
+    /// above that.
+    by_hand: Option<(Offset, usize, bool)>,
 }
 
 impl Item {
@@ -60,7 +61,19 @@ pub(crate) fn draw_on_staves(score: &Score<'_>, system: &mut System<'_>) -> Vec<
         let texts = draw_staff_texts(score, system, index, id);
         draw_long_marks(score, system, index, id, &texts);
         for above in [false, true] {
-            let items = row_items(score, system, index, above);
+            let mut items = row_items(score, system, index, above);
+            for item in items.extract_if(.., |item| item.by_hand.is_some()) {
+                let Some((by, own, above)) = item.by_hand else {
+                    continue;
+                };
+                // The foot of the letters is under the middle of the row.
+                let y = line_by_hand(above) - sp(50);
+                let staff = &mut system.staves[own];
+                for area in item.areas {
+                    staff.block(area.moved(by.x, y + by.y));
+                }
+                staff.ink.append(item.ink, Length::ZERO, y);
+            }
             for chain in chains(items) {
                 let shared = !above && shares_instrument(score, system, index);
                 let least = row_height(system, index, &chain, (above, shared));
@@ -129,6 +142,13 @@ fn shares_instrument(score: &Score<'_>, system: &System<'_>, index: usize) -> bo
     instrument(index).is_some_and(|own| instrument(index + 1) == Some(own))
 }
 
+/// The height that marks are moved from when someone placed them by hand: a
+/// fixed line beside the staff, as in Finale. So a speed can stand beside its
+/// word, and nothing moves when the notes change.
+const fn line_by_hand(above: bool) -> Length {
+    if above { sp(-420) } else { sp(733) }
+}
+
 const ROW_GAP: Length = sp(60);
 const ROW_SIDE: Length = sp(30);
 
@@ -138,8 +158,6 @@ fn row_height(
     items: &[Item],
     (above, shared): (bool, bool),
 ) -> Length {
-    // Between the staves of a piano they find their height later.
-    let from_staff = if shared { sp(120) } else { sp(190) };
     let staff = &system.staves[index];
     let heights = items.iter().flat_map(|item| &item.areas).map(|area| {
         let edge = staff
@@ -148,11 +166,19 @@ fn row_height(
         if above {
             (edge.unwrap_or(Length::ZERO) - ROW_GAP).min(-sp(150)) - area.bottom
         } else {
-            (edge.unwrap_or(STAFF_HEIGHT) + ROW_GAP).max(STAFF_HEIGHT + from_staff) - area.top
+            (edge.unwrap_or(STAFF_HEIGHT) + ROW_GAP).max(STAFF_HEIGHT + sp(120)) - area.top
         }
     });
-    let height = if above { heights.min() } else { heights.max() };
-    height.unwrap_or_default()
+    if above {
+        heights.min().unwrap_or_default()
+    } else if shared {
+        // Between the staves of a piano they find their height later.
+        heights.max().unwrap_or_default()
+    } else {
+        // All letters stand on the line where Finale has them too.
+        let usual = line_by_hand(false) - sp(50);
+        heights.max().unwrap_or_default().max(usual)
+    }
 }
 
 /// Items that nearly touch stand at one height.
@@ -172,6 +198,13 @@ fn chains(mut items: Vec<Item>) -> Vec<Vec<Item>> {
     chains
 }
 
+/// The side that a dynamic, or something in its row, is on.
+fn stands_above(score: &Score<'_>, staff: StaffId, placement: Placement) -> bool {
+    // Singers read their words below the staff.
+    let sung = placement == Placement::Auto && score.context.song.contains_key(&staff);
+    placement == Placement::Above || sung
+}
+
 /// The row that something on a staff belongs to: marks above the lower staff of
 /// a piano go with those below the upper one.
 fn row_of(
@@ -181,9 +214,7 @@ fn row_of(
     placement: Placement,
 ) -> Option<(usize, bool)> {
     let index = system.staves.iter().position(|other| other.id == staff)?;
-    // Singers read their words below the staff.
-    let sung = placement == Placement::Auto && score.context.song.contains_key(&staff);
-    let above = placement == Placement::Above || sung;
+    let above = stands_above(score, staff, placement);
     if above && index > 0 && shares_instrument(score, system, index - 1) {
         return Some((index - 1, false));
     }
@@ -222,7 +253,7 @@ fn row_items(score: &Score<'_>, system: &System<'_>, index: usize, above: bool) 
                         .map(|&symbol| symbol_advance(symbol, 100))
                         .sum();
                     let left = (x + sp(59) - width / 2).min(end - width).max(clear);
-                    let mut area = draw_symbols(&mut ink, element, &symbols, left, sp(55));
+                    let mut area = draw_symbols(&mut ink, element, &symbols, left, sp(50));
                     if let Some(words) = words {
                         let line = words::line(words, &texts.expressive);
                         let at = Point {
@@ -245,7 +276,10 @@ fn row_items(score: &Score<'_>, system: &System<'_>, index: usize, above: bool) 
                 start,
                 ink,
                 areas: vec![area],
-                by_hand: score.is_moved(expression.id),
+                by_hand: score.moved(expression.id).and_then(|by| {
+                    let own = system.staves.iter().position(|other| other.id == staff)?;
+                    Some((by, own, stands_above(score, staff, expression.placement)))
+                }),
             });
         }
     }
@@ -253,7 +287,8 @@ fn row_items(score: &Score<'_>, system: &System<'_>, index: usize, above: bool) 
     for number in 1..items.len() {
         let end = items[number - 1].to + sp(60);
         let overlap = end - items[number].from;
-        if overlap > Length::ZERO {
+        let is_free = [number - 1, number].map(|own| items[own].by_hand.is_none());
+        if overlap > Length::ZERO && is_free == [true; 2] {
             items[number].move_right(overlap);
         }
     }
@@ -387,7 +422,7 @@ fn hairpin(
     };
     let element = Element::Line(line.id, stretch.segment());
     let by_hand = ByHand::new(&score.context, element, true);
-    for item in words.iter().filter(|item| !item.by_hand) {
+    for item in words.iter().filter(|item| item.by_hand.is_none()) {
         // A dynamic at either end stands at the tip, not on it.
         if stretch.starts_here && item.start <= stretch.start && item.to + gap > left {
             left = item.to + gap;
@@ -395,10 +430,9 @@ fn hairpin(
             right = right.min(item.from - gap);
         }
     }
-    // Its height is common to both ends.
-    let along = |by: Option<Offset>| by.unwrap_or_default().x;
-    left += along(by_hand.start);
-    right += along(by_hand.end);
+    let ends = [by_hand.start, by_hand.end].map(Option::unwrap_or_default);
+    left += ends[0].x;
+    right += ends[1].x;
     let right = right.max(left + sp(120));
     let full = engraving.hairpin_opening;
     // A hairpin that goes on in the next line does not close or open fully.
@@ -424,6 +458,15 @@ fn hairpin(
     } else {
         (wide, narrow)
     };
+    // Moved up or down, it leaves the row and is measured from its middle.
+    let own = system.staves.iter();
+    let own = own.enumerate().find(|(_, own)| own.id == stretch.staff);
+    let own = own.filter(|_| ends.iter().any(|end| end.y != Length::ZERO));
+    let by_hand = own.map(|(index, _)| {
+        let above = stands_above(score, stretch.staff, line.placement);
+        (Offset::default(), index, above)
+    });
+    let heights = by_hand.map_or([Length::ZERO; 2], |_| ends.map(|end| end.y + sp(50)));
     let mut ink = Ink::default();
     let element = Some(element);
     for sign in [-1, 1] {
@@ -431,11 +474,11 @@ fn hairpin(
             element,
             Point {
                 x: left,
-                y: at_left / 2 * sign,
+                y: heights[0] + at_left / 2 * sign,
             },
             Point {
                 x: right,
-                y: at_right / 2 * sign,
+                y: heights[1] + at_right / 2 * sign,
             },
             engraving.hairpin,
         );
@@ -446,7 +489,8 @@ fn hairpin(
             let at = |part: i32| left + (right - left).scale(part, parts);
             let half = |part: i32| (at_left + (at_right - at_left).scale(part, parts)) / 2;
             let half = half(part).max(half(part + 1)).max(sp(20));
-            Rect::new(at(part), -half, at(part + 1), half)
+            let middle = heights[0] + (heights[1] - heights[0]).scale(2 * part + 1, 2 * parts);
+            Rect::new(at(part), middle - half, at(part + 1), middle + half)
         })
         .collect();
     Some(Item {
@@ -455,7 +499,7 @@ fn hairpin(
         start: stretch.start,
         ink,
         areas,
-        by_hand: false,
+        by_hand,
     })
 }
 
@@ -526,7 +570,7 @@ fn draw_staff_texts(
     for measure in system.measures.clone() {
         let own = &score.context.piece.measures[measure];
         let start = score.context.starts[measure];
-        let mut found: Vec<(Element, Fraction, &Text, &TextLook, Placement)> = Vec::new();
+        let mut found: Vec<(MarkId, Fraction, &Text, &TextLook, Placement)> = Vec::new();
         for expression in &own.expressions {
             let look_and_text = match &expression.kind {
                 ExpressionKind::Technique(text) => Some((text, &texts.technique)),
@@ -537,15 +581,19 @@ fn draw_staff_texts(
                 && expression.scope == Scope::Staff(id)
                 && !expression.hidden
             {
-                let element = Element::Mark(expression.id);
-                found.push((element, expression.at, text, look, expression.placement));
+                found.push((
+                    expression.id,
+                    expression.at,
+                    text,
+                    look,
+                    expression.placement,
+                ));
             }
         }
         for text in &own.texts {
             if text.scope == Scope::Staff(id) {
-                let element = Element::Mark(text.id);
                 found.push((
-                    element,
+                    text.id,
                     text.at,
                     &text.text,
                     &texts.technique,
@@ -553,15 +601,21 @@ fn draw_staff_texts(
                 ));
             }
         }
-        for (element, at, text, look, placement) in found {
+        for (id, at, text, look, placement) in found {
+            let element = Element::Mark(id);
             let above = placement != Placement::Below;
             let line = words::line(text, look);
             let x = system.x_of(start + at);
             let own = text_box(&line).moved(x, Length::ZERO);
             let staff = &mut system.staves[index];
-            let y = rest_on(staff, own, above, sp(50), sp(100));
+            let by = score.moved(id);
+            let y = match by {
+                Some(_) => line_by_hand(above),
+                None => rest_on(staff, own, above, sp(50), sp(100)),
+            };
             let area = staff.ink.text(Some(element), &line, Point { x, y });
-            staff.block(area);
+            let by = by.unwrap_or_default();
+            staff.block(area.moved(by.x, by.y));
             drawn.push(DrawnText {
                 start: start + at,
                 above,
@@ -679,11 +733,21 @@ fn draw_long_marks(
             (true, false) => system.x_before(score, stretch.end),
             (false, _) => system.width - sp(20),
         };
+        let by_hand = ByHand::new(
+            &score.context,
+            Element::Line(line.id, stretch.segment()),
+            true,
+        );
+        let ends = [by_hand.start, by_hand.end].map(Option::unwrap_or_default);
+        let (left, right) = (left + ends[0].x, right + ends[1].x);
+        let is_moved = ends.iter().any(|end| end.y != Length::ZERO);
         // First drawn at height zero, to see how much room it takes.
         let element = Some(Element::Line(line.id, stretch.segment()));
         let mut ink = Ink::default();
         let mut own = Rect::new(left, Length::ZERO, right.max(left), Length::ZERO);
         let mut start = left;
+        // The height of the line itself.
+        let mut level = Length::ZERO;
         if line.kind == LineKind::Trill {
             if stretch.starts_here {
                 let at = Point {
@@ -715,7 +779,17 @@ fn draw_long_marks(
             } else {
                 Length::ZERO
             };
-            let ends = (Point { x: start, y }, Point { x: right, y });
+            level = y;
+            let slant = if is_moved {
+                ends[1].y - ends[0].y
+            } else {
+                Length::ZERO
+            };
+            let to = Point {
+                x: right,
+                y: y + slant,
+            };
+            let ends = (Point { x: start, y }, to);
             let has_line = style != LineStyle::Hidden && right > start;
             match style {
                 LineStyle::Hidden => {}
@@ -727,17 +801,18 @@ fn draw_long_marks(
                 LineStyle::Solid => ink.line(element, ends.0, ends.1, thin),
             }
             if hook && has_line && stretch.ends_here {
-                let end = y + if above { sp(100) } else { sp(-100) };
-                let heights = (y.min(end), y.max(end));
+                let end = to.y + if above { sp(100) } else { sp(-100) };
+                let heights = (to.y.min(end), to.y.max(end));
                 ink.upright(element, right - thin / 2, heights, thin);
                 own = own.union(Rect::new(right - thin, heights.0, right, heights.1));
             }
         }
         let staff = &mut system.staves[index];
-        let y = before.map_or_else(
-            || rest_on(staff, own, above, sp(50), sp(80)),
-            |before| before.baseline - sp(40),
-        );
+        let y = match before {
+            _ if is_moved => line_by_hand(above) + ends[0].y - level,
+            Some(before) => before.baseline - sp(40),
+            None => rest_on(staff, own, above, sp(50), sp(80)),
+        };
         staff.ink.append(ink, Length::ZERO, y);
         staff.block(own.moved(Length::ZERO, y));
     }
@@ -901,25 +976,29 @@ pub(crate) fn draw_above_system(score: &Score<'_>, system: &mut System<'_>) {
             };
             let area = text_box(&line).moved(x, Length::ZERO);
             let staff = &mut system.staves[0];
-            let y = if score.is_moved(expression.id) {
-                // Whoever placed it by hand did so from Finale's fixed line
-                // above the staff. So a speed can stand beside its word.
-                -sp(420)
-            } else {
-                rest_on(staff, area, true, sp(80), sp(170))
+            let by = score.moved(expression.id);
+            let y = match by {
+                Some(_) => line_by_hand(true),
+                None => rest_on(staff, area, true, sp(80), sp(170)),
             };
             let area = staff.ink.text(element, &line, Point { x, y });
-            staff.block(area);
+            let by = by.unwrap_or_default();
+            staff.block(area.moved(by.x, by.y));
         }
         for text in own.texts.iter().filter(|text| text.scope == Scope::Piece) {
             let line = words::line(&text.text, &texts.technique);
             let x = system.x_of(score.context.starts[measure] + text.at);
             let area = text_box(&line).moved(x, Length::ZERO);
             let staff = &mut system.staves[0];
-            let y = rest_on(staff, area, true, sp(80), sp(150));
+            let by = score.moved(text.id);
+            let y = match by {
+                Some(_) => line_by_hand(true),
+                None => rest_on(staff, area, true, sp(80), sp(150)),
+            };
             let element = Some(Element::Mark(text.id));
             let area = staff.ink.text(element, &line, Point { x, y });
-            staff.block(area);
+            let by = by.unwrap_or_default();
+            staff.block(area.moved(by.x, by.y));
         }
         draw_rehearsal_marks(score, system, measure, left);
     }

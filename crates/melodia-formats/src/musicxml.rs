@@ -8,13 +8,13 @@ mod write;
 
 pub use write::{Export, LeftOut, compress_musicxml, write_musicxml};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io::{Cursor, Read};
 
 use melodia_model::{
-    Barline, Clef, ClefSign, Document, GroupSymbol, InstrumentId, Piece, PieceInfo, PieceLayout,
-    Sound, StaffGroup, StaffId, SystemSettings, SystemStart, Text,
+    Barline, Clef, ClefSign, Document, GroupSymbol, InstrumentId, MarkId, Piece, PieceInfo,
+    PieceLayout, Sound, StaffGroup, StaffId, SystemSettings, SystemStart, Text,
 };
 use roxmltree::{Node, ParsingOptions};
 
@@ -161,6 +161,8 @@ struct Reader {
     piece: Piece,
     layout: PieceLayout,
     left_out: BTreeMap<String, usize>,
+    /// The numbers of the rolled chords in the measure that is being read.
+    rolls: HashMap<MarkId, String>,
 }
 
 impl Reader {
@@ -173,6 +175,7 @@ impl Reader {
             piece,
             layout: PieceLayout::default(),
             left_out: BTreeMap::new(),
+            rolls: HashMap::new(),
         }
     }
 

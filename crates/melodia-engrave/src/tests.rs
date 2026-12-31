@@ -2,11 +2,11 @@
 
 use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, ChordNote, ChordSymbol,
-    Clef, ClefChange, Document, Element, Entry, EntryId, Expression, ExpressionKind, Fraction,
-    GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle, LyricConnection, LyricLine,
-    MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout, Pitch, Placement, Scope,
-    Segment, StaffGroup, Step, Syllable, SystemSettings, SystemStaff, SystemStart, Tempo, Text,
-    Tie,
+    Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression, ExpressionKind,
+    Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle, LyricConnection,
+    LyricLine, MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout, Pitch, Placement,
+    Position, Scope, Segment, StaffGroup, Step, Syllable, SystemSettings, SystemStaff, SystemStart,
+    Tempo, Text, Tie,
 };
 
 use std::collections::BTreeSet;
@@ -341,24 +341,27 @@ fn chord_symbols_are_written_for_the_instrument() {
 }
 
 #[test]
-fn a_chord_rolled_over_two_staves_has_one_line() {
-    let mut document = piano(1, &[NoteValue::Whole]);
-    let ids = [document.ids.next(), document.ids.next()];
-    let mut ids = ids.into_iter();
-    let mut marks = Vec::new();
-    for music in document.pieces[0].measures[0].music.values_mut() {
-        let id = ids.next().unwrap();
-        marks.push(id);
-        let entry = &mut music.layers[0].first[0];
-        entry.articulations.push(Articulation {
-            id,
-            kind: ArticulationKind::Arpeggio(ArpeggioDirection::Unmarked),
-            placement: Placement::Auto,
-        });
+fn a_roll_has_a_line_on_each_staff_unless_it_goes_on() {
+    for (joins_below, lines) in [(false, 2), (true, 1)] {
+        let mut document = piano(1, &[NoteValue::Whole]);
+        let ids = [document.ids.next(), document.ids.next()];
+        let mut ids = ids.into_iter();
+        let mut marks = Vec::new();
+        for music in document.pieces[0].measures[0].music.values_mut() {
+            let id = ids.next().unwrap();
+            marks.push(id);
+            let entry = &mut music.layers[0].first[0];
+            entry.articulations.push(Articulation {
+                id,
+                kind: ArticulationKind::Arpeggio(ArpeggioDirection::Unmarked),
+                placement: Placement::Auto,
+                joins_below,
+            });
+        }
+        let pages = layout(&document);
+        let count = |id| of(&pages, Element::Mark(id)).len();
+        assert_eq!(marks.into_iter().map(count).sum::<usize>(), lines);
     }
-    let pages = layout(&document);
-    let count = |id| of(&pages, Element::Mark(id)).len();
-    assert_eq!(marks.into_iter().map(count).sum::<usize>(), 1);
 }
 
 #[test]
@@ -762,4 +765,67 @@ fn following_changes_gives_the_same_pages_as_starting_again() {
     let layout = document.score().unwrap();
     layouter.update(&document, layout, Changed::Measures(&BTreeSet::new()));
     assert!(layouter.pages() == crate::layout(&document));
+}
+
+#[test]
+fn marks_placed_by_hand_keep_their_distance_from_the_staff() {
+    // Low notes would push the marks down.
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let staff = document.pieces[0].staves[0].id;
+    let layer = &mut document.pieces[0].measures[0].staff_mut(staff).layers[0];
+    for note in layer.first.iter_mut().flat_map(|entry| &mut entry.notes) {
+        note.pitch.octave = 3;
+    }
+    let (dynamic, hairpin) = (document.ids.next(), document.ids.next());
+    let piece = &mut document.pieces[0];
+    let measure = piece.measures[0].id;
+    piece.measures[0].expressions.push(Expression {
+        id: dynamic,
+        scope: Scope::Staff(staff),
+        at: Fraction::ZERO,
+        kind: ExpressionKind::Dynamic {
+            dynamic: Dynamic::P,
+            words: None,
+        },
+        placement: Placement::Below,
+        hidden: false,
+    });
+    let place = |at| Anchor::Position(Position { staff, measure, at });
+    piece.lines.push(Line {
+        id: hairpin,
+        kind: LineKind::Crescendo,
+        start: place(Fraction::new(1, 4)),
+        end: place(Fraction::new(3, 4)),
+        placement: Placement::Below,
+    });
+    let down = |evpu| Offset {
+        x: Length::ZERO,
+        y: Length::from_evpu(evpu),
+    };
+    let (dynamic, hairpin) = (Element::Mark(dynamic), Element::Line(hairpin, Segment(0)));
+    let moves = &mut document.layouts[0].adjustments;
+    moves.set(dynamic, Handle::Whole, down(24));
+    moves.set(hairpin, Handle::Start, down(24));
+    moves.set(hairpin, Handle::End, down(48));
+
+    let pages = layout(&document);
+    let staff = pages[0].measures[0].staves[0];
+    // In hundredths of a staff space below the staff.
+    let depth = |y: Length| (y - staff.top - staff.space * 4).scale(100, staff.space.units());
+    let near = |y, spaces: i32| {
+        let difference = depth(y).units() - spaces;
+        assert!(difference.abs() < 5, "{:?} is not {spaces}", depth(y));
+    };
+    let Shape::Glyphs(run) = &of(&pages, dynamic)[0].shape else {
+        panic!("a dynamic is a symbol");
+    };
+    near(run.glyphs[0].at.y, 433);
+    let sides = of(&pages, hairpin);
+    let ends = sides.iter().map(|side| match side.shape {
+        Shape::Line { from, to, .. } => (from.y, to.y),
+        _ => panic!("a hairpin has two lines"),
+    });
+    let ends: Vec<_> = ends.collect();
+    near((ends[0].0 + ends[1].0) / 2, 433);
+    near((ends[0].1 + ends[1].1) / 2, 533);
 }

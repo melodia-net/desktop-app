@@ -5,7 +5,8 @@ use std::ops::Range;
 
 use melodia_model::{
     Barline, Duration, Element, Fraction, GroupSymbol, Handle, Interval, Length, MarkId, MeasureId,
-    NoteValue, ShowNumbers, StaffAttributes, StaffId, SystemSettings, SystemStart, TimeSymbol,
+    NoteValue, Offset, ShowNumbers, StaffAttributes, StaffId, SystemSettings, SystemStart,
+    TimeSymbol,
 };
 use melodia_text::smufl;
 
@@ -147,12 +148,11 @@ pub(crate) struct System<'a> {
 
 impl<'a> Score<'a> {
     /// Whether a mark was moved by hand.
-    pub(crate) fn is_moved(&self, mark: MarkId) -> bool {
+    pub(crate) fn moved(&self, mark: MarkId) -> Option<Offset> {
         let context = &self.context;
-        let by = context
+        context
             .document
-            .adjustment(context.layout, Element::Mark(mark), Handle::Whole);
-        by.is_some()
+            .adjustment(context.layout, Element::Mark(mark), Handle::Whole)
     }
 
     pub(crate) fn new(context: Context<'a>) -> Self {

@@ -1,10 +1,10 @@
 use melodia_model::{
-    AccidentalDisplay, Alteration, Anchor, Articulation, ArticulationKind, Beam, ChordNote,
-    ChordSymbol, Clef, ClefChange, Dynamic, Ending, Entry, Expression, ExpressionKind, Fraction,
-    Grace, KeyChange, KeySignature, Line, LineKind, LineStyle, LyricConnection, LyricLine,
-    Metronome, Mode, Navigation, NavigationKind, Note, NoteValue, Passage, Placement, Position,
-    Scope, Step, Syllable, Tempo, TextRun, TextStyle, Tie, TimePart, TimeSignature, TimeSymbol,
-    Tremolo, Tuplet, Until,
+    AccidentalDisplay, Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam,
+    ChordNote, ChordSymbol, Clef, ClefChange, Dynamic, Ending, Entry, Expression, ExpressionKind,
+    Fraction, Grace, KeyChange, KeySignature, Line, LineKind, LineStyle, LyricConnection,
+    LyricLine, Metronome, Mode, Navigation, NavigationKind, Note, NoteValue, Passage, Placement,
+    Position, Scope, Step, Syllable, Tempo, TextRun, TextStyle, Tie, TimePart, TimeSignature,
+    TimeSymbol, Tremolo, Tuplet, Until,
 };
 
 use super::*;
@@ -264,6 +264,7 @@ fn marks_and_lines_come_back() {
         id: score.ids.next(),
         kind: ArticulationKind::Accent,
         placement: Placement::Above,
+        joins_below: false,
     }];
     let word = |text: &str, connection| Syllable {
         line: LyricLine::Verse(1),
@@ -479,4 +480,25 @@ fn a_hidden_tempo_keeps_its_moment() {
     let found = &again(&score).measures[0].expressions[0];
     assert_eq!((found.at, &found.kind), (tempo.at, &tempo.kind));
     assert!(found.hidden);
+}
+
+#[test]
+fn a_roll_over_two_staves_comes_back() {
+    for joins_below in [false, true] {
+        let mut score = document(&[Clef::TREBLE, Clef::BASS], 1);
+        for staff in [0, 1] {
+            let mut entry = note(&mut score, NoteValue::Whole, Step::C, 4);
+            entry.articulations = vec![Articulation {
+                id: score.ids.next(),
+                kind: ArticulationKind::Arpeggio(ArpeggioDirection::Up),
+                placement: Placement::Auto,
+                joins_below: joins_below && staff == 0,
+            }];
+            put(&mut score, 0, staff, vec![entry]);
+        }
+        let read = again(&score);
+        let joined = read.joined_rolls(0);
+        assert_eq!(joined.len(), usize::from(joins_below));
+        assert!(joined.iter().all(|chords| chords.len() == 2));
+    }
 }

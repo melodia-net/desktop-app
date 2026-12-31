@@ -255,6 +255,12 @@ fn notation(reader: &mut Reader, part: &mut Part<'_>, node: Node<'_, '_>, placed
                 _ => ArpeggioDirection::Unmarked,
             };
             add_mark(reader, entry, Kind::Arpeggio(direction), Placement::Auto);
+            // Chords with the same number at the same time are rolled as one.
+            if let (Some(number), Some(mark)) =
+                (node.attribute("number"), entry.articulations.last())
+            {
+                reader.rolls.insert(mark.id, number.to_owned());
+            }
         }
         "non-arpeggiate" => add_mark(reader, entry, Kind::NonArpeggio, Placement::Auto),
         _ => reader.leave_out(node),
@@ -269,6 +275,7 @@ fn add_mark(reader: &mut Reader, entry: &mut Entry, kind: Kind, placement: Place
             id: reader.document.ids.next(),
             kind,
             placement,
+            joins_below: false,
         });
     }
 }

@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument, InstrumentId, Interval, KeySignature,
-    Line, Measure, MeasureId, PieceId, Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles,
-    Text, TimeSignature, is_default,
+    Articulation, ArticulationKind, Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument,
+    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, PieceId, Sound,
+    Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature, is_default, timed,
 };
 
 /// One piece of music, such as a song or a movement.
@@ -169,6 +169,44 @@ impl Piece {
     pub fn entry(&self, id: EntryId) -> Option<&Entry> {
         self.entries()
             .find_map(|(_, _, entry)| (entry.id == id).then_some(entry))
+    }
+
+    /// The chords of a measure that are rolled as one over several staves, each
+    /// with its mark and from the top down.
+    #[must_use]
+    pub fn joined_rolls(&self, measure: usize) -> Vec<Vec<(MarkId, &Entry)>> {
+        let Some(measure) = self.measures.get(measure) else {
+            return Vec::new();
+        };
+        let mut joined = Vec::new();
+        for instrument in self.instruments.iter().filter(|own| own.staves.len() > 1) {
+            let mut rolls = Vec::new();
+            for (place, staff) in instrument.staves.iter().enumerate() {
+                let layers = measure.music.get(staff).map(|music| &music.layers);
+                for (at, entries) in layers.into_iter().flatten().flat_map(Layer::passages) {
+                    let is_roll =
+                        |mark: &&Articulation| matches!(mark.kind, ArticulationKind::Arpeggio(_));
+                    // Few passages have a rolled chord.
+                    if !(entries.iter())
+                        .any(|entry| entry.articulations.iter().any(|m| is_roll(&m)))
+                    {
+                        continue;
+                    }
+                    rolls.extend(timed(at, entries).into_iter().filter_map(|one| {
+                        let mark = one.entry.articulations.iter().find(is_roll)?;
+                        Some((one.at, place, mark, one.entry))
+                    }));
+                }
+            }
+            rolls.sort_by_key(|&(at, place, ..)| (at, place));
+            let together = rolls.chunk_by(|above, below| above.0 == below.0 && above.2.joins_below);
+            joined.extend(
+                together
+                    .filter(|chords| chords.len() > 1)
+                    .map(|chords| chords.iter().map(|chord| (chord.2.id, chord.3)).collect()),
+            );
+        }
+        joined
     }
 
     /// The time signature of a staff at a measure.

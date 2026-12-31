@@ -1,7 +1,7 @@
 use melodia_model::{
-    Anchor, ChordNote, ChordSymbol, Element, Expression, ExpressionKind, Handle, Line, LineKind,
-    LineStyle, MeasureText, Metronome, PedalStyle, Piece, Placement, Position, Scope, Segment,
-    Tempo, Text, TextContent,
+    Anchor, ChordNote, ChordSymbol, Element, Expression, ExpressionKind, Fraction, Handle, Layer,
+    Line, LineKind, LineStyle, MeasureText, Metronome, PedalStyle, Piece, Placement, Position,
+    Scope, Segment, StaffId, Tempo, Text, TextContent, timed,
 };
 
 use super::music::{placement, step};
@@ -12,6 +12,12 @@ use crate::exchange::{self, ChordPart, Run, Shape, ShapeEnd};
 
 /// The height of a five-line staff in EVPU.
 const STAFF_HEIGHT: i64 = 96;
+
+/// How far above a staff the marks are that Finale puts there by itself.
+const ABOVE: i64 = 101;
+
+/// The height of a note in EVPU.
+const NOTE: i64 = 24;
 
 impl Importer<'_> {
     pub(super) fn marks(&mut self, piece: &mut Piece) {
@@ -39,14 +45,14 @@ impl Importer<'_> {
                 continue;
             }
             let id = self.ids.next();
-            // The height is from the staff, so it says only which side.
-            self.adjust(Element::Mark(id), Handle::Whole, [source.offset[0], 0]);
+            let (placement, y) = beside_staff(source.offset[1]);
+            self.adjust(Element::Mark(id), Handle::Whole, [source.offset[0], y]);
             piece.measures[index].texts.push(MeasureText {
                 id,
                 scope: Scope::Staff(staff),
                 at,
                 text,
-                placement: side_of(source.offset[1]),
+                placement,
             });
         }
         for source in &self.score.chords {
@@ -80,25 +86,58 @@ impl Importer<'_> {
         let [x, y] = source.offset.unwrap_or_default();
         let [usual_x, usual_y] = source.default_offset;
         let placement = match source.vertical.as_str() {
-            "above_staff" | "above_entry" | "above_staff_or_entry" | "top_note" => Placement::Above,
-            "below_staff" | "below_entry" | "below_staff_or_entry" | "bottom_note" => {
-                Placement::Below
-            }
+            "above_staff" | "above_entry" | "above_staff_or_entry" => Placement::Above,
+            "below_staff" | "below_entry" | "below_staff_or_entry" => Placement::Below,
             _ => side_of(usual_y + y),
         };
-        // What Finale places by itself, Melodia does too, so only the part that
-        // was moved by hand counts. A height that is all by hand is measured
-        // from the staff and only says which side.
+        // What Finale places by itself, Melodia does too, so only what was moved
+        // by hand counts.
         let by_hand = |how: &str| how == "manual" || how == "reference_line";
-        let moved = [
-            if by_hand(&source.horizontal) {
-                usual_x + x
-            } else {
-                x
-            },
-            if by_hand(&source.vertical) { 0 } else { y },
-        ];
-        if moved != [0, 0] {
+        let x = if by_hand(&source.horizontal) {
+            usual_x + x
+        } else {
+            x
+        };
+        // The highest and lowest note there, from the top line.
+        let notes = || match scope {
+            Scope::Staff(staff) => heights(piece, staff, index, at),
+            Scope::Piece => None,
+        };
+        let height = match source.vertical.as_str() {
+            _ if matches!(
+                content,
+                Content::Expression(ExpressionKind::RehearsalMark(_))
+            ) =>
+            {
+                None
+            }
+            "manual" | "reference_line" => Some(usual_y + y),
+            "top_note" => notes().map(|(top, _)| top + usual_y + y),
+            "bottom_note" => notes().map(|(_, bottom)| bottom + usual_y + y),
+            "above_staff" if (x, y) != (0, 0) => Some(ABOVE + usual_y + y),
+            "above_staff_or_entry" if (x, y) != (0, 0) => {
+                let usual = usual_y + ABOVE;
+                let entry = notes().map(|(top, _)| top + NOTE / 2 + source.entry_offset);
+                Some(entry.map_or(usual, |entry| entry.max(usual)) + y)
+            }
+            // Finale keeps it under low notes, but only at that place.
+            "below_staff_or_entry" if (x, y) != (0, 0) => {
+                let usual = usual_y - 2 * STAFF_HEIGHT;
+                let entry = notes().map(|(_, bottom)| bottom - NOTE / 2 + source.entry_offset);
+                Some(entry.map_or(usual, |entry| entry.min(usual)) + y)
+            }
+            _ => None,
+        };
+        let (placement, moved) = match height {
+            // What is for all staves is above the first.
+            Some(height) if scope == Scope::Piece => (Placement::Above, [x, height - ABOVE]),
+            Some(height) => {
+                let (side, y) = beside_staff(height);
+                (side, [x, y])
+            }
+            None => (placement, [x, y]),
+        };
+        if height.is_some() || moved != [0, 0] {
             self.adjust(Element::Mark(id), Handle::Whole, moved);
         }
         let measure = &mut piece.measures[index];
@@ -236,10 +275,17 @@ impl Importer<'_> {
                 self.adjust(element, Handle::ControlStart, [start_x, start_y]);
                 self.adjust(element, Handle::ControlEnd, [end_x, end_y]);
             }
+            // Away from notes, heights are from the top of the staff, and both ends
+            // count from the side that the first is on.
+            let height = |end: &ShapeEnd| end.offset.map_or(0, |[_, y]| y);
+            let (side, first) = beside_staff(height(&source.start));
             for (end, handle) in [(&source.start, Handle::Start), (&source.end, Handle::End)] {
                 let [x, y] = end.offset.unwrap_or_default();
-                // As for expressions: away from notes, heights are from the staff.
-                let moved = [x, if source.on_notes { y } else { 0 }];
+                let y = match source.on_notes {
+                    true => y,
+                    false => y - height(&source.start) + first,
+                };
+                let moved = [x, y];
                 if moved != [0, 0] {
                     let element = Element::Line(id, Segment::default());
                     self.adjust(element, handle, moved);
@@ -251,7 +297,8 @@ impl Importer<'_> {
                 start,
                 end,
                 placement: match (&source.side, source.on_notes) {
-                    (Some(side), _) => placement(Some(side.as_str())),
+                    (_, false) => side,
+                    (Some(side), true) => placement(Some(side.as_str())),
                     // A curve that was shaped shows its side.
                     (None, true) if let Some([_, start, _, end]) = source.curve => {
                         match (start + end).signum() {
@@ -261,10 +308,6 @@ impl Importer<'_> {
                         }
                     }
                     (None, true) => Placement::Auto,
-                    (None, false) => source
-                        .start
-                        .offset
-                        .map_or(Placement::Auto, |[_, y]| side_of(y)),
                 },
             });
         }
@@ -366,6 +409,33 @@ fn is_for_all(source: &exchange::Expression) -> bool {
     let kind = source.kind.as_str();
     let by_nature = matches!(kind, "tempo" | "tempo_change" | "rehearsal");
     source.staff <= 0 || (source.staff_list.is_some() && by_nature)
+}
+
+/// The side of a staff that a height above its top line is on, and how far it is
+/// from where Melodia measures the marks that are moved by hand.
+fn beside_staff(height: i64) -> (Placement, i64) {
+    if height >= -STAFF_HEIGHT / 2 {
+        (Placement::Above, height - ABOVE)
+    } else {
+        (Placement::Below, height + STAFF_HEIGHT + 80)
+    }
+}
+
+/// The highest and lowest note that starts at a moment, above the top line.
+fn heights(piece: &Piece, staff: StaffId, measure: usize, at: Fraction) -> Option<(i64, i64)> {
+    let music = piece.measures.get(measure)?.music.get(&staff)?;
+    let passages = music.layers.iter().flat_map(Layer::passages);
+    let entries = passages.flat_map(|(start, entries)| timed(start, entries));
+    let notes = entries
+        .filter(|one| one.at == at)
+        .flat_map(|one| &one.entry.notes);
+    let top_line = piece.clef_at(staff, measure, at).bottom_line() + 8;
+    let steps = notes.map(|note| i64::from(note.pitch.diatonic() - top_line));
+    let (low, high) = steps.fold(None, |found, step| {
+        let (low, high) = found.unwrap_or((step, step));
+        Some((step.min(low), step.max(high)))
+    })?;
+    Some((high * NOTE / 2, low * NOTE / 2))
 }
 
 /// The side of the staff that a height from its top line is on.

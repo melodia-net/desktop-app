@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use melodia_model::{
-    AccidentalDisplay, Alteration, Articulation, Beam, Clef, ClefChange, Element, Entry, Fraction,
-    Grace, Handle, KeyChange, LyricConnection, LyricLine, Note, NoteHead, NoteValue, Passage,
-    Piece, Pitch, Placement, StaffId, StemDirection, Step, Syllable, Text, Tie, TimeSignature,
-    Tremolo, Tuplet, TupletBracket, TupletNumber, timed,
+    AccidentalDisplay, Alteration, Articulation, ArticulationKind, Beam, Clef, ClefChange, Element,
+    Entry, Fraction, Grace, Handle, KeyChange, LyricConnection, LyricLine, Note, NoteHead,
+    NoteValue, Passage, Piece, Pitch, Placement, StaffId, StemDirection, Step, Syllable, Text, Tie,
+    TimeSignature, Tremolo, Tuplet, TupletBracket, TupletNumber, timed,
 };
 
 use super::symbols::{Mark, duration, mark, note_head, squeezed};
@@ -361,7 +361,10 @@ impl Importer<'_> {
             Some(Mark::Articulations(kinds)) => {
                 for kind in kinds {
                     let id = self.ids.next();
-                    if let Some(moved) = used.offset {
+                    // Finale's own place for a rolled chord's line is on the notes,
+                    // so everyone moves it to where it belongs.
+                    let is_roll = matches!(kind, ArticulationKind::Arpeggio(_));
+                    if let Some(moved) = used.offset.filter(|_| !is_roll) {
                         self.adjust(Element::Mark(id), Handle::Whole, moved);
                     }
                     entry.articulations.push(Articulation {
@@ -372,6 +375,7 @@ impl Importer<'_> {
                             Some(false) => Placement::Below,
                             None => Placement::Auto,
                         },
+                        joins_below: false,
                     });
                 }
             }
