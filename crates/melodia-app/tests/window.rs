@@ -4,7 +4,10 @@ mod common;
 
 use common::{Disk, setup};
 use egui::{Key, Modifiers, Role};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT as _, Queryable},
+};
 use melodia_app::{App, Setup};
 
 type Window = Harness<'static, Option<App>>;
@@ -233,4 +236,77 @@ fn asks_for_a_zoom() {
     type_over(&mut window, "50");
     press(&mut window, Modifiers::NONE, Key::Escape);
     window.get_by_label("130%");
+}
+
+fn open_with_sounds(language: &str, measures: usize) -> Window {
+    static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
+    let disk = Disk::default();
+    disk.0.borrow_mut().push(("a.musicxml", score(measures)));
+    let mut window = open_with(Setup {
+        files: Box::new(disk),
+        sounds: Some(SOUNDS),
+        ..setup(language, false)
+    });
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    window
+}
+
+#[test]
+fn play_controls_need_sounds() {
+    let window = open("en");
+    assert!(window.query_by_label("Play").is_none());
+}
+
+#[test]
+fn the_music_starts_from_a_chosen_measure() {
+    let mut window = open_with_sounds("en", 8);
+    let field = |window: &Window| window.get_by_role(Role::SpinButton).value();
+    assert_eq!(field(&window).as_deref(), Some("1"));
+    window.get_by_role(Role::SpinButton).click();
+    window.run();
+    type_over(&mut window, "5");
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    assert_eq!(field(&window).as_deref(), Some("5"));
+    window.get_by_label("Beat 1");
+    // The arrow keys go one measure further.
+    window.get_by_role(Role::SpinButton).focus();
+    window.run();
+    press(&mut window, Modifiers::NONE, Key::ArrowUp);
+    assert_eq!(field(&window).as_deref(), Some("6"));
+    window.key_press(Key::Escape);
+    window.run();
+    click(&mut window, "Back to the start");
+    assert_eq!(field(&window).as_deref(), Some("1"));
+}
+
+/// Without a sound card the music stops again, and a message says why.
+#[test]
+fn space_starts_the_music() {
+    let mut window = open_with_sounds("fr", 8);
+    window.get_by_label("Lecture");
+    window.key_press(Key::Space);
+    window.step();
+    let plays = window.query_by_label("Pause").is_some();
+    assert!(plays || window.query_by_label("Fermer").is_some());
+}
+
+#[test]
+fn space_in_a_field_plays_nothing() {
+    let mut window = open_with_sounds("en", 8);
+    window.get_by_role(Role::SpinButton).focus();
+    window.run();
+    window.key_press(Key::Space);
+    window.step();
+    assert!(window.query_by_label("Pause").is_none());
+}
+
+#[test]
+fn instruments_can_be_switched_off() {
+    let mut window = open_with_sounds("en", 2);
+    click(&mut window, "Instruments");
+    click(&mut window, "Flute");
+    // The menu stays open for the next one.
+    let flute = window.get_by_label("Flute");
+    let heard = flute.accesskit_node().toggled();
+    assert_eq!(heard, Some(egui::accesskit::Toggled::False));
 }

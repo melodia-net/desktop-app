@@ -175,7 +175,14 @@ impl Performance {
         &self.events
     }
 
-    /// When the last note is let go.
+    /// Makes it last at least this long, with rests after the last note.
+    #[must_use]
+    pub fn lasting(mut self, end: Duration) -> Self {
+        self.end = self.end.max(end);
+        self
+    }
+
+    /// When it is over: when the last note is let go, or later.
     #[must_use]
     pub fn end(&self) -> Duration {
         self.end

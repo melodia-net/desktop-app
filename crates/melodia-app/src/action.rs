@@ -6,6 +6,9 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 pub(crate) enum Action {
     Open,
     Exit,
+    /// Starts the music, or stops it where it is.
+    Play,
+    Rewind,
     Preferences,
     SwitchView,
     PagesSingle,
@@ -43,6 +46,7 @@ const fn keys(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
 const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL_ALT, Key::A), Action::DocumentOptions),
     (keys(CTRL, Key::O), Action::Open),
+    (keys(Modifiers::NONE, Key::Space), Action::Play),
     (keys(CTRL, Key::E), Action::SwitchView),
     (keys(CTRL, Key::Equals), Action::ZoomIn),
     (keys(CTRL, Key::Plus), Action::ZoomIn),
@@ -69,6 +73,8 @@ impl Action {
         match self {
             Self::Open => "file-open",
             Self::Exit => "file-exit",
+            Self::Play => "play-start",
+            Self::Rewind => "play-rewind",
             Self::Preferences => "edit-preferences",
             Self::SwitchView => "view-scroll",
             Self::PagesSingle => "view-pages-single",
@@ -103,10 +109,21 @@ impl Action {
 }
 
 /// Takes the shortcuts pressed since the last frame.
-pub(crate) fn pressed(ctx: &egui::Context) -> Vec<Action> {
+pub(crate) fn pressed(ctx: &egui::Context, score_has_focus: bool) -> Vec<Action> {
+    // Space also presses the button that has the focus.
+    let has_space = score_has_focus || ctx.memory(|memory| memory.focused().is_none());
     // Page Up and Ctrl+Home belong to a text field while someone types in it.
     let typing = ctx.text_edit_focused();
     ctx.input_mut(|input| {
+        if has_space {
+            // Holding it down is still one press.
+            input.events.retain(|event| {
+                let egui::Event::Key { key, repeat, .. } = event else {
+                    return true;
+                };
+                *key != Key::Space || !repeat
+            });
+        }
         // AltGr counts as Ctrl+Alt on Windows. It types € and more, but on many
         // keyboards it is also the only way to [ and ].
         let alt = input.modifiers.alt;
@@ -115,6 +132,7 @@ pub(crate) fn pressed(ctx: &egui::Context) -> Vec<Action> {
             .filter(|(keys, _)| {
                 !alt || keys.modifiers.alt || (!typing && is_bracket(keys.logical_key))
             })
+            .filter(|(keys, _)| has_space || keys.logical_key != Key::Space)
             .filter(|(keys, _)| !(typing && moves_in_text(keys.logical_key)))
             .filter(|(keys, _)| input.consume_shortcut(keys))
             .map(|(_, action)| *action)
