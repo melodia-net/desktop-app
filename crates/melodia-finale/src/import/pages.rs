@@ -147,7 +147,7 @@ impl Importer<'_> {
                 continue;
             }
             let percent = percent(source);
-            let text = self.text_at(&source.text, percent);
+            let text = self.text_at(&source.text, (percent, 100), (100, 100));
             if text.runs.is_empty() {
                 continue;
             }

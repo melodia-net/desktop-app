@@ -555,6 +555,28 @@ fn page_texts_follow_the_size_of_the_page() {
 }
 
 #[test]
+fn text_of_a_fixed_size_does_not_shrink_with_the_staves() {
+    let import = read(
+        1,
+        &json!({
+            "expressions": [{
+                "measure": 1, "staff": 1, "at": [0, 1], "kind": "tempo",
+                "text": [{"text": "a", "size": 12}, {"text": "b", "size": 12, "absolute": true}],
+            }],
+            "parts": [{"id": 0, "staves": [1], "systems": [
+                {"id": 1, "from_measure": 1, "percent": 50, "staves": [[1, 0, 100]]},
+            ]}],
+        }),
+    );
+    let json = serde_json::to_string(piece(&import)).unwrap();
+    let size = |points: i32| format!("\"size\":{}", points * 4 * 64);
+    assert!(
+        json.contains(&size(12)) && json.contains(&size(24)),
+        "{json}"
+    );
+}
+
+#[test]
 fn measure_numbers_keep_their_look() {
     let import = read(
         1,

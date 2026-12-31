@@ -1,6 +1,6 @@
 use melodia_model::{Insert, Length, Text, TextContent, TextRun, TextStyle};
 
-use super::{Importer, evpu};
+use super::{Importer, evpu, small};
 use crate::Loss;
 use crate::exchange::{Jump, Run};
 
@@ -40,18 +40,24 @@ pub(super) fn smufl_font(name: &str) -> Option<&'static str> {
 impl Importer<'_> {
     /// Text in the fonts that Finale used.
     pub(super) fn text(&mut self, runs: &[Run]) -> Text {
-        self.text_at(runs, 100)
+        // The letters shrink with the staves. Those of a fixed size are made
+        // larger here, so that they come out right.
+        let systems = self.score.parts.iter().find(|part| part.id == 0);
+        let system = systems.and_then(|part| part.systems.first());
+        let size = system.map_or(100, |system| small(system.percent.clamp(1, 1000)));
+        self.text_at(runs, (100, 100), (100, size))
     }
 
-    /// Text on something that Finale draws at another size, in percent.
-    pub(super) fn text_at(&mut self, runs: &[Run], percent: i32) -> Text {
+    /// Text at another size than its own, and at another one where its size is
+    /// fixed. Both are ratios.
+    pub(super) fn text_at(&mut self, runs: &[Run], usual: (i32, i32), fixed: (i32, i32)) -> Text {
         let mut text = Text::default();
         for run in runs.iter().filter(|run| !run.hidden) {
             let style = TextStyle {
                 family: Some(run.font.clone()).filter(|font| !font.is_empty()),
                 size: (run.size > 0).then(|| {
-                    let percent = if run.absolute { 100 } else { percent };
-                    points(run.size).scale(percent, 100)
+                    let (size, of) = if run.absolute { fixed } else { usual };
+                    points(run.size).scale(size, of)
                 }),
                 bold: Some(run.bold),
                 italic: Some(run.italic),
