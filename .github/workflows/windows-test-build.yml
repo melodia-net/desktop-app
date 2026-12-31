@@ -25,6 +25,7 @@ jobs:
   build:
     name: Build and try the installer
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
     steps:
