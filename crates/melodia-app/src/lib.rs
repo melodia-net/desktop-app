@@ -5,6 +5,7 @@
 
 mod action;
 mod canvas;
+mod cursor;
 mod dialog;
 mod file;
 mod icon;
@@ -223,7 +224,8 @@ impl App {
         } else {
             (&mut self.page_view, &self.pages)
         };
-        canvas.show(ui, &self.text, pages, pointer);
+        let heard = self.player.as_ref().and_then(Player::heard);
+        canvas.show(ui, &self.text, pages, pointer, heard);
         self.dialogs(ui.ctx());
     }
 

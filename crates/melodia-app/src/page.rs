@@ -55,9 +55,14 @@ pub(crate) fn size(page: &Page, scale: f32) -> Vec2 {
     Vec2::new(to_points(page.width, scale), to_points(page.height, scale))
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "the screen draws in f32")]
 fn to_points(length: Length, scale: f32) -> f32 {
-    length.to_inches() as f32 * POINTS_PER_INCH * scale
+    inches(length.to_inches(), scale)
+}
+
+/// Inches of paper on screen.
+#[expect(clippy::cast_possible_truncation, reason = "the screen draws in f32")]
+pub(crate) fn inches(length: f64, scale: f32) -> f32 {
+    length as f32 * POINTS_PER_INCH * scale
 }
 
 fn append(all: &mut Mesh, part: &Mesh, offset: Vec2) {

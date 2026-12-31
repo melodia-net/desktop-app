@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, OutputCallbackInfo, SampleFormat, SizedSample};
@@ -15,12 +15,22 @@ const FRAMES: usize = 1024;
 const COMMANDS: usize = 32;
 /// Seconds over which a replaced performance fades away.
 const FADE: f32 = 0.05;
+/// How long the sound may stay away after a problem.
+const PATIENCE: Duration = Duration::from_millis(500);
 
 pub(crate) enum Command {
     /// Changes what is played. The old player comes back through the bin.
     Load(Box<Player>),
     Play(Duration),
     Stop,
+}
+
+/// What the sound thread reports about its connection.
+#[derive(Default)]
+struct Health {
+    lost: AtomicBool,
+    /// Something went wrong, and the sound card has not asked for sound since.
+    troubled: AtomicBool,
 }
 
 /// An open connection to the sound card. Closing it is dropping it.
@@ -31,7 +41,9 @@ pub(crate) struct Output {
     /// Players that are no longer needed. Giving their memory back takes too
     /// long for the sound thread.
     bin: rtrb::Consumer<Box<Player>>,
-    lost: Arc<AtomicBool>,
+    health: Arc<Health>,
+    /// When a problem was first noticed that is not over yet.
+    troubled_since: Option<Instant>,
     _stream: cpal::Stream,
 }
 
@@ -47,7 +59,7 @@ impl Output {
         let (outgoing, bin) = rtrb::RingBuffer::new(COMMANDS);
         clock.set_handled(0);
         let source = Source::new(incoming, outgoing, clock.clone(), rate);
-        let lost = Arc::new(AtomicBool::new(false));
+        let health = Arc::new(Health::default());
         let start = match config.sample_format() {
             SampleFormat::F64 => start::<f64>,
             SampleFormat::I8 => start::<i8>,
@@ -59,14 +71,15 @@ impl Output {
             SampleFormat::U32 => start::<u32>,
             _ => start::<f32>,
         };
-        let stream = start(&device, config.into(), source, lost.clone())?;
+        let stream = start(&device, config.into(), source, health.clone())?;
         stream.play()?;
         Ok(Self {
             rate,
             commands,
             sent: 0,
             bin,
-            lost,
+            health,
+            troubled_since: None,
             _stream: stream,
         })
     }
@@ -78,7 +91,7 @@ impl Output {
         if self.commands.push(command).is_ok() {
             self.sent = self.sent.wrapping_add(1);
         } else {
-            self.lost.store(true, Ordering::Relaxed);
+            self.health.lost.store(true, Ordering::Relaxed);
         }
     }
 
@@ -87,9 +100,22 @@ impl Output {
         clock.handled() == self.sent
     }
 
+    /// Whether something went wrong and is not over yet.
+    pub(crate) fn is_troubled(&self) -> bool {
+        self.health.troubled.load(Ordering::Relaxed)
+    }
+
     /// Whether the sound card has gone, for example because it was unplugged.
-    pub(crate) fn is_lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+    pub(crate) fn is_lost(&mut self) -> bool {
+        self.troubled_since = if self.is_troubled() {
+            self.troubled_since.or_else(|| Some(Instant::now()))
+        } else {
+            None
+        };
+        let is_stuck = self
+            .troubled_since
+            .is_some_and(|since| since.elapsed() >= PATIENCE);
+        is_stuck || self.health.lost.load(Ordering::Relaxed)
     }
 }
 
@@ -97,23 +123,28 @@ fn start<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mut source: Source,
-    lost: Arc<AtomicBool>,
+    health: Arc<Health>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels);
+    let on_error = health.clone();
     device.build_output_stream(
         config,
         move |data: &mut [T], info: &OutputCallbackInfo| {
+            health.troubled.store(false, Ordering::Relaxed);
             let times = info.timestamp();
             let delay = times.playback.checked_duration_since(times.callback);
             source.fill(data, channels, delay.unwrap_or_default());
         },
         move |error| {
-            // The sound goes on after these.
-            if !matches!(
-                error.kind(),
-                ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged
-            ) {
-                lost.store(true, Ordering::Relaxed);
+            match error.kind() {
+                // The sound goes on after these.
+                ErrorKind::Xrun | ErrorKind::RealtimeDenied | ErrorKind::DeviceChanged => {}
+                ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated => {
+                    on_error.lost.store(true, Ordering::Relaxed);
+                }
+                // It often does after others too, such as a hiccup of PulseAudio
+                // when it starts.
+                _ => on_error.troubled.store(true, Ordering::Relaxed),
             }
         },
         None,
