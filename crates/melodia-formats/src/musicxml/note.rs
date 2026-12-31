@@ -122,6 +122,10 @@ pub(super) fn add_to_chord(
         if child(node, "unpitched").is_some() {
             let instrument = child(node, "instrument").and_then(|node| node.attribute("id"));
             note.drum = part.drum(instrument);
+        } else if part.is_percussion {
+            // Some programs write the key of a drum as a pitch.
+            let key = sounding.midi_quarter_tones().div_euclid(2);
+            note.drum = u8::try_from(key).ok().filter(|key| *key < 128);
         }
         if let Some(accidental) = child(node, "accidental") {
             let is = |name| accidental.attribute(name) == Some("yes");

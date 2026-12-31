@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use melodia_model::{
     Barline, Beam, Clef, ClefChange, Duration, Ending, Entry, Fraction, InstrumentId, Interval,
-    KeyChange, KeySignature, LAYERS, Mode, NoteValue, Passage, Pitch, StaffId, SystemStart, Text,
-    TimePart, TimeSignature, TimeSymbol,
+    KeyChange, KeySignature, LAYERS, Mode, NoteValue, Passage, Pitch, Sound, StaffId, SystemStart,
+    Text, TimePart, TimeSignature, TimeSymbol,
 };
 use roxmltree::Node;
 
@@ -17,6 +17,8 @@ pub(super) struct Part<'a> {
     /// From the written to the sounding pitch.
     pub(super) to_sounding: Interval,
     pub(super) lines: OpenLines,
+    /// Whether its keys are drums.
+    pub(super) is_percussion: bool,
     /// The drums that the part names, as MIDI keys.
     drums: BTreeMap<&'a str, u8>,
     divisions: i64,
@@ -98,6 +100,8 @@ pub(super) fn read_part(
         staves,
         to_sounding: Interval::UNISON,
         lines: OpenLines::default(),
+        is_percussion: (reader.piece.instruments.iter())
+            .any(|own| own.id == instrument && own.sound == Sound::Percussion),
         drums,
         divisions: 1,
         ending: None,

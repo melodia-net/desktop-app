@@ -205,6 +205,9 @@ fn gradual(text: &Text) -> Option<Change> {
             sudden.map(|(_, percent)| Change::By(*percent))
         })
         .or_else(|| {
+            if words.contains("string.") {
+                return Some(Change::Towards(75));
+            }
             words
                 .split(|letter: char| !letter.is_alphabetic())
                 .find_map(|word| {

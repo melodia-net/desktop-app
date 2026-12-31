@@ -279,7 +279,11 @@ impl Reader {
             added.short_name = text("part-abbreviation");
             let midi = definition.and_then(|node| child(node, "midi-instrument"));
             let number = |name| midi.and_then(|midi| child_number::<u8>(midi, name));
-            if number("midi-channel") == Some(10) || !drums(definition).is_empty() {
+            // A singer who also claps is not a drummer.
+            let sounds = definition.into_iter().flat_map(|node| node.children());
+            let sounds = sounds.filter(|node| node.has_tag_name("midi-instrument"));
+            let drums = drums(definition).len();
+            if number("midi-channel") == Some(10) || (drums > 0 && drums == sounds.count()) {
                 added.sound = Sound::Percussion;
             } else if let Some(program @ 1..=128) = number("midi-program") {
                 added.sound = Sound::Program(program - 1);

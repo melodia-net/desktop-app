@@ -170,15 +170,15 @@ pub(super) fn read(
     }
 
     let sound = child(node, "sound");
-    let has_words = !words.runs.is_empty();
     // The coda sign also stands where the music jumps to the coda.
     if let Some(kind) = sound.and_then(|sound| jump(sound, &words)) {
-        navigate(reader, index, kind, has_words.then_some(words));
-        return;
-    }
-    if has_coda {
+        let words = std::mem::take(&mut words);
+        let words = (!words.runs.is_empty()).then_some(words);
+        navigate(reader, index, kind, words);
+    } else if has_coda {
         navigate(reader, index, NavigationKind::Coda, None);
     }
+    let has_words = !words.runs.is_empty();
     let tempo = sound.and_then(read_tempo);
     if metronome.is_none() && !has_words {
         reader.play_at(index, at, tempo);
@@ -221,6 +221,7 @@ pub(super) fn read(
             "rall",
             "accel",
             "stringe",
+            "string.",
             "a tempo",
             "tempo i",
             "allarg",
@@ -230,7 +231,8 @@ pub(super) fn read(
             "meno mosso",
         ];
         let italic = words.runs.iter().any(|run| run.style.italic == Some(true));
-        if plain == "rit" || changes.iter().any(|change| plain.starts_with(change)) {
+        let first = plain.split_whitespace().next();
+        if first == Some("rit") || changes.iter().any(|change| plain.starts_with(change)) {
             add(ExpressionKind::TempoChange(words), Scope::Staff(staff));
         } else if italic || side == Placement::Below {
             add(ExpressionKind::Expressive(words), Scope::Staff(staff));

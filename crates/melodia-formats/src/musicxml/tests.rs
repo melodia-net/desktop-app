@@ -213,7 +213,9 @@ fn reads_what_is_heard_but_not_printed() {
     let import = read(&format!(
         "<measure number='1'>{START}<sound tempo='60'/>{}{}{}{}</measure>
          <measure number='2'>{}
-         <direction><direction-type><coda/></direction-type><sound tocoda='coda'/></direction>
+         <direction><direction-type><coda/></direction-type>
+           <direction-type><rehearsal>B</rehearsal></direction-type>
+           <sound tocoda='coda'/></direction>
          </measure>",
         pedal("start"),
         note("C5", 12, "quarter", 1, 1, ""),
@@ -228,6 +230,7 @@ fn reads_what_is_heard_but_not_printed() {
     assert!(tempo.hidden && matches!(tempo.kind, ExpressionKind::Tempo(_)));
     assert_eq!(piece.lines.len(), 2);
     assert_eq!(piece.lines[0].end, piece.lines[1].start);
+    assert_eq!(piece.measures[1].expressions.len(), 1);
     let signs: Vec<_> = piece.measures[1].navigation.iter().collect();
     assert_eq!(signs.len(), 1);
     assert_eq!(signs[0].kind, melodia_model::NavigationKind::ToCoda);
