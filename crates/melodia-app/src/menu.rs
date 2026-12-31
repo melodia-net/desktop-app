@@ -129,6 +129,8 @@ impl App {
                     .show(ui, |ui| self.items(ui, view, &mut chosen));
             });
             self.lyrics_menu(ui, &mut chosen);
+            self.chord_menu(ui, &mut chosen);
+            self.text_menu(ui, &mut chosen);
             ui.menu_button(self.text.get("menu-window"), |ui| {
                 self.palettes.menu(ui, &self.text);
                 if self.player.is_some() {
@@ -214,6 +216,11 @@ impl App {
         if let Action::Zoom(index) = action {
             values.set("percent", self.preferences.zooms[index]);
         }
+        if let Action::Text(action) = action
+            && let Some(number) = action.number()
+        {
+            values.set("number", number);
+        }
         self.text.get_with(action.name(), &values)
     }
 
@@ -249,6 +256,7 @@ impl App {
             | Action::LyricText(_)
             | Action::LyricNote(_)
             | Action::LyricUsualPlace => self.has_typed_word(),
+            Action::Text(_) => self.can_do_text(action),
             _ => true,
         }
     }
@@ -258,6 +266,8 @@ impl App {
         let arrangement = match action {
             Action::BreakPage => return Some(self.breaks_page()),
             Action::SwitchView => return Some(self.preferences.scroll_view),
+            Action::Text(action) => return self.is_text_choice(action),
+            Action::PlayChords => return Some(self.plays_chords()),
             Action::LyricsWindow => return Some(self.lyrics.is_open),
             action if self.is_lyric_choice(action).is_some() => {
                 return self.is_lyric_choice(action);

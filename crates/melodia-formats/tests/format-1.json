@@ -222,7 +222,10 @@
                             "family": "Inter",
                             "size": 3072,
                             "bold": false,
-                            "italic": true
+                            "italic": true,
+                            "underline": true,
+                            "raise": -192,
+                            "tracking": 25
                           }
                         }
                       ]
@@ -307,7 +310,10 @@
                         "family": "Inter",
                         "size": 3072,
                         "bold": false,
-                        "italic": true
+                        "italic": true,
+                        "underline": true,
+                        "raise": -192,
+                        "tracking": 25
                       }
                     }
                   ]
@@ -562,7 +568,8 @@
             },
             "text": "wait-ing"
           }
-        ]
+        ],
+        "silent_chords": true
       }
     ],
     "styles": {
@@ -776,7 +783,8 @@
                   "5": {
                     "distance": 6531,
                     "size": 80,
-                    "visible": false
+                    "visible": false,
+                    "lower_lyrics": 726
                   }
                 }
               }
@@ -805,6 +813,8 @@
             "last_page": 1,
             "only_on": "left",
             "side": "centre",
+            "lines": "right",
+            "line_spacing": 120,
             "offset": {
               "x": 0,
               "y": 0

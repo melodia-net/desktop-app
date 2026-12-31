@@ -76,6 +76,12 @@ impl Command {
             Self::SetPages(all) => pages::set_pages(change, all),
             Self::Words(edit) => edit.apply(change),
             Self::EditLayout { layout, edit } => pages::edit(change, *layout, edit),
+            Self::Info(piece, info) => {
+                let mut pieces = change.document().pieces.iter();
+                let index = pieces.position(|own| own.id == *piece);
+                *change.info(index.ok_or(Refusal::Gone)?) = info.clone();
+                Ok((None, None))
+            }
             Self::SetParts(parts) => pages::set_parts(change, parts),
             Self::Mix { instrument, mix } => change.mix(*instrument, *mix).map(|()| (None, None)),
         }

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use melodia_model::{
-    Insert, Layout, Length, Margins, MeasureId, PageFormat, PageHand, PageSide, PageText,
+    Insert, Layout, Length, LineSide, Margins, MeasureId, PageFormat, PageHand, PageSide, PageText,
     PageTextKind, Piece, PieceLayout, StaffId, SystemSettings, SystemStaff, SystemStart,
     TextContent,
 };
@@ -163,7 +163,7 @@ impl Importer<'_> {
                         SystemStaff {
                             distance,
                             visible,
-                            size: None,
+                            ..SystemStaff::default()
                         },
                     );
                 }
@@ -171,9 +171,8 @@ impl Importer<'_> {
             // Finale leaves out empty staves where that was asked for.
             for &staff in staves {
                 settings.staves.entry(staff).or_insert(SystemStaff {
-                    distance: None,
-                    size: None,
                     visible: Some(false),
+                    ..SystemStaff::default()
                 });
             }
             settings
@@ -209,6 +208,23 @@ impl Importer<'_> {
             if source.vertical == "center" {
                 moved.y += space / 2;
             }
+            let lines = match source.justify.as_str() {
+                "right" => Some(LineSide::Right),
+                "center" => Some(LineSide::Centre),
+                _ => Some(LineSide::Left),
+            };
+            let is_usual = matches!(
+                (side, lines),
+                (PageSide::Left, Some(LineSide::Left))
+                    | (PageSide::Centre, Some(LineSide::Centre))
+                    | (PageSide::Right, Some(LineSide::Right))
+            );
+            let mut runs = text.runs.iter();
+            // On one line it makes no difference.
+            let has_lines = runs.any(|run| match &run.content {
+                TextContent::Plain(text) => text.trim_end().contains('\n'),
+                _ => false,
+            });
             let first_page = small::<u32>(source.from_page).max(1);
             layout.texts.push(PageText {
                 id: self.ids.next(),
@@ -224,6 +240,9 @@ impl Importer<'_> {
                     _ => None,
                 },
                 side,
+                lines: lines.filter(|_| has_lines && !is_usual),
+                line_spacing: Some(small(source.line_spacing.clamp(0, 1000)))
+                    .filter(|percent| has_lines && !matches!(percent, 0 | 100)),
                 bottom: source.vertical == "bottom",
                 from_edge: source.from_page_edge_x || source.from_page_edge_y,
                 offset: moved,
@@ -265,6 +284,7 @@ fn kind(text: &melodia_model::Text) -> PageTextKind {
         Some(Insert::Copyright) => PageTextKind::Copyright,
         Some(Insert::PageNumber | Insert::PageCount) => PageTextKind::PageNumber,
         Some(Insert::LayoutName) => PageTextKind::RunningHead,
+        Some(Insert::FileName | Insert::Date | Insert::Time) => PageTextKind::Other,
         None => PageTextKind::Other,
     }
 }

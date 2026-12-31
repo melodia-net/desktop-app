@@ -119,7 +119,23 @@ pub(crate) struct Run {
     pub(crate) font: FontId,
     pub(crate) size: Length,
     pub(crate) text: String,
+    pub(crate) style: RunStyle,
 }
+
+/// What sets letters apart from ordinary ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RunStyle {
+    /// How far they are above the line.
+    pub(crate) raise: Length,
+    /// The space after each letter.
+    pub(crate) tracking: Length,
+    pub(crate) underline: bool,
+}
+
+/// How far an underline is below the letters, and how thick it is, in
+/// thousandths of their size.
+const UNDERLINE: i32 = 110;
+const UNDERLINE_THICKNESS: i32 = 50;
 
 /// Things to draw, with their boxes.
 #[derive(Clone, Debug, Default)]
@@ -180,13 +196,22 @@ impl Ink {
             let font = Font::get(run.font);
             let unit = |units: i32| run.size.scale(units, font.units_per_em());
             let (shaped, width) = font.shape(&run.text);
+            let RunStyle {
+                raise,
+                tracking,
+                underline,
+            } = run.style;
+            // Letters that one symbol joins stay together.
+            let spaces = |count: usize| tracking * i32::try_from(count).unwrap_or(0);
+            let start = x;
             let glyphs: Vec<PlacedGlyph> = shaped
                 .iter()
-                .map(|glyph| PlacedGlyph {
+                .enumerate()
+                .map(|(number, glyph)| PlacedGlyph {
                     id: glyph.id,
                     at: Point {
-                        x: x + unit(glyph.x),
-                        y: at.y - unit(glyph.y),
+                        x: x + unit(glyph.x) + spaces(number),
+                        y: at.y - raise - unit(glyph.y),
                     },
                     cluster: glyph.cluster,
                 })
@@ -194,7 +219,7 @@ impl Ink {
             for glyph in &glyphs {
                 area = area.union(glyph_box(font, run.size, glyph));
             }
-            x += unit(width);
+            x += unit(width) + spaces(glyphs.len());
             area.right = area.right.max(x);
             if !glyphs.is_empty() {
                 self.add(
@@ -206,6 +231,13 @@ impl Ink {
                         text: run.text.clone(),
                     }),
                 );
+                if underline {
+                    let y = at.y - raise + run.size.scale(UNDERLINE, 1000);
+                    let thickness = run.size.scale(UNDERLINE_THICKNESS, 1000);
+                    let (from, to) = (Point { x: start, y }, Point { x, y });
+                    self.line(element, from, to, thickness);
+                    area.bottom = area.bottom.max(y + thickness / 2);
+                }
             }
         }
         area

@@ -50,7 +50,8 @@ pub use booklet::booklet;
 pub use crop::Cropped;
 pub use excerpt::{Excerpt, excerpt, lines_of, stacked};
 pub use layouter::{Changed, Layouter, layout, layout_of};
-pub use page::margins_of;
+
+pub use page::{TextPlace, margins_of, text_place};
 pub use strip::{strips, strips_of};
 
 /// A laid-out page.

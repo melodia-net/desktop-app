@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Barline, Clef, GroupSymbol, Ids, Insert, Layout, LayoutId, Length, Offset, PageSide, PageText,
-    PageTextKind, Piece, PieceId, StaffGroup, Styles, Text, is_default,
+    PageTextKind, Piece, PieceId, StaffGroup, Styles, Surroundings, Text, TextContent, is_default,
 };
 
 /// Everything in one file: one piece or more, its look, and its layouts.
@@ -19,6 +19,9 @@ pub struct Document {
     /// The full score first, then the linked parts.
     #[serde(default, skip_serializing_if = "is_default")]
     pub layouts: Vec<Layout>,
+    /// What the program tells it about the file, the day and the time.
+    #[serde(skip)]
+    pub surroundings: Surroundings,
 }
 
 impl Document {
@@ -32,7 +35,19 @@ impl Document {
             pieces: Vec::new(),
             styles: Styles::default(),
             layouts: vec![score],
+            surroundings: Surroundings::default(),
         }
+    }
+
+    /// Whether a text on the pages says the name of the file, the day or the
+    /// time.
+    #[must_use]
+    pub fn shows_surroundings(&self) -> bool {
+        let texts = self.layouts.iter().flat_map(|layout| &layout.texts);
+        texts.flat_map(|text| &text.text.runs).any(|run| {
+            use Insert::{Date, FileName, Time};
+            matches!(run.content, TextContent::Insert(Date | FileName | Time))
+        })
     }
 
     /// Creates a document with one piece for one instrument, with a staff for
@@ -116,6 +131,8 @@ impl Document {
                 last_page,
                 only_on: None,
                 side,
+                lines: None,
+                line_spacing: None,
                 bottom: kind == PageTextKind::Copyright,
                 from_edge: false,
                 offset: Offset { x: Length::ZERO, y },

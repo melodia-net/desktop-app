@@ -279,24 +279,45 @@ fn saves_in_its_own_format_and_exports() {
 }
 
 #[test]
-fn file_info_shows_what_the_score_says() {
+fn file_info_changes_what_the_score_says() {
     let named = score(4).replace(
         "<part-list>",
         "<work><work-title>Été</work-title></work><identification>\
          <creator type='composer'>A. Nonyme</creator></identification><part-list>",
     );
-    let (mut window, _) = open_disk("en", &[("song.musicxml", named)]);
+    let (mut window, disk) = open_disk("en", &[("song.musicxml", named)]);
     press(&mut window, Modifiers::COMMAND, Key::O);
-    click(&mut window, "File");
-    window.get_by_label_contains("File Info").click();
+    let open = |window: &mut Harness<'static, Option<App>>| {
+        click(window, "File");
+        window.get_by_label_contains("File Info").click();
+        window.run();
+        window.get_by_label("song.musicxml");
+    };
+    let role = egui::accesskit::Role::MultilineTextInput;
+    let field = |window: &Harness<'static, Option<App>>, name| {
+        let field = window.get_by_role_and_label(role, name);
+        field.value().unwrap_or_default()
+    };
+    open(&mut window);
+    assert_eq!(field(&window, "Title"), "Été");
+    assert_eq!(field(&window, "Composer"), "A. Nonyme");
+    window.get_by_role_and_label(role, "Lyricist").focus();
     window.run();
-    for text in ["Été", "A. Nonyme", "song.musicxml"] {
-        window.get_by_label(text);
-    }
-    // Nothing to say about the lyrics.
-    assert!(window.query_by_label("Lyricist").is_none());
-    click(&mut window, "Close");
+    window.event(egui::Event::Text("Clara".into()));
+    window.run();
+    // Enter means OK.
+    press(&mut window, Modifiers::NONE, Key::Enter);
     assert!(window.query_by_label("Composer").is_none());
+    let lyricist = |window: &mut Harness<'static, Option<App>>| {
+        press(window, Modifiers::COMMAND, Key::S);
+        let files = disk.0.borrow();
+        let (_, contents) = files.last().expect("a file");
+        let document = melodia_formats::read_melodia(contents).expect("a score");
+        document.pieces[0].info.lyricist.clone()
+    };
+    assert_eq!(lyricist(&mut window), "Clara");
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(lyricist(&mut window), "");
 }
 
 #[test]

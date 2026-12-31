@@ -49,6 +49,20 @@ pub enum Insert {
     PageCount,
     /// The name of the score or linked part.
     LayoutName,
+    FileName,
+    /// The day on which someone looks at it or prints it.
+    Date,
+    Time,
+}
+
+/// What a document cannot know by itself, as text for its [`Insert`]s. It is
+/// not saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[expect(missing_docs, reason = "the names say it all")]
+pub struct Surroundings {
+    pub file_name: String,
+    pub date: String,
+    pub time: String,
 }
 
 /// Font choices. What is not set comes from the document's styles.
@@ -67,6 +81,15 @@ pub struct TextStyle {
     /// Italic.
     #[serde(default, skip_serializing_if = "is_default")]
     pub italic: Option<bool>,
+    /// A line below the letters.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub underline: bool,
+    /// How far the letters stand above the line, or below it if negative.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub raise: Length,
+    /// More space after each letter, in thousandths of the size.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tracking: i16,
 }
 
 impl Text {

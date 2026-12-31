@@ -27,6 +27,7 @@ melodia-text = { path = "crates/melodia-text" }
 console_error_panic_hook = "0.1"
 cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard"] }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }
 egui_kittest = "0.38.1"
 flate2 = "1.2"
@@ -35,6 +36,7 @@ harfrust = "0.16.2"
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 image-webp = "0.2.5"
 krilla = { version = "0.8.2", default-features = false }
+js-sys = "0.3"
 kurbo = "0.13.2"
 lewton = "0.10.2"
 lyon_tessellation = "1.0.23"

@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Fraction, GroupId, InstrumentId, Interval, MeasureId, StaffId, StaffStyleId, Text, is_default,
+    Fraction, GroupId, InstrumentId, Interval, Length, MeasureId, StaffId, StaffStyleId, Text,
+    is_default,
 };
 
 /// An instrument or voice, with one staff or more.
@@ -93,6 +94,9 @@ pub struct Staff {
     /// Where a staff style changes that. Later ones win.
     #[serde(default, skip_serializing_if = "is_default")]
     pub styles: Vec<StyleRegion>,
+    /// How much lower its lyrics are than those of other staves.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lower_lyrics: Length,
 }
 
 impl Staff {
@@ -104,6 +108,7 @@ impl Staff {
             clef,
             attributes: StaffAttributes::default(),
             styles: Vec::new(),
+            lower_lyrics: Length::ZERO,
         }
     }
 }

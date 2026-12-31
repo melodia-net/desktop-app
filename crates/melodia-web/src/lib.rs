@@ -91,6 +91,18 @@ impl Files for WebFiles {
     }
 }
 
+/// The day and the time where the browser is.
+fn clock() -> melodia_app::Moment {
+    let now = js_sys::Date::new_0();
+    melodia_app::Moment {
+        year: i32::try_from(now.get_full_year()).unwrap_or_default(),
+        month: now.get_month() + 1,
+        day: now.get_date(),
+        hour: now.get_hours(),
+        minute: now.get_minutes(),
+    }
+}
+
 /// Starts Melodia in a canvas.
 ///
 /// # Errors
@@ -125,6 +137,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
                         keyboards: None,
                         interface_proof: false,
                         test_build: None,
+                        clock,
                     },
                 ))))
             }),

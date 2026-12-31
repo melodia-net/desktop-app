@@ -146,6 +146,9 @@ pub struct SystemStaff {
     /// Shows or hides the staff here.
     #[serde(default, skip_serializing_if = "is_default")]
     pub visible: Option<bool>,
+    /// How much lower its lyrics are here than in other systems.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lower_lyrics: Length,
 }
 
 /// Paper size, margins and the size of the music.
@@ -230,6 +233,13 @@ pub struct PageText {
     /// The side of the page.
     #[serde(default, skip_serializing_if = "is_default")]
     pub side: PageSide,
+    /// Where its lines are beside each other. As on the side of the page when
+    /// not set.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lines: Option<LineSide>,
+    /// The distance between its lines in percent of the usual one.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub line_spacing: Option<u16>,
     /// Whether it is at the bottom of the page instead of the top.
     #[serde(default, skip_serializing_if = "is_default")]
     pub bottom: bool,
@@ -262,6 +272,18 @@ pub enum PageTextKind {
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum PageHand {
     Left,
+    Right,
+}
+
+/// Where the lines of a text start or end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineSide {
+    /// All start at the left.
+    Left,
+    /// The middle of each is below the middle of the others.
+    Centre,
+    /// All end at the right.
     Right,
 }
 

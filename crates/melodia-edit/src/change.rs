@@ -6,7 +6,7 @@ use std::ops::Range;
 use melodia_model::{
     Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, InstrumentId, Layer,
     Layout, Length, Line, LyricStyle, Measure, MeasureId, Mix, Note, NoteId, Offset, Passage,
-    Piece, PieceId, Staff, WaitingLyrics,
+    Piece, PieceId, PieceInfo, Staff, WaitingLyrics,
 };
 
 use crate::find::{self, Slot};
@@ -38,6 +38,12 @@ enum Old {
         words: Vec<WaitingLyrics>,
     },
     LyricStyle(LyricStyle),
+    /// Whether each piece leaves its chord symbols out of playback.
+    SilentChords(Vec<bool>),
+    Info {
+        piece: usize,
+        info: PieceInfo,
+    },
     /// The score or a part.
     Layout {
         index: usize,
@@ -109,6 +115,16 @@ impl Old {
             Self::WaitingLyrics { piece, mut words } => {
                 std::mem::swap(&mut document.pieces[piece].waiting_lyrics, &mut words);
                 Self::WaitingLyrics { piece, words }
+            }
+            Self::Info { piece, mut info } => {
+                std::mem::swap(&mut document.pieces[piece].info, &mut info);
+                Self::Info { piece, info }
+            }
+            Self::SilentChords(mut silent) => {
+                for (piece, own) in document.pieces.iter_mut().zip(&mut silent) {
+                    std::mem::swap(&mut piece.silent_chords, own);
+                }
+                Self::SilentChords(silent)
             }
             Self::LyricStyle(style) => {
                 Self::LyricStyle(std::mem::replace(&mut document.styles.lyrics, style))
@@ -291,6 +307,24 @@ impl<'a> Change<'a> {
         lines
     }
 
+    /// The title of a piece and the like, to change.
+    pub(crate) fn info(&mut self, piece: usize) -> &mut PieceInfo {
+        let info = &mut self.document.pieces[piece].info;
+        self.log.push(Old::Info {
+            piece,
+            info: info.clone(),
+        });
+        info
+    }
+
+    /// Lets playback leave out the chord symbols, or play them.
+    pub(crate) fn silence_chords(&mut self, is_silent: bool) {
+        let pieces = self.document.pieces.iter_mut();
+        let before = pieces.map(|piece| std::mem::replace(&mut piece.silent_chords, is_silent));
+        let before = before.collect();
+        self.log.push(Old::SilentChords(before));
+    }
+
     /// How lyrics are numbered and placed, to change.
     pub(crate) fn lyric_style(&mut self) -> &mut LyricStyle {
         let style = &mut self.document.styles.lyrics;
@@ -470,6 +504,11 @@ impl<'a> Change<'a> {
             Old::Layout { index, layout } => self.document.layouts.get(*index) != Some(layout),
             Old::Layouts(layouts) => self.document.layouts != *layouts,
             Old::Lines { piece, lines } => self.document.pieces[*piece].lines != *lines,
+            Old::Info { piece, info } => self.document.pieces[*piece].info != *info,
+            Old::SilentChords(silent) => {
+                let mut pieces = self.document.pieces.iter().zip(silent);
+                pieces.any(|(piece, own)| piece.silent_chords != *own)
+            }
             Old::LyricStyle(style) => self.document.styles.lyrics != *style,
             Old::WaitingLyrics { piece, words } => {
                 self.document.pieces[*piece].waiting_lyrics != *words
@@ -598,6 +637,9 @@ impl<'a> Change<'a> {
                 | Old::Layouts(_)
                 | Old::Staves { .. }
                 | Old::LyricStyle(_)
+                // The music is prepared again.
+                | Old::SilentChords(_)
+                | Old::Info { .. }
                 | Old::Move { .. } => {
                     return Changed::Everything;
                 }

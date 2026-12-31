@@ -175,7 +175,7 @@ private:
     static std::optional<std::string> automaticValue(const std::vector<std::string>& command)
     {
         static const std::set<std::string, std::less<>> kept{
-            "page", "totpages", "title", "subtitle", "composer", "arranger", "lyricist", "copyright", "partname"};
+            "page", "totpages", "title", "subtitle", "composer", "arranger", "lyricist", "copyright", "partname", "filename", "date", "fdate", "time"};
         if (command.empty()) {
             return std::nullopt;
         }
@@ -1893,6 +1893,7 @@ private:
                     using enum options::TextOptions::TextJustify;
                     m_json.field("justify", block->justify == Left ? "left" : block->justify == Right ? "right" : block->justify == Center ? "center" : "full");
                     m_json.optional("width", block->width);
+                    m_json.optional("line_spacing", block->lineSpacingPercentage.value_or(0));
                 }
                 runs("text", assign->getRawTextCtx(part, first));
             });

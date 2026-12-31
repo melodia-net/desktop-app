@@ -8,6 +8,7 @@ use melodia_model::{
     Scope, StaffId, TimedEntry, timed,
 };
 
+use crate::chords;
 use crate::dynamics::{Loudness, loudness};
 use crate::index::Index;
 use crate::performance::{Note, Part, Performance, Sound, Volume};
@@ -208,12 +209,50 @@ impl Player<'_> {
         for staff in staves.into_iter().filter(|staff| is_heard(*staff)) {
             let tones = self.tones(staff);
             self.play_tones(staff, &tones);
+            if !self.piece.silent_chords {
+                self.play_chords(staff);
+            }
         }
         Rendition {
             staves: self.staves,
             performance: Performance::new(self.parts, self.notes, self.volumes)
                 .lasting(self.timeline.end()),
             timeline: self.timeline,
+        }
+    }
+
+    /// Plays the chord symbols of a staff on a piano, each until the next one.
+    fn play_chords(&mut self, staff: StaffId) {
+        let mut chords = Vec::new();
+        for step in &self.timeline.steps {
+            let measure = &self.piece.measures[step.measure];
+            let own = measure.chords.iter();
+            let own = own.filter(|chord| chord.staff == staff && chord.at < step.length);
+            let mut own: Vec<_> = own.collect();
+            own.sort_by_key(|chord| chord.at);
+            let written = self.index.starts[step.measure];
+            chords.extend(own.into_iter().map(|chord| {
+                let level = self.loudness[&staff].at(written + chord.at);
+                (step.start + chord.at, chords::keys(chord), level)
+            }));
+        }
+        let last = self.timeline.steps.last();
+        let end = last.map_or(Fraction::ZERO, |step| step.start + step.length);
+        for (index, (start, keys, level)) in chords.iter().enumerate() {
+            let until = chords.get(index + 1).map_or(end, |(next, ..)| *next);
+            if keys.is_empty() || until <= *start {
+                continue;
+            }
+            let (start, end) = (self.time(staff, *start), self.time(staff, until));
+            let part = self.part(staff, Sound::PIANO);
+            self.notes.extend(keys.iter().map(|&key| Note {
+                part,
+                start,
+                end,
+                key,
+                // The melody stays in front.
+                velocity: (level / 4 * 3).max(1),
+            }));
         }
     }
 

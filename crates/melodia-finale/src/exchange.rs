@@ -534,6 +534,9 @@ exchange! {
         offset: Offset,
         right_page_horizontal: Option<String>,
         vertical: String,
+        justify: String,
+        /// In percent, or nothing where it is a distance.
+        line_spacing: i64,
         from_page_edge_x: bool,
         from_page_edge_y: bool,
         hidden: bool,
@@ -547,6 +550,11 @@ exchange! {
         size: i64,
         bold: bool,
         italic: bool,
+        underline: bool,
+        /// In EVPU.
+        raise: i64,
+        /// In thousandths of the size.
+        tracking: i64,
         /// The size is as printed, whatever the size of the page or staff.
         absolute: bool,
         hidden: bool,

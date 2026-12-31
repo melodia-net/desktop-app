@@ -349,7 +349,13 @@ impl Writer<'_> {
                 Insert::Arranger => info.arranger.clone(),
                 Insert::Lyricist => info.lyricist.clone(),
                 Insert::Copyright => info.copyright.clone(),
-                Insert::PageNumber | Insert::PageCount | Insert::LayoutName => String::new(),
+                // They would be wrong on another page or day.
+                Insert::PageNumber
+                | Insert::PageCount
+                | Insert::LayoutName
+                | Insert::FileName
+                | Insert::Date
+                | Insert::Time => String::new(),
             },
         }
     }

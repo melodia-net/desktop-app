@@ -15,8 +15,19 @@ const CONTROL_HEIGHT: f32 = 26.0;
 pub(crate) const CURSOR: Color32 = Color32::from_rgba_premultiplied(15, 66, 128, 128);
 
 /// The font of the words in a score.
-pub(crate) fn words() -> FontFamily {
-    FontFamily::Name("words".into())
+pub(crate) fn words(bold: bool, italic: bool) -> FontFamily {
+    let name = match (bold, italic) {
+        (false, false) => "words",
+        (true, false) => "words bold",
+        (false, true) => "words italic",
+        (true, true) => "words bold italic",
+    };
+    FontFamily::Name(name.into())
+}
+
+/// The font of the symbols in a score.
+pub(crate) fn symbols() -> FontFamily {
+    FontFamily::Name("symbols".into())
 }
 
 pub(crate) fn apply(ctx: &Context) {
@@ -34,14 +45,22 @@ pub(crate) fn apply(ctx: &Context) {
     let fallbacks = fonts.families.entry(FontFamily::Proportional).or_default();
     fallbacks.splice(0..0, ["Inter".to_owned(), "Serif".to_owned()]);
     // Words that are typed into the score look as they do on the page.
-    let on_page = Font::get(melodia_text::FontId::serif(false, false)).data();
-    let on_page = FontData::from_static(on_page);
-    fonts
-        .font_data
-        .insert("Words".to_owned(), Arc::new(on_page));
-    let mut all = vec!["Words".to_owned()];
-    all.extend(fonts.families[&FontFamily::Proportional].clone());
-    fonts.families.insert(words(), all);
+    let others = fonts.families[&FontFamily::Proportional].clone();
+    let mut add = |family: FontFamily, id| {
+        let name = family.to_string();
+        let data = FontData::from_static(Font::get(id).data());
+        fonts.font_data.insert(name.clone(), Arc::new(data));
+        let mut all = vec![name];
+        all.extend(others.clone());
+        fonts.families.insert(family, all);
+    };
+    for bold in [false, true] {
+        for italic in [false, true] {
+            let id = melodia_text::FontId::serif(bold, italic);
+            add(words(bold, italic), id);
+        }
+    }
+    add(symbols(), melodia_text::FontId::Bravura);
     ctx.set_fonts(fonts);
 
     ctx.set_visuals_of(Theme::Light, light());

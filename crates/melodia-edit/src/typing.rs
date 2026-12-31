@@ -394,6 +394,16 @@ impl ChordTyping {
         })
     }
 
+    /// How someone would type a chord here that sounds like this.
+    #[must_use]
+    pub fn written(&self, document: &Document, sounding: &ChordName) -> String {
+        let Ok((piece, index)) = find::measure(document, self.spot.measure) else {
+            return String::new();
+        };
+        let interval = self.transposition(document, piece, index);
+        sounding.transposed(interval).to_string()
+    }
+
     fn transposition(&self, document: &Document, piece: usize, index: usize) -> Interval {
         let ChordSpot { staff, measure, at } = self.spot;
         let place = crate::Place::new(staff, measure, at);

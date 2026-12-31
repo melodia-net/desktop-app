@@ -3,7 +3,8 @@
 use melodia_edit::{ChordSpot, look_up};
 use melodia_engrave::{Instruction, MeasureArea, Page, Point, Shape};
 use melodia_model::{
-    ChordSymbol, Document, Element, EntryId, Fraction, Length, LyricLine, MarkId, Piece, StaffId,
+    ChordSymbol, Document, Element, EntryId, Fraction, Length, LyricLine, MarkId, MeasureId, Piece,
+    StaffId,
 };
 
 use crate::{
@@ -105,6 +106,18 @@ fn system<'a>(page: &'a Page, room: &Room<'_>) -> impl Iterator<Item = &'a Measu
     page.measures
         .iter()
         .filter(move |area| area.top_left.y == top)
+}
+
+/// The first measure of the system that a note is in.
+pub(crate) fn system_start(
+    document: &Document,
+    pages: &[Page],
+    entry: EntryId,
+) -> Option<MeasureId> {
+    let (place, _) = look_up(document, entry)?;
+    let room = Room::of(document, pages, place)?;
+    let first = system(&pages[room.page], &room).min_by_key(|area| area.index);
+    first.map(|area| area.measure)
 }
 
 /// The heights between a staff and those above and below it.

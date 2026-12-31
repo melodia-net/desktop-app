@@ -4,10 +4,12 @@
 use egui::{Context, Id, Role, TextEdit, Ui, WidgetInfo, vec2};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{
-    Command, LyricEdit, LyricVoice, Refusal, State, WordEdit, look_up, verse_text, waiting_words,
+    Command, LayoutEdit, LyricEdit, LyricVoice, Refusal, State, SystemEdit, WordEdit, look_up,
+    verse_text, waiting_words,
 };
 use melodia_model::{
-    EntryId, LyricConnection, LyricLine, LyricPlace, LyricSide, StaffId, Syllable,
+    EntryId, Length, LyricConnection, LyricLine, LyricPlace, LyricSide, LyricStyle, MeasureId,
+    StaffId, Syllable,
 };
 
 use crate::{
@@ -34,6 +36,28 @@ pub(crate) struct LyricsWindow {
     seen: Option<(LyricVoice, LyricLine, String)>,
     /// The score after the last letter was typed here.
     typed: Option<State>,
+    /// The score after the lyrics were last lowered here, and which of them.
+    lowered: Option<(Lowered, State)>,
+}
+
+/// The lyrics that are lowered together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lowered {
+    All,
+    Staff(StaffId),
+    /// Those of a staff in the system that starts at a measure.
+    System(StaffId, MeasureId),
+}
+
+/// The space between two staff lines at full size.
+const SPACE: Length = Length::from_evpu(24);
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the field has a small range"
+)]
+fn hundredths(number: f64) -> i32 {
+    (number * 100.0).round() as i32
 }
 
 fn field_id() -> Id {
@@ -66,7 +90,7 @@ impl App {
         })
     }
 
-    fn change_words(&mut self, edit: WordEdit) {
+    pub(crate) fn change_words(&mut self, edit: WordEdit) {
         let result = self.editor.run(&Command::Words(edit));
         self.refusal = result.as_ref().err().copied();
         if let Ok(done) = result {
@@ -303,6 +327,7 @@ impl App {
         if self.tool != Tool::Lyrics || self.proof.is_some() || !self.lyrics.is_open {
             return;
         }
+        let mut lowered = None;
         let voice = self.sung_voice();
         self.lyrics.voice = voice;
         self.fill_lyrics(voice);
@@ -352,6 +377,8 @@ impl App {
                 if assigns {
                     ui.weak(self.text.get("lyrics-click-help"));
                 }
+                ui.separator();
+                lowered = self.lower_fields(ui, voice);
             });
         self.lyrics.is_open = is_open;
         if has_come {
@@ -362,11 +389,100 @@ impl App {
             self.finish_typing();
             self.lyrics.assigns = assigns;
         }
+        if let Some((what, lower)) = lowered {
+            self.lower_lyrics(what, lower);
+        }
         if has_typed && let Some(voice) = voice {
             self.write_lyrics(voice);
         }
         if line != self.lyric_line {
             self.choose_lyric_line(line);
+        }
+    }
+
+    /// How far lyrics are lowered, by all, the staff and the system.
+    fn lower_fields(&self, ui: &mut Ui, voice: Option<LyricVoice>) -> Option<(Lowered, Length)> {
+        let document = self.editor.document();
+        let staff = voice.map(|voice| voice.staff);
+        // Scroll View has no systems.
+        let start = self.typed_entry().filter(|_| !self.in_scroll_view());
+        let start = start.and_then(|(entry, _)| words::system_start(document, self.shown(), entry));
+        let rows = [
+            ("lyrics-lower-all", Some(Lowered::All)),
+            ("lyrics-lower-staff", staff.map(Lowered::Staff)),
+            (
+                "lyrics-lower-system",
+                staff
+                    .zip(start)
+                    .map(|(staff, start)| Lowered::System(staff, start)),
+            ),
+        ];
+        let mut changed = None;
+        ui.label(self.text.get("lyrics-lower"));
+        egui::Grid::new("lower lyrics")
+            .num_columns(2)
+            .show(ui, |ui| {
+                for (name, what) in rows {
+                    let label = ui.label(self.text.get(name));
+                    let old = what.map_or(Length::ZERO, |what| self.lowered(what));
+                    let mut spaces = old.to_inches() / SPACE.to_inches();
+                    let field = egui::DragValue::new(&mut spaces)
+                        .range(-10.0..=20.0)
+                        .speed(0.05)
+                        .max_decimals(2);
+                    let field = ui.add_enabled(what.is_some(), field).labelled_by(label.id);
+                    if field.changed()
+                        && let Some(what) = what
+                    {
+                        changed = Some((what, SPACE.scale(hundredths(spaces), 100)));
+                    }
+                    ui.end_row();
+                }
+            });
+        changed
+    }
+
+    fn lowered(&self, what: Lowered) -> Length {
+        let document = self.editor.document();
+        let mut pieces = document.pieces.iter();
+        match what {
+            Lowered::All => document.styles.lyrics.lower,
+            Lowered::Staff(id) => pieces
+                .find_map(|piece| piece.staff(id))
+                .map_or(Length::ZERO, |staff| staff.lower_lyrics),
+            Lowered::System(id, start) => {
+                let layout = document.layout(self.layout);
+                let mut pieces = layout.into_iter().flat_map(|own| own.pieces.values());
+                pieces
+                    .find_map(|piece| piece.systems.get(&start)?.staves.get(&id))
+                    .map_or(Length::ZERO, |staff| staff.lower_lyrics)
+            }
+        }
+    }
+
+    fn lower_lyrics(&mut self, what: Lowered, lower: Length) {
+        self.stay();
+        self.store_typed();
+        let command = match what {
+            Lowered::All => {
+                let style = self.editor.document().styles.lyrics;
+                Command::Words(WordEdit::Style(LyricStyle { lower, ..style }))
+            }
+            Lowered::Staff(id) => Command::Words(WordEdit::LowerStaff(id, lower)),
+            Lowered::System(id, start) => {
+                let edit = SystemEdit::LowerLyrics(id, lower);
+                Command::EditLayout {
+                    layout: self.layout,
+                    edit: LayoutEdit::System(vec![start], edit),
+                }
+            }
+        };
+        // Dragging the number is one step.
+        let last = self.lyrics.lowered.filter(|(own, _)| *own == what);
+        let result = self.editor.run_on(&command, last.map(|(_, state)| state));
+        if let Ok(done) = result {
+            self.score_changed(done.changed);
+            self.lyrics.lowered = Some((what, self.editor.state()));
         }
     }
 

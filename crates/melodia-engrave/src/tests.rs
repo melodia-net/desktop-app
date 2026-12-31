@@ -3,11 +3,11 @@
 use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam, ChordNote,
     ChordSymbol, Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression,
-    ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
-    LyricConnection, LyricLine, LyricPlace, LyricSide, MeasureId, MeasureText, Note, NoteId,
-    NoteValue, NumberRegion, NumberedStaves, Offset, PageHand, PieceLayout, Pitch, Placement,
-    Position, Scope, Segment, ShowNumbers, StaffGroup, Step, Stroke, Syllable, SystemSettings,
-    SystemStaff, SystemStart, Tempo, Text, Tie, TimeSignature,
+    ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineSide,
+    LineStyle, LyricConnection, LyricLine, LyricPlace, LyricSide, MeasureId, MeasureText, Note,
+    NoteId, NoteValue, NumberRegion, NumberedStaves, Offset, PageHand, PageSide, PieceLayout,
+    Pitch, Placement, Position, Scope, Segment, ShowNumbers, StaffGroup, Step, Stroke, Syllable,
+    SystemSettings, SystemStaff, SystemStart, Tempo, Text, TextStyle, Tie, TimeSignature,
 };
 
 use std::collections::BTreeSet;
@@ -430,6 +430,37 @@ fn verse_numbers_hang_before_the_first_word() {
 }
 
 #[test]
+fn lyrics_are_lowered_by_all_the_staff_and_the_system() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let (piece, measure) = (document.pieces[0].id, document.pieces[0].measures[0].id);
+    let staff = document.pieces[0].staves[0].id;
+    let line = LyricLine::Verse(1);
+    let layer = &mut document.pieces[0].measures[0].staff_mut(staff).layers[0];
+    let syllable = Syllable::new(line, Text::plain("la"), LyricConnection::End);
+    layer.first[0].lyrics = vec![syllable];
+    // From the top line of the staff, at full size.
+    let height = |document: &Document| {
+        let pages = layout(document);
+        let mut items = pages[0].instructions.iter();
+        let found = items.find_map(|item| match (&item.element, &item.shape) {
+            (Some(Element::Lyric(..)), Shape::Glyphs(run)) => Some(run.glyphs[0].at.y),
+            _ => None,
+        });
+        found.unwrap() - pages[0].measures[0].staves[0].top
+    };
+    let before = height(&document);
+    document.styles.lyrics.lower = Length::from_evpu(24);
+    let all = height(&document) - before;
+    assert!(all > Length::ZERO);
+    document.pieces[0].staves[0].lower_lyrics = Length::from_evpu(24);
+    let settings = document.layouts[0].pieces.entry(piece).or_default();
+    let system = settings.systems.entry(measure).or_default();
+    system.staves.entry(staff).or_default().lower_lyrics = -Length::from_evpu(72);
+    let sum = height(&document) - before;
+    assert!((sum + all).units().abs() <= 2);
+}
+
+#[test]
 fn syllables_go_to_a_side_of_their_note() {
     let mut document = piano(1, &[NoteValue::Quarter; 4]);
     let staff = document.pieces[0].staves[0].id;
@@ -451,6 +482,73 @@ fn syllables_go_to_a_side_of_their_note() {
     });
     left.reverse();
     assert!(left.is_sorted_by(|one, other| one < other));
+}
+
+#[test]
+fn letters_are_raised_spaced_and_underlined() {
+    let mut document = piano(1, &[NoteValue::Whole]);
+    document.add_usual_texts();
+    let word = |style: TextStyle| {
+        let mut text = Text::plain("ab");
+        text.runs[0].style = style;
+        text
+    };
+    let mut draw = |style| {
+        document.layouts[0].texts[0].text = word(style);
+        let id = document.layouts[0].texts[0].id;
+        let page = layout(&document).remove(0);
+        let items = page.instructions.into_iter();
+        let mut items = items.filter(|item| item.element == Some(Element::Mark(id)));
+        let Some(Shape::Glyphs(run)) = items.next().map(|item| item.shape) else {
+            panic!("no letters");
+        };
+        let line = items.next().map(|item| item.shape);
+        (run.glyphs[0].at, run.glyphs[1].at, line)
+    };
+    let (a, b, line) = draw(TextStyle::default());
+    assert_eq!((a.y, line), (b.y, None));
+    let raise = Length::from_evpu(10);
+    let (raised, _, line) = draw(TextStyle {
+        raise,
+        underline: true,
+        ..TextStyle::default()
+    });
+    assert_eq!(raised.y, a.y - raise);
+    assert!(matches!(line, Some(Shape::Line { from, to, .. })
+        if from.y > raised.y && from.x < to.x));
+    let (first, second, _) = draw(TextStyle {
+        tracking: 500,
+        ..TextStyle::default()
+    });
+    assert!(second.x - first.x > b.x - a.x);
+}
+
+#[test]
+fn lines_of_a_page_text_stand_as_they_should() {
+    let mut document = piano(1, &[NoteValue::Whole]);
+    document.add_usual_texts();
+    let id = document.layouts[0].texts[0].id;
+    let mut draw = |lines, line_spacing| {
+        let text = &mut document.layouts[0].texts[0];
+        text.text = Text::plain("a long line\nend");
+        text.side = PageSide::Left;
+        (text.lines, text.line_spacing) = (lines, line_spacing);
+        let page = layout(&document).remove(0);
+        let items = page.instructions.iter();
+        let runs = items.filter_map(|item| match &item.shape {
+            Shape::Glyphs(run) if item.element == Some(Element::Mark(id)) => Some(run.glyphs[0].at),
+            _ => None,
+        });
+        let runs: Vec<Point> = runs.collect();
+        (runs[0], runs[1])
+    };
+    let (first, second) = draw(None, None);
+    assert!((first.x - second.x).abs() < Length::from_evpu(8));
+    let (_, right) = draw(Some(LineSide::Right), None);
+    let (_, centre) = draw(Some(LineSide::Centre), None);
+    assert!(second.x < centre.x && centre.x < right.x);
+    let (_, wide) = draw(None, Some(200));
+    assert_eq!(wide.y - first.y, (second.y - first.y) * 2);
 }
 
 #[test]
@@ -656,6 +754,30 @@ fn slurs_keep_the_shape_that_was_made_by_hand() {
         moves.set(element, handle, by(0, 0));
     }
     assert_eq!(edge(&document), automatic);
+}
+
+#[test]
+fn words_stay_under_their_own_staff() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let staves = &document.pieces[0].staves;
+    let (upper, lower) = (staves[0].id, staves[1].id);
+    let entries = &mut document.pieces[0].measures[0].staff_mut(lower).layers[0].first;
+    for (index, entry) in entries.iter_mut().enumerate() {
+        let line = LyricLine::Verse(1);
+        entry.lyrics = vec![Syllable::new(line, Text::plain("la"), LyricConnection::End)];
+        entry.notes[0].cross_staff = (index == 1).then_some(upper);
+    }
+    let pages = layout(&document);
+    let words = pages[0].instructions.iter().filter_map(|item| {
+        let Shape::Glyphs(run) = &item.shape else {
+            return None;
+        };
+        matches!(item.element, Some(Element::Lyric(..))).then(|| run.glyphs[0].at.y)
+    });
+    let words: Vec<Length> = words.collect();
+    assert_eq!(words.len(), 4);
+    assert!(words.iter().all(|y| *y == words[0]));
+    assert!(words[0] > pages[0].measures[0].staves[1].top);
 }
 
 #[test]

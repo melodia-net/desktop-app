@@ -318,6 +318,38 @@ fn speedy_entry_writes_what_is_held() {
 }
 
 #[test]
+fn a_midi_keyboard_names_chords() {
+    let (mut window, disk, keyboard) = open_with_keyboard();
+    click(&mut window, "Simple Entry");
+    keys(&mut window, &[Key::C, Key::D]);
+    click(&mut window, "Chord");
+    window.run_steps(30);
+    let score = document(&mut window, &disk);
+    let first = over_note(&window, &score, 0, 12);
+    click_at(&mut window, first, Modifiers::NONE);
+    for chord in [&[57, 60, 64, 67][..], &[54, 57, 62]] {
+        for (status, velocity) in [(0x90, 80), (0x80, 0)] {
+            for key in chord {
+                let mut keyboard = keyboard.borrow_mut();
+                let keyboard = keyboard.as_mut().expect("keys");
+                keyboard.send(&[status, *key, velocity]);
+            }
+        }
+        window.run();
+        sleep(Duration::from_millis(60));
+        window.run();
+        window.event(egui::Event::Text(" ".to_owned()));
+        window.run();
+    }
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let files = disk.0.borrow();
+    let document = read_melodia(&files.last().expect("a file").1).expect("a score");
+    let chords = document.pieces[0].measures[0].chords.iter();
+    let names = chords.map(|own| melodia_edit::ChordName::from(own).to_string());
+    assert_eq!(names.collect::<Vec<_>>(), ["Am7", "D/F#"]);
+}
+
+#[test]
 fn a_midi_keyboard_writes_notes_and_chords() {
     let (mut window, disk, keyboard) = open_with_keyboard();
     let play = |window: &mut Window, keys: &[u8]| {

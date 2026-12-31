@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use melodia_model::{
-    Document, Handle, Insert, Layout, Length, Margins, Offset, PageFormat, PageHand, PageSide,
-    PageText, Piece, TextLook,
+    Document, Handle, Insert, Layout, Length, LineSide, Margins, Offset, PageFormat, PageHand,
+    PageSide, PageText, Piece, TextLook,
 };
 use melodia_text::Font;
 
@@ -439,6 +439,9 @@ fn fill_in(document: &Document, layout: &Layout, insert: Insert, page: (i32, usi
         Insert::PageNumber => page.0.to_string(),
         Insert::PageCount => page.1.to_string(),
         Insert::LayoutName => layout.name.to_plain(),
+        Insert::FileName => document.surroundings.file_name.clone(),
+        Insert::Date => document.surroundings.date.clone(),
+        Insert::Time => document.surroundings.time.clone(),
     }
 }
 
@@ -493,6 +496,56 @@ pub(crate) fn texts_height(
         .unwrap_or_default()
 }
 
+/// Where a text is held on a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextPlace {
+    /// Its top, or its bottom if it is at the bottom of the page. Across, the
+    /// point of it that `side` says.
+    pub at: Point,
+    /// Whether it goes to the right of that point, to both sides or to the left.
+    pub side: LineSide,
+    /// The look of its letters where the text says nothing else.
+    pub look: TextLook,
+}
+
+/// Where a text of a layout is held on a page, counted from 0, whatever it says.
+#[must_use]
+pub fn text_place(document: &Document, layout: &Layout, text: &PageText, page: usize) -> TextPlace {
+    let look = text_look(document, layout, text);
+    let (at, side) = place_of(&Paper::new(document, layout), text, page);
+    TextPlace { at, side, look }
+}
+
+fn place_of(paper: &Paper<'_>, text: &PageText, index: usize) -> (Point, LineSide) {
+    let (width, height) = (paper.format.width, paper.format.height);
+    let margins = if text.from_edge {
+        Margins::all(Length::ZERO)
+    } else {
+        paper.margins(index)
+    };
+    let is_left_page = paper.number(index) % 2 == 0;
+    let (x, side) = match text.side {
+        PageSide::Centre => {
+            let inner = width - margins.left - margins.right;
+            (margins.left + inner / 2, LineSide::Centre)
+        }
+        PageSide::Inside if is_left_page => (width - margins.right, LineSide::Right),
+        PageSide::Outside if !is_left_page => (width - margins.right, LineSide::Right),
+        PageSide::Right => (width - margins.right, LineSide::Right),
+        _ => (margins.left, LineSide::Left),
+    };
+    let y = if text.bottom {
+        height - margins.bottom
+    } else {
+        margins.top
+    };
+    let at = Point {
+        x: x + text.offset.x,
+        y: y + text.offset.y,
+    };
+    (at, side)
+}
+
 pub(crate) fn draw_page_text(
     document: &Document,
     layout: &Layout,
@@ -521,36 +574,34 @@ pub(crate) fn draw_page_text(
     while lines.last().is_some_and(Vec::is_empty) {
         lines.pop();
     }
-    let (width, height) = (paper.format.width, paper.format.height);
-    let margins = if text.from_edge {
-        Margins::all(Length::ZERO)
-    } else {
-        paper.margins(index)
-    };
-    let is_left_page = hand == PageHand::Left;
-    let side = match text.side {
-        PageSide::Inside if is_left_page => PageSide::Right,
-        PageSide::Outside if !is_left_page => PageSide::Right,
-        PageSide::Inside | PageSide::Outside => PageSide::Left,
-        side => side,
-    };
-    let heights: Vec<Length> = lines.iter().map(|line| words::line_height(line)).collect();
-    let mut y = text.offset.y;
-    y += if text.bottom {
-        height - margins.bottom - heights.iter().copied().sum::<Length>()
-    } else {
-        margins.top
-    };
+    let (place, at_side) = place_of(paper, text, index);
+    let spacing = i32::from(text.line_spacing.unwrap_or(100));
+    let height_of = |line: &Vec<_>| words::line_height(line).scale(spacing, 100);
+    let heights: Vec<Length> = lines.iter().map(height_of).collect();
+    let widths: Vec<Length> = lines.iter().map(|line| text_box(line).width()).collect();
+    let widest = widths.iter().copied().max().unwrap_or_default();
+    let mut y = place.y;
+    if text.bottom {
+        y -= heights.iter().copied().sum::<Length>();
+    }
     let element = Some(melodia_model::Element::Mark(text.id));
-    for (line, line_height) in lines.iter().zip(heights) {
-        let own = text_box(line).width();
-        let x = match side {
-            PageSide::Right => width - margins.right - own,
-            PageSide::Centre => {
-                let inner = width - margins.left - margins.right;
-                margins.left + (inner - own) / 2
-            }
-            _ => margins.left,
+    for ((line, line_height), width_of_line) in lines.iter().zip(heights).zip(widths) {
+        // The block as a whole is on its side of the page.
+        let own = if text.lines.is_some() {
+            widest
+        } else {
+            width_of_line
+        };
+        let rest = own - width_of_line;
+        let in_block = match text.lines {
+            None | Some(LineSide::Left) => Length::ZERO,
+            Some(LineSide::Centre) => rest / 2,
+            Some(LineSide::Right) => rest,
+        };
+        let x = match at_side {
+            LineSide::Left => place.x,
+            LineSide::Centre => place.x - own / 2,
+            LineSide::Right => place.x - own,
         };
         let ascent = line.iter().map(|run| {
             let font = Font::get(run.font);
@@ -559,7 +610,7 @@ pub(crate) fn draw_page_text(
         });
         let baseline = y + ascent.max().unwrap_or_default();
         let at = Point {
-            x: x + text.offset.x,
+            x: x + in_block,
             y: baseline,
         };
         ink.text(element, line, at);

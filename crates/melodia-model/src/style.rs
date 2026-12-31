@@ -58,6 +58,10 @@ pub struct LyricStyle {
     pub place: LyricPlace,
     /// Where syllables are that are held by more notes.
     pub held_place: LyricPlace,
+    /// How far all lyrics are under their automatic height, or above it when
+    /// negative.
+    #[serde(skip_serializing_if = "is_default")]
+    pub lower: Length,
 }
 
 impl Default for LyricStyle {
@@ -68,6 +72,7 @@ impl Default for LyricStyle {
             number_sections: false,
             place: LyricPlace::CENTRED,
             held_place: LyricPlace::LEFT,
+            lower: Length::ZERO,
         }
     }
 }

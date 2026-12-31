@@ -8,8 +8,10 @@ use egui::{
     vec2,
 };
 use fluent_bundle::FluentArgs;
-use melodia_edit::{ChordTyping, Done, Editor, Go, LyricTyping, Refusal};
-use melodia_model::{Document, EntryId, LyricLine};
+use melodia_edit::{
+    ChordName, ChordTyping, Done, Editor, Go, LyricTyping, Place, Refusal, spell_at,
+};
+use melodia_model::{ChordNote, Document, EntryId, LyricLine};
 use melodia_text::Font;
 
 use crate::{
@@ -31,6 +33,8 @@ pub(crate) struct Typing {
     /// The field has just moved here. All of its text gets selected, to be typed
     /// over.
     is_new: bool,
+    /// The caret goes behind the text.
+    goes_to_end: bool,
     /// The list of suffixes, with the one that is chosen in it.
     list: Option<usize>,
 }
@@ -129,6 +133,7 @@ impl App {
             stored: text.clone(),
             text,
             is_new: true,
+            goes_to_end: false,
             list: None,
         });
         self.reveals = true;
@@ -202,6 +207,60 @@ impl App {
                 self.typing = Some(typing);
                 false
             }
+        }
+    }
+
+    /// Whether keys of a MIDI keyboard name the chord that is typed.
+    pub(crate) fn names_chords(&self) -> bool {
+        let chord = |typing: &Typing| matches!(typing.what, What::Chord(_));
+        self.is_typing_tool() && self.typing.as_ref().is_some_and(chord)
+    }
+
+    /// Writes the name of a chord that was played into the field.
+    pub(crate) fn name_played(&mut self, keys: &[u8]) {
+        let document = self.editor.document();
+        let Some(typing) = &mut self.typing else {
+            return;
+        };
+        let (What::Chord(own), Some(played)) = (typing.what, melodia_play::name_chord(keys)) else {
+            return;
+        };
+        let spot = own.spot();
+        let place = Place::new(spot.staff, spot.measure, spot.at);
+        let note = |key: u8| {
+            // The key signature decides between sharps and flats.
+            let pitch = spell_at(document, place, key + 60).ok()?;
+            Some(ChordNote {
+                step: pitch.step,
+                alteration: pitch.alteration,
+            })
+        };
+        let Some(root) = note(played.root) else {
+            return;
+        };
+        let name = ChordName {
+            root: Some(root),
+            suffix: played.suffix.to_owned(),
+            bass: played.bass.and_then(note),
+        };
+        typing.text = own.written(document, &name);
+        // A space goes on, and another chord takes its place.
+        typing.goes_to_end = true;
+        self.refusal = None;
+    }
+
+    /// Whether the music plays the chord symbols.
+    pub(crate) fn plays_chords(&self) -> bool {
+        let mut pieces = self.editor.document().pieces.iter();
+        pieces.all(|piece| !piece.silent_chords)
+    }
+
+    /// The menu of the Chord tool.
+    pub(crate) fn chord_menu(&self, ui: &mut Ui, chosen: &mut Option<Action>) {
+        if self.tool == Tool::Chord && self.proof.is_none() {
+            ui.menu_button(self.text.get("menu-chord"), |ui| {
+                self.items(ui, &[&[Action::PlayChords]], chosen);
+            });
         }
     }
 
@@ -519,7 +578,7 @@ impl Typing {
         label: &str,
         is_blocked: bool,
     ) -> Pos2 {
-        let font = FontId::new(size, theme::words());
+        let font = FontId::new(size, theme::words(false, false));
         let color = Color32::from_rgb(110, 20, 145);
         let measured = ui.fonts_mut(|fonts| {
             let shown = self.text.replace(' ', "\u{A0}");
@@ -568,6 +627,10 @@ impl Typing {
             let all = CCursorRange::select_all(&output.galley);
             output.state.cursor.set_char_range(Some(all));
             output.state.store(ui.ctx(), field_id());
+            ui.ctx().request_repaint();
+        }
+        if std::mem::take(&mut self.goes_to_end) {
+            self.wants_end(ui.ctx());
             ui.ctx().request_repaint();
         }
         let is_chord = matches!(self.what, What::Chord(_));

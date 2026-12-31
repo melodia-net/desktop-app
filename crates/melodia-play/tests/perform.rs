@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use melodia_model::{
-    Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Clef, Document, Dynamic,
-    Entry, EntryId, Expression, ExpressionKind, FermataLength, Fraction, Grace, Line, LineKind,
-    LineStyle, Note, NoteValue, PedalStyle, Pitch, Placement, Scope, Sound, Step, Tempo, Text, Tie,
-    TimeSignature, Tremolo,
+    Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, ChordNote, ChordSymbol,
+    Clef, Document, Dynamic, Entry, EntryId, Expression, ExpressionKind, FermataLength, Fraction,
+    Grace, Line, LineKind, LineStyle, Note, NoteValue, PedalStyle, Pitch, Placement, Scope, Sound,
+    Step, Tempo, Text, Tie, TimeSignature, Tremolo,
 };
 use melodia_play::{
     CLICK, CLICK_KEYS, Event, Performance, Place, Swing, count_in, perform, perform_with, try_notes,
@@ -597,4 +597,45 @@ fn eighth_notes_swing_where_the_score_says_so() {
     // Each note still ends before the next one.
     let first = score.notes()[0];
     assert!((300..=333).contains(&first.2), "{first:?}");
+}
+
+#[test]
+fn chord_symbols_sound_until_the_next_one() {
+    let mut score = Score::for_violin(2);
+    let staff = score.0.pieces[0].staves[0].id;
+    let mut chord = |measure: usize, beat: i64, root: Option<Step>, suffix: &str| {
+        let id = score.0.ids.next();
+        let root = root.map(|step| ChordNote {
+            step,
+            alteration: Alteration::NATURAL,
+        });
+        score.0.pieces[0].measures[measure]
+            .chords
+            .push(ChordSymbol {
+                id,
+                staff,
+                at: Fraction::new(beat, 4),
+                root,
+                suffix: suffix.to_owned(),
+                bass: None,
+            });
+    };
+    chord(0, 2, Some(Step::A), "m");
+    chord(0, 0, Some(Step::C), "");
+    chord(1, 1, None, "");
+    let heard: Vec<_> = score
+        .notes()
+        .into_iter()
+        .map(|(a, b, c, _)| (a, b, c))
+        .collect();
+    let c = [36, 48, 52, 55].map(|key| (key, 0, 1000));
+    let a = [45, 57, 60, 64].map(|key| (key, 1000, 1500));
+    assert_eq!(heard, [c, a].concat());
+    // On a piano, whatever the staff plays.
+    let parts = score.play();
+    assert_eq!(parts.parts().len(), 1);
+    assert_eq!(parts.parts()[0].sound, melodia_play::Sound::PIANO);
+
+    score.0.pieces[0].silent_chords = true;
+    assert_eq!(score.notes(), []);
 }
