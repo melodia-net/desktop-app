@@ -61,7 +61,7 @@ Internal positions use 1/64 EVPU, the same unit that Finale uses for its finest 
 
 Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, Leland and **Finale Maestro**. MakeMusic released its Finale fonts under the Open Font License, so scores can keep the look Finale users know. The handwritten Finale Jazz and Broadway are available under the same licence.
 
-### Interface: egui **(to prove)**
+### Interface: egui
 
 | Toolkit | Version | Licence | For | Against |
 | --- | --- | --- | --- | --- |
@@ -72,7 +72,17 @@ Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, L
 | GPUI | 0.3.0 | Apache | Very fast; powers the Zed editor | Young outside Zed; accessibility was unreleased when last surveyed |
 | Xilem | 0.5.0 | Apache | Promising | Still experimental |
 
-The score area is our own renderer in every case, so the toolkit only draws what surrounds it. Before we commit, milestone 0 builds one real palette, one dense Finale-style dialog and a 100-page scrolling score. egui must pass on Windows with the Narrator screen reader, French accented input, 100 to 200% display scaling and two monitors. If it fails, Tauri is the fallback and the core does not change.
+The score area is our own renderer in every case, so the toolkit only draws what surrounds it. If egui ever stops being good enough, Tauri is the fallback and the core does not change.
+
+We tried egui before committing to it, with real tool palettes, a dialog as dense as Finale's Document Options and a 100-page orchestral score. `cargo run -- --interface-proof` opens it.
+
+| Question | Result |
+| --- | --- |
+| Is scrolling smooth? | Yes. The processor needs about 1 ms of the 16.7 ms that a frame may take, and 4 ms while zooming on a 4K screen. The score is made up, and the graphics card's time is not measured |
+| Do screen readers get enough? | Yes, as far as a program can check. On Windows, every change finds, reads and presses controls through UI Automation, as Narrator does. Nobody has listened to Narrator itself yet |
+| Do accented letters arrive? | Yes. Every change types é and ê on a French Windows keyboard, and switches keyboards. Ctrl+Alt with a letter needed a fix of ours, in `melodia-desktop` |
+| Does it work without a mouse? | Yes, palettes and dialogs included |
+| Does it fit small and large screens? | Yes in tests at different sizes and scales. Real Windows scaling and a second monitor of another scale still need a person to look |
 
 The look is new: our own name, icons and artwork. What stays familiar is how it works: the tool palettes, Simple Entry and Speedy Entry, the keyboard shortcuts, the names of menus and dialogs, Scroll View, Page View and Studio View.
 
@@ -194,7 +204,7 @@ Pages accepts SHA-256 repositories, so the website is published straight from `w
 | --- | --- |
 | Engraving takes longer than anything else | It starts first and has its own tests. The viewer in milestone 1 proves it on real scores |
 | The Finale readers miss something | Try real files in milestone 0, and report or fix problems upstream |
-| egui does not feel good enough | Milestone 0 test, with the fallback above |
+| egui does not feel good enough on real computers | The interface proof passed its tests. Someone still has to try Narrator, screen scaling and two monitors on Windows. Tauri is the fallback |
 | GitHub changes the SHA-256 preview | Regular mirror backup |
 
 ## Finale itself

@@ -22,7 +22,7 @@ melodia-play = { path = "crates/melodia-play" }
 
 console_error_panic_hook = "0.1"
 cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }
 egui_kittest = "0.38.1"
 flate2 = "1.2"
@@ -38,6 +38,7 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
 web-time = "1.1"
+winit = { version = "0.30.13", default-features = false }
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]

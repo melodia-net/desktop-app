@@ -5,7 +5,10 @@ const ENGLISH: (&str, &str) = ("en", include_str!("../locales/en.ftl"));
 const LANGUAGES: [(&str, &str); 2] = [ENGLISH, ("fr", include_str!("../locales/fr.ftl"))];
 
 /// The interface text in one language.
-pub(crate) struct Text(FluentBundle<FluentResource>);
+pub(crate) struct Text {
+    bundle: FluentBundle<FluentResource>,
+    decimal: char,
+}
 
 impl Text {
     /// Picks the first preferred language that Melodia has, or English.
@@ -28,7 +31,13 @@ impl Text {
         bundle
             .add_resource(resource)
             .expect("built-in translation file has no repeated keys");
-        Self(bundle)
+        let decimal = if code == "fr" { ',' } else { '.' };
+        Self { bundle, decimal }
+    }
+
+    /// The decimal separator that this language writes.
+    pub(crate) fn decimal(&self) -> char {
+        self.decimal
     }
 
     /// The text for a key.
@@ -42,13 +51,16 @@ impl Text {
     }
 
     fn format(&self, key: &str, values: Option<&FluentArgs<'_>>) -> String {
-        let pattern = self.0.get_message(key).and_then(|message| message.value());
+        let pattern = self
+            .bundle
+            .get_message(key)
+            .and_then(|message| message.value());
         let Some(pattern) = pattern else {
             debug_assert!(false, "no text for {key}");
             return key.to_owned();
         };
         let mut errors = Vec::new();
-        let text = self.0.format_pattern(pattern, values, &mut errors);
+        let text = self.bundle.format_pattern(pattern, values, &mut errors);
         debug_assert!(errors.is_empty(), "{key}: {errors:?}");
         text.into_owned()
     }
