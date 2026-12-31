@@ -69,7 +69,9 @@ pub struct PieceLayout {
     /// Settings for the systems that start at these measures.
     #[serde(default, skip_serializing_if = "is_default")]
     pub systems: BTreeMap<MeasureId, SystemSettings>,
-    /// Widths of measures set by hand, at full size.
+    /// Widths of measures at full size, from barline to barline. The clef, key
+    /// and time signature at the start of a measure come on top. The measures of
+    /// a system are stretched in proportion until they fill it.
     #[serde(default, skip_serializing_if = "is_default")]
     pub measure_widths: BTreeMap<MeasureId, Length>,
     /// Leaves out this piece.

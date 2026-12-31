@@ -78,6 +78,17 @@ impl Editor {
         }
     }
 
+    /// Starts to edit a score that is not on the disk as it is, such as one
+    /// from before a crash.
+    #[must_use]
+    pub fn unsaved(document: impl Into<Arc<Document>>) -> Self {
+        Self {
+            // No step ever gets this number.
+            saved: State(u64::MAX),
+            ..Self::new(document)
+        }
+    }
+
     /// The score as it is now.
     ///
     /// Someone who keeps a clone, for example to save it, keeps the score as it
