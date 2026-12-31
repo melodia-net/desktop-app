@@ -2,11 +2,14 @@
 
 mod common;
 
+use std::{cell::RefCell, rc::Rc, thread::sleep, time::Duration};
+
 use common::{Disk, setup};
 use egui::{Key, Modifiers};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use melodia_app::{App, KEYPAD, Setup};
 use melodia_formats::read_melodia;
+use melodia_midi::Keyboards;
 use melodia_model::{Alteration, Document, NoteValue, Pitch};
 
 type Window = Harness<'static, Option<App>>;
@@ -259,6 +262,86 @@ fn asks_before_work_is_lost() {
         .map(|(_, file)| music(&read_melodia(file).unwrap()))
         .collect();
     assert_eq!(all, ["D5:q"]);
+}
+
+type Keyboard = Rc<RefCell<Option<melodia_midi::Keys>>>;
+
+fn open_with_keyboard() -> (Window, Disk, Keyboard) {
+    let keyboard = Keyboard::default();
+    let kept = keyboard.clone();
+    let disk = Disk::default();
+    let setup = Setup {
+        files: Box::new(disk.clone()),
+        keyboards: Some(Box::new(move |listener| {
+            let (keyboards, keys) = Keyboards::by_hand(listener);
+            *kept.borrow_mut() = Some(keys);
+            keyboards
+        })),
+        ..setup("en", false)
+    };
+    let window = common::open(Harness::builder().with_size([1200.0, 800.0]), setup);
+    (window, disk, keyboard)
+}
+
+#[test]
+fn speedy_entry_writes_what_is_held() {
+    let (mut window, disk, keyboard) = open_with_keyboard();
+    let send = |window: &mut Window, status: u8, keys: &[u8]| {
+        for key in keys {
+            let mut keyboard = keyboard.borrow_mut();
+            keyboard.as_mut().expect("keys").send(&[status, *key, 80]);
+        }
+        window.run();
+    };
+    click(&mut window, "Speedy Entry");
+    // Without having played, a number writes at the crossbar.
+    keys(&mut window, &[Key::Num5]);
+    send(&mut window, 0x90, &[60, 63]);
+    keys(&mut window, &[Key::Num5, Key::Num4]);
+    send(&mut window, 0x80, &[60, 63]);
+    keys(&mut window, &[Key::Num4]);
+    // The crossbar chooses again once it moves.
+    keys(&mut window, &[Key::ArrowDown, Key::Num5]);
+    let all = "B4:q C4+Eb4:q C4+Eb4:e -:e A4:q | ";
+    assert_eq!(saved(&mut window, &disk), all);
+}
+
+#[test]
+fn a_midi_keyboard_writes_notes_and_chords() {
+    let (mut window, disk, keyboard) = open_with_keyboard();
+    let play = |window: &mut Window, keys: &[u8]| {
+        for (status, velocity) in [(0x90, 80), (0x80, 0)] {
+            for key in keys {
+                let mut keyboard = keyboard.borrow_mut();
+                keyboard
+                    .as_mut()
+                    .expect("keys")
+                    .send(&[status, *key, velocity]);
+            }
+        }
+        window.run();
+        // Another key could still have joined them.
+        sleep(Duration::from_millis(60));
+        window.run();
+    };
+    // Without an entry tool the keys only sound.
+    play(&mut window, &[72]);
+    click(&mut window, "Simple Entry");
+    play(&mut window, &[60, 64, 67]);
+    // What is typed next does not change a note that was just played.
+    keyboard
+        .borrow_mut()
+        .as_mut()
+        .expect("keys")
+        .send(&[0x90, 62, 80]);
+    window.step();
+    keys(&mut window, &[KEYPAD[6]]);
+    play(&mut window, &[70]);
+    // Keys belong to a question while there is one.
+    press(&mut window, Modifiers::COMMAND, Key::N);
+    play(&mut window, &[72]);
+    click(&mut window, "Cancel");
+    assert_eq!(saved(&mut window, &disk), "C4+E4+G4:q D4:q Bb4:h | ");
 }
 
 /// Drags with the main button held.

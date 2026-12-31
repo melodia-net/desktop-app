@@ -1,6 +1,6 @@
-use melodia_model::{Document, Fraction, Interval, MeasureId, Piece, Pitch, StaffId, timed};
+use melodia_model::{Document, Fraction, Interval, MeasureId, Piece, Pitch, Sound, StaffId, timed};
 
-use crate::{find, modify};
+use crate::{Refusal, find, modify};
 
 /// A moment in one voice of the music.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +62,27 @@ pub(crate) fn pitch_in(
     let pitch = pitch.transposed(interval.inverted());
     modify::check(pitch).ok()?;
     Some(pitch)
+}
+
+/// The pitch of a key that was played on a MIDI keyboard, written at a place.
+/// The key signature decides between sharps and flats.
+///
+/// # Errors
+/// Says why it cannot be written there.
+pub fn spell_at(document: &Document, place: Place, key: u8) -> Result<Pitch, Refusal> {
+    let (piece, index) = find::measure(document, place.measure)?;
+    let piece = &document.pieces[piece];
+    let instrument = piece.instrument_of(place.staff);
+    if instrument.is_some_and(|instrument| instrument.sound == Sound::Percussion) {
+        // Its keys are drums, which have no pitch to write.
+        return Err(Refusal::NotPossible);
+    }
+    // It is spelled as it is read, which can be in another key.
+    let interval = find::written(document, piece, index, place);
+    let signature = piece.key_at(place.staff, index).transposed(interval);
+    let read = u8::try_from(i32::from(key) + interval.semitones);
+    let read = read.map_err(|_| Refusal::OutOfRange)?;
+    Ok(signature.spell(read).transposed(interval.inverted()))
 }
 
 /// The last note before a moment on a line or space of the same measure.

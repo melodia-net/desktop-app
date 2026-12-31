@@ -77,8 +77,7 @@ impl Player {
         })
     }
 
-    /// Plays the keys of a MIDI keyboard, with the instrument of the first
-    /// staff.
+    /// Plays the keys of a MIDI keyboard.
     pub(crate) fn hands(&self) -> Hands {
         self.live.hands()
     }
@@ -101,9 +100,6 @@ impl Player {
         self.playback.stop();
         self.is_ready = false;
         let piece = document.pieces.first();
-        if let Some((piece, staff)) = piece.and_then(|piece| Some((piece, piece.staves.first()?))) {
-            self.live.set_sound(sound_of(piece, staff.id));
-        }
         self.numbers = piece.map(numbers).unwrap_or_default();
         let measures = piece.map_or(&[][..], |piece| &piece.measures);
         let measures = measures.iter().map(|measure| measure.id).collect();
@@ -185,7 +181,7 @@ impl Player {
         }
     }
 
-    fn is_playing(&self) -> bool {
+    pub(crate) fn is_playing(&self) -> bool {
         self.playback.state() != State::Stopped
     }
 
@@ -274,8 +270,20 @@ impl Player {
         problem
     }
 
-    /// Keeps the MIDI keyboard sounding, also while the window is hidden.
-    pub(crate) fn update_live(&mut self, ctx: &egui::Context) {
+    /// Keeps the MIDI keyboard sounding, also while the window is hidden. It has
+    /// the instrument of a staff, or else of the first one.
+    pub(crate) fn update_live(
+        &mut self,
+        ctx: &egui::Context,
+        document: &Document,
+        staff: Option<StaffId>,
+    ) {
+        let has = |piece: &&Piece| staff.is_none_or(|id| piece.staves.iter().any(|s| s.id == id));
+        if let Some(piece) = document.pieces.iter().find(has)
+            && let Some(staff) = staff.or_else(|| Some(piece.staves.first()?.id))
+        {
+            self.live.set_sound(sound_of(piece, staff));
+        }
         if self.live.is_waiting() && !self.is_playing() {
             // Some sound cards serve only one at a time.
             self.playback.leave();
