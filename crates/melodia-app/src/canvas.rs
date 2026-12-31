@@ -11,6 +11,7 @@ use fluent_bundle::FluentArgs;
 use melodia_engrave::Page;
 
 use crate::{
+    cursor::{self, Heard, Line},
     page,
     sheet::{Arrangement, PAGE_GAP, Sheet},
     text::Text,
@@ -20,6 +21,10 @@ use crate::{
 const ZOOM_STEP: f32 = 1.25;
 const MIN_SCALE: f32 = 0.1;
 const MAX_SCALE: f32 = 16.0;
+/// The width of the cursor that follows the music, and how far it goes beyond
+/// the staves, in inches of paper.
+const CURSOR_WIDTH: f64 = 0.03;
+const CURSOR_BEYOND: f64 = 0.08;
 
 /// What keeps the zoom in step with the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +71,19 @@ pub(crate) struct Canvas {
     next_move: Option<Move>,
     current_page: usize,
     has_focus: bool,
+    /// The last frame's cursor.
+    last_cursor: Option<Cursor>,
     drawings: HashMap<usize, Drawing>,
+}
+
+/// The line that follows the music.
+#[derive(Clone, Copy)]
+struct Cursor {
+    line: Line,
+    /// See [`Heard::starts`].
+    starts: usize,
+    /// Whether it was in the window.
+    is_seen: bool,
 }
 
 /// A page already turned into triangles, with the scales it is right for.
@@ -89,6 +106,7 @@ impl Canvas {
             next_move: None,
             current_page: 0,
             has_focus: false,
+            last_cursor: None,
             drawings: HashMap::new(),
         }
     }
@@ -117,6 +135,7 @@ impl Canvas {
     /// Forgets the old score's drawings and goes to the start of the new one.
     pub(crate) fn show_new_score(&mut self) {
         self.drawings.clear();
+        self.last_cursor = None;
         self.current_page = 0;
         self.next_move = Some(Move::Start);
     }
@@ -162,7 +181,21 @@ impl Canvas {
         self.next_move = Some(to);
     }
 
-    pub(crate) fn show(&mut self, ui: &mut Ui, text: &Text, pages: &[Page], pointer: Pointer) {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut Ui,
+        text: &Text,
+        pages: &[Page],
+        pointer: Pointer,
+        heard: Option<Heard>,
+    ) {
+        let mut cursor = heard.and_then(|heard| {
+            Some(Cursor {
+                line: cursor::find(pages, &heard)?,
+                starts: heard.starts,
+                is_seen: false,
+            })
+        });
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let area = ui.max_rect();
             let desk = if self.arrangement == Arrangement::Strips {
@@ -182,7 +215,17 @@ impl Canvas {
             style.spacing.scroll.kinetic.rubber_band = false;
 
             let before = self.offset;
+            let was_moved = self.next_move.is_some();
+            let size = (self.scale, self.window);
             let sheet = self.update(pages, area.size());
+            let is_playing = heard.is_some_and(|heard| heard.is_playing);
+            if is_playing && size != (self.scale, self.window) {
+                // Zooming must not lose the music. Looking elsewhere may.
+                self.last_cursor = self.last_cursor.filter(|last| !last.is_seen);
+                self.follow(&sheet, cursor);
+            } else if !was_moved || self.is_chosen(cursor) {
+                self.follow(&sheet, cursor);
+            }
             let mut scroll = ScrollArea::both()
                 .id_salt(self.arrangement == Arrangement::Strips)
                 .auto_shrink(false);
@@ -193,11 +236,84 @@ impl Canvas {
                 let (content, _) = ui.allocate_exact_size(sheet.size, Sense::hover());
                 self.point(ui, text, area, pointer);
                 self.draw(ui, text, pages, &sheet, view, content.min);
+                if let Some(cursor) = cursor {
+                    let line = self
+                        .on_sheet(&sheet, cursor.line)
+                        .translate(content.min.to_vec2());
+                    let line = line.round_to_pixels(ui.pixels_per_point());
+                    ui.painter().rect_filled(line, 0.0, theme::CURSOR);
+                }
             });
             self.offset = output.state.clamped_offset();
             let view = Rect::from_min_size(self.offset.to_pos2(), self.window);
             self.current_page = sheet.current_page(view);
+            if let Some(cursor) = &mut cursor {
+                cursor.is_seen = view.intersects(self.on_sheet(&sheet, cursor.line));
+            }
+            self.last_cursor = cursor;
         });
+    }
+
+    /// Where a line of the cursor is on the whole score.
+    fn on_sheet(&self, sheet: &Sheet, line: Line) -> Rect {
+        let paper = sheet.pages[line.page];
+        let from = vec2(
+            page::inches(line.x, self.scale),
+            page::inches(line.top, self.scale),
+        );
+        let height = page::inches(line.bottom - line.top, self.scale);
+        // It stands out a little from the staves, and never gets too thin to see.
+        let beyond = page::inches(CURSOR_BEYOND, self.scale);
+        let width = page::inches(CURSOR_WIDTH, self.scale).max(2.0);
+        let corner = paper.min + from - vec2(width / 2.0, beyond);
+        Rect::from_min_size(corner, vec2(width, height + 2.0 * beyond))
+    }
+
+    /// Whether someone has just chosen where to play from.
+    fn is_chosen(&self, cursor: Option<Cursor>) -> bool {
+        let starts = |cursor: Option<Cursor>| cursor.map(|cursor| cursor.starts);
+        starts(self.last_cursor) != starts(cursor)
+    }
+
+    /// Scrolls to the music that is heard, unless someone looks elsewhere.
+    fn follow(&mut self, sheet: &Sheet, cursor: Option<Cursor>) {
+        let Some(cursor) = cursor else {
+            return;
+        };
+        // Someone who chooses where to play wants to see it.
+        let last = self.last_cursor.filter(|last| last.starts == cursor.starts);
+        if last.is_some_and(|last| last.line == cursor.line || !last.is_seen) {
+            return;
+        }
+        // Within a system, someone may scroll up or down without being pulled back.
+        let is_same_system = last.is_some_and(|last| {
+            let system = |line: Line| (line.page, line.top.to_bits());
+            system(last.line) == system(cursor.line)
+        });
+        let page = cursor.line.page;
+        let line = self.on_sheet(sheet, cursor.line);
+        let view = Rect::from_min_size(self.offset.to_pos2(), self.window);
+        let margin = PAGE_GAP.min(self.window.min_elem() / 4.0);
+        if line.left() < view.left() || line.right() > view.right() {
+            self.offset.x = line.left() - self.window.x * 0.1;
+        }
+        let is_cut = if line.height() + 2.0 * margin <= view.height() {
+            line.top() < view.top() || line.bottom() > view.bottom()
+        } else {
+            // A system taller than the window can only show its upper part.
+            line.top() < view.top() || line.top() > view.center().y
+        };
+        if !is_same_system && is_cut {
+            let is_whole = sheet.pages[page].height() + PAGE_GAP <= view.height();
+            let top = if is_whole {
+                sheet.pages[page].top() - PAGE_GAP
+            } else {
+                line.top() - margin
+            };
+            self.offset.y = top;
+        }
+        let last = (sheet.size - self.window).max(Vec2::ZERO);
+        self.offset = self.offset.clamp(Vec2::ZERO, last);
     }
 
     /// Reacts to the mouse and to touch.
@@ -421,4 +537,143 @@ fn triangles(ctx: &Context, page: &Page, scale: f32) -> Mesh {
         }
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use melodia_engrave::{MeasureArea, Point};
+    use melodia_model::{Document, Fraction, Length};
+    use melodia_play::Place;
+
+    use super::*;
+
+    const WINDOW: Vec2 = vec2(400.0, 400.0);
+
+    struct Score {
+        canvas: Canvas,
+        text: Text,
+        pages: Vec<Page>,
+        heard: Heard,
+    }
+
+    /// A page of 20 by 20 inches with four systems of one measure. Each is 10
+    /// inches wide and as many tenths of an inch high.
+    fn score(height: i32) -> Harness<'static, Score> {
+        let document = Document::with_instrument("", &[], 4);
+        let piece = &document.pieces[0];
+        let inches = |tenths: i32| Length::from_evpu(tenths * 288 / 10);
+        let area = |index: usize| {
+            let top = 10 + i32::try_from(index).unwrap() * 45;
+            MeasureArea {
+                piece: piece.id,
+                measure: piece.measures[index].id,
+                index,
+                top_left: Point {
+                    x: inches(10),
+                    y: inches(top),
+                },
+                bottom_right: Point {
+                    x: inches(110),
+                    y: inches(top + height),
+                },
+                moments: Vec::new(),
+            }
+        };
+        let page = Page {
+            width: inches(200),
+            height: inches(200),
+            instructions: Vec::new(),
+            measures: (0..4).map(area).collect(),
+        };
+        let mut canvas = Canvas::new(Arrangement::Single);
+        canvas.zoom_to(1.0);
+        let score = Score {
+            canvas,
+            text: Text::new(&["en".to_owned()]),
+            pages: vec![page],
+            heard: Heard {
+                piece: piece.id,
+                place: Place {
+                    measure: 0,
+                    at: Fraction::ZERO,
+                },
+                length: Fraction::WHOLE,
+                starts: 1,
+                is_playing: true,
+            },
+        };
+        let show = |ui: &mut Ui, score: &mut Score| {
+            let heard = Some(score.heard);
+            let (text, pages) = (&score.text, &score.pages);
+            score.canvas.show(ui, text, pages, Pointer::Select, heard);
+        };
+        let mut window = Harness::builder()
+            .with_size(WINDOW)
+            .build_ui_state(show, score);
+        window.run();
+        window
+    }
+
+    fn play_to(window: &mut Harness<'_, Score>, measure: usize, eighths: i64) {
+        let at = Fraction::new(eighths, 8);
+        window.state_mut().heard.place = Place { measure, at };
+        window.run();
+    }
+
+    fn is_seen(window: &Harness<'_, Score>) -> bool {
+        window.state().canvas.last_cursor.unwrap().is_seen
+    }
+
+    #[test]
+    fn the_window_follows_the_music() {
+        let mut window = score(20);
+        for measure in 0..4 {
+            for eighths in 0..8 {
+                play_to(&mut window, measure, eighths);
+                assert!(is_seen(&window), "{measure} {eighths}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_system_taller_than_the_window_shows_its_top() {
+        let mut window = score(43);
+        for measure in 0..4 {
+            play_to(&mut window, measure, 0);
+            let top = 96.0 * (1.0 + 4.5 * measure as f32) + PAGE_GAP;
+            let offset = window.state().canvas.offset.y;
+            assert!(
+                (offset..offset + WINDOW.y / 2.0).contains(&top),
+                "{measure}"
+            );
+        }
+    }
+
+    #[test]
+    fn someone_can_look_elsewhere_while_music_plays() {
+        for away in [Move::Screens(1.5, 0.0), Move::By(vec2(0.0, 900.0))] {
+            let mut window = score(20);
+            window.state_mut().canvas.go(away);
+            play_to(&mut window, 0, 1);
+            let offset = window.state().canvas.offset;
+            assert!(!is_seen(&window));
+            play_to(&mut window, 1, 0);
+            assert_eq!(window.state().canvas.offset, offset);
+            // Choosing where to play brings the music back.
+            window.state_mut().heard.starts += 1;
+            window.run();
+            assert!(is_seen(&window));
+        }
+    }
+
+    #[test]
+    fn zooming_keeps_the_music_in_the_window() {
+        let mut window = score(20);
+        window.state_mut().canvas.zoom_to(3.0);
+        window.run();
+        assert!(is_seen(&window));
+        play_to(&mut window, 1, 0);
+        assert!(is_seen(&window));
+    }
 }

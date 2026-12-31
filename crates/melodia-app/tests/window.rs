@@ -288,6 +288,29 @@ fn the_music_starts_from_a_chosen_measure() {
     assert_eq!(field(&window).as_deref(), Some("1"));
 }
 
+#[test]
+fn the_score_goes_where_the_music_is() {
+    let mut window = open_with_sounds("en", 200);
+    let go_to = |window: &mut Window, measure| {
+        window.get_by_role(Role::SpinButton).click();
+        window.run();
+        type_over(window, measure);
+        press(window, Modifiers::NONE, Key::Enter);
+        window.run();
+    };
+    let place = |window: &Window, page| window.get_by_label(page).rect().min;
+    let start = place(&window, "Page 1 of 2");
+    go_to(&mut window, "200");
+    assert_eq!(place(&window, "Page 2 of 2"), start);
+    // Someone may look elsewhere while the music stands still.
+    press(&mut window, Modifiers::COMMAND, Key::Home);
+    assert_eq!(place(&window, "Page 1 of 2"), start);
+    go_to(&mut window, "199");
+    assert_eq!(place(&window, "Page 2 of 2"), start);
+    click(&mut window, "Back to the start");
+    assert_eq!(place(&window, "Page 1 of 2"), start);
+}
+
 /// Without a sound card the music stops again, and a message says why.
 #[test]
 fn space_starts_the_music() {

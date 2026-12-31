@@ -141,7 +141,7 @@ impl Playback {
         if let Some(font) = self.unpacker.result() {
             self.font = Some(font);
         }
-        if self.output.as_ref().is_some_and(Output::is_lost) {
+        if self.output.as_mut().is_some_and(Output::is_lost) {
             let playing = self.state() == State::Playing;
             self.from = self.position();
             self.close();
@@ -164,6 +164,10 @@ impl Playback {
     }
 
     fn start(&mut self, from: Duration, font: &Arc<Font>) -> Result<(), PlaybackError> {
+        if self.output.as_ref().is_some_and(Output::is_troubled) {
+            // It may have died while nobody listened.
+            self.close();
+        }
         if self.output.is_none() {
             let output = Output::open(&self.clock)
                 .map_err(|error| PlaybackError::NoOutput(error.to_string()))?;
