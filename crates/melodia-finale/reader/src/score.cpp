@@ -342,6 +342,158 @@ private:
         if (const auto page = m_doc->getOptions()->get<options::PageFormatOptions>()) {
             m_json.optional("facing_pages", page->pageFormatScore && page->pageFormatScore->facingPages);
         }
+        m_json.key("lines");
+        object([&] { lines(); });
+        m_json.key("texts");
+        object([&] { textLooks(); });
+    }
+
+    template <typename Options>
+    [[nodiscard]] auto option() const
+    {
+        return m_doc->getOptions()->get<Options>();
+    }
+
+    // The document's thicknesses and distances, in 1/64 EVPU. Zero is left out,
+    // which is also what an old file has where it does not say.
+    void lines()
+    {
+        const auto evpu = [&](std::string_view name, double distance) { m_json.optional(name, std::llround(distance * 64)); };
+        const auto efix = [&](std::string_view name, Efix distance) { m_json.optional(name, static_cast<long long>(distance)); };
+        if (const auto curves = option<options::LineCurveOptions>()) {
+            efix("staff_line", curves->staffLineWidth);
+            efix("ledger_line", curves->legerLineWidth);
+            evpu("ledger_extension", (curves->legerFrontLength + curves->legerBackLength) / 2.0);
+        }
+        if (const auto stems = option<options::StemOptions>()) {
+            efix("stem", stems->stemWidth);
+            evpu("stem_length", stems->stemLength);
+        }
+        if (const auto beams = option<options::BeamOptions>()) {
+            efix("beam", beams->beamWidth);
+            evpu("beam_step", beams->beamSepar);
+            evpu("beam_max_rise", beams->maxSlope);
+        }
+        if (const auto barlines = option<options::BarlineOptions>()) {
+            efix("thin_barline", barlines->barlineWidth);
+            efix("thick_barline", barlines->thickBarlineWidth);
+            efix("barline_gap", barlines->doubleBarlineSpace);
+        }
+        if (const auto repeats = option<options::RepeatOptions>()) {
+            evpu("repeat_dot_gap", repeats->backwardDotHPos);
+            efix("ending_line", repeats->bracketLineWidth);
+        }
+        if (const auto shapes = option<options::SmartShapeOptions>()) {
+            evpu("slur_edges", (shapes->slurThicknessCp1Y + shapes->slurThicknessCp2Y) / 2.0);
+            evpu("slur_end", shapes->smartSlurTipWidth);
+            efix("hairpin", shapes->crescLineWidth);
+            evpu("hairpin_opening", shapes->crescHeight);
+            efix("shape_line", shapes->smartLineWidth);
+        }
+        if (const auto ties = option<options::TieOptions>()) {
+            evpu("tie_edges", (ties->thicknessLeft + ties->thicknessRight) / 2.0);
+            evpu("tie_end", ties->tieTipWidth);
+        }
+        if (const auto tuplets = option<options::TupletOptions>()) {
+            efix("tuplet_bracket", tuplets->tupLineWidth);
+        }
+        if (const auto accidentals = option<options::AccidentalOptions>()) {
+            evpu("accidental_gap", accidentals->acciNoteSpace);
+        }
+        if (const auto dots = option<options::AugmentationDotOptions>()) {
+            evpu("dot_gap", dots->dotNoteOffset);
+        }
+        if (const auto spacing = option<options::MusicSpacingOptions>()) {
+            evpu("note_gap", spacing->minDistance);
+            evpu("after_barline", spacing->musFront);
+            evpu("before_barline", spacing->musBack);
+            m_json.optional("reference_edu", spacing->referenceDuration);
+            evpu("reference_width", spacing->referenceWidth);
+            m_json.optional("spacing_percent", std::llround(spacing->scalingFactor * 100));
+        }
+        if (const auto graces = option<options::GraceNoteOptions>()) {
+            m_json.optional("grace_percent", graces->gracePerc);
+        }
+        if (const auto clefs = option<options::ClefOptions>()) {
+            m_json.optional("small_clef_percent", clefs->clefChangePercent);
+        }
+    }
+
+    void look(std::string_view name, const FontInfo& font)
+    {
+        std::string family;
+        try {
+            family = font.getName();
+        } catch (const std::exception&) {
+            return; // Some files name a font that they do not define.
+        }
+        if (isKnownSmufl(family) || smufl_mapping::getLegacyFontInfo(family)) {
+            return; // A music font says nothing about words.
+        }
+        m_json.key(name);
+        object([&] {
+            m_json.field("font", family);
+            m_json.field("size", font.fontSize);
+            m_json.optional("bold", font.bold);
+            m_json.optional("italic", font.italic);
+            m_json.optional("absolute", font.absolute);
+        });
+    }
+
+    // How words look where a text does not say it itself.
+    void textLooks()
+    {
+        if (const auto fonts = option<options::FontOptions>()) {
+            using enum options::FontOptions::FontType;
+            const auto usual = [&](std::string_view name, options::FontOptions::FontType type) {
+                if (const auto font = fonts->getFontInfoOrNull(type)) {
+                    look(name, *font);
+                }
+            };
+            usual("chord", Chord);
+            usual("ending", Ending);
+            usual("repeat", Repeat);
+            usual("staff_name", StaffNames);
+            if (!lyricLook<texts::LyricsVerse>() && !lyricLook<texts::LyricsChorus>() && !lyricLook<texts::LyricsSection>()) {
+                usual("lyric", LyricVerse);
+            }
+        }
+        for (const auto& category : m_doc->getOthers()->getArray<others::MarkingCategory>(SCORE_PARTID)) {
+            using enum others::MarkingCategory::CategoryType;
+            if (category->userCreated || !category->textFont) {
+                continue;
+            }
+            switch (category->categoryType) {
+            case TempoMarks: look("tempo", *category->textFont); break;
+            case ExpressiveText: look("expressive", *category->textFont); break;
+            case TechniqueText: look("technique", *category->textFont); break;
+            case RehearsalMarks: look("rehearsal", *category->textFont); break;
+            default: break;
+            }
+        }
+    }
+
+    // The font of the first words that are sung. Lyrics carry their own fonts,
+    // so the document's usual one can be another.
+    template <typename Lyrics>
+    bool lyricLook()
+    {
+        for (const auto& lyrics : m_doc->getTexts()->getArray<Lyrics>()) {
+            bool found = false;
+            for (std::size_t i = 0; i < lyrics->syllables.size() && !found; ++i) {
+                lyrics->iterateStylesForSyllable(i, [&](const std::string& text, const EnigmaStyles& styles) {
+                    found = text.find_first_not_of(" \r\n\t") != std::string::npos;
+                    if (found) {
+                        look("lyric", *styles.font);
+                    }
+                    return !found;
+                });
+            }
+            if (found) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void clefs()

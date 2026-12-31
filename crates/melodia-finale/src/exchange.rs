@@ -86,6 +86,68 @@ exchange! {
         /// Shows transposing instruments as written instead of as they sound.
         written_pitch: bool,
         facing_pages: bool,
+        lines: Lines,
+        texts: TextLooks,
+    }
+    /// The document's thicknesses and distances, in 1/64 EVPU. 0 is not known.
+    struct Lines {
+        staff_line: i64,
+        ledger_line: i64,
+        ledger_extension: i64,
+        stem: i64,
+        stem_length: i64,
+        beam: i64,
+        /// From the top of one beam to the top of the next.
+        beam_step: i64,
+        beam_max_rise: i64,
+        thin_barline: i64,
+        thick_barline: i64,
+        barline_gap: i64,
+        repeat_dot_gap: i64,
+        ending_line: i64,
+        /// Between the middle control points of a slur's two edges.
+        slur_edges: i64,
+        slur_end: i64,
+        tie_edges: i64,
+        tie_end: i64,
+        hairpin: i64,
+        hairpin_opening: i64,
+        /// Octave lines and other lines.
+        shape_line: i64,
+        tuplet_bracket: i64,
+        accidental_gap: i64,
+        dot_gap: i64,
+        note_gap: i64,
+        after_barline: i64,
+        before_barline: i64,
+        /// A note of this length, in 1/1024 of a quarter note, ...
+        reference_edu: i64,
+        /// ... gets this space, ...
+        reference_width: i64,
+        /// ... and one that is twice as long gets this many percent of it.
+        spacing_percent: i64,
+        grace_percent: i64,
+        small_clef_percent: i64,
+    }
+    /// The fonts of words, where they are not music fonts.
+    struct TextLooks {
+        chord: Option<TextLook>,
+        ending: Option<TextLook>,
+        repeat: Option<TextLook>,
+        staff_name: Option<TextLook>,
+        lyric: Option<TextLook>,
+        tempo: Option<TextLook>,
+        expressive: Option<TextLook>,
+        technique: Option<TextLook>,
+        rehearsal: Option<TextLook>,
+    }
+    struct TextLook {
+        font: String,
+        /// In points.
+        size: i64,
+        bold: bool,
+        italic: bool,
+        absolute: bool,
     }
     struct Clef {
         kind: String,
