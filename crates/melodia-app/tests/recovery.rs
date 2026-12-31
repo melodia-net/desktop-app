@@ -132,6 +132,8 @@ fn a_copy_goes_when_the_work_is_given_up() {
     press(&mut window, Modifiers::COMMAND, Key::N);
     assert_eq!(notes_in(&safe), Some(1));
     click(&mut window, "Don’t save");
+    assert_eq!(notes_in(&safe), Some(1), "no new score yet");
+    click(&mut window, "Create");
     assert_eq!(notes_in(&safe), None);
 
     write(&mut window, Key::A);
