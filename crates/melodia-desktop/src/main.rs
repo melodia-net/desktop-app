@@ -14,6 +14,8 @@ impl eframe::App for Desktop {
 }
 
 fn main() -> eframe::Result {
+    // Opens a made-up score to try unfinished parts of the interface with.
+    let proof = std::env::args().any(|argument| argument == "--interface-proof");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Melodia")
@@ -27,12 +29,14 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Melodia",
         options,
-        Box::new(|creation| {
+        Box::new(move |creation| {
             let languages: Vec<String> = sys_locale::get_locales().collect();
-            Ok(Box::new(Desktop(melodia_app::App::new(
-                &creation.egui_ctx,
-                &languages,
-            ))))
+            let start = if proof {
+                melodia_app::App::interface_proof
+            } else {
+                melodia_app::App::new
+            };
+            Ok(Box::new(Desktop(start(&creation.egui_ctx, &languages))))
         }),
     )
 }

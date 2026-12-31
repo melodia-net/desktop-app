@@ -23,12 +23,15 @@ You need [Rust](https://rustup.rs). The right version installs itself.
 
 ```sh
 cargo run                                        # open Melodia
+cargo run -- --interface-proof                   # try unfinished parts of the interface
 cargo test --workspace                           # run the tests
 cargo fmt --all                                  # format
 cargo clippy --workspace --all-targets           # lint
 cargo deny check                                 # licences and crate boundaries
 cargo build -p melodia-web --target wasm32-unknown-unknown
 ```
+
+To see the interface without opening it, `cargo test -p melodia-app --test pictures -- --ignored` saves pictures in `target/pictures`. To check that it still draws fast enough, run `cargo test --release -p melodia-app --test speed -- --ignored --nocapture`.
 
 `cargo deny` is a separate tool: `cargo install cargo-deny --locked`.
 

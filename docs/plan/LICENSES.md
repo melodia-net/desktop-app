@@ -19,6 +19,7 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | wgpu | 31.0.1 | MIT or Apache-2.0 | Yes |
 | kurbo | 0.13.2 | Apache-2.0 or MIT | Yes |
 | krilla (PDF) | 0.8.2 | MIT or Apache-2.0 | Yes |
+| arboard (clipboard) | 3.7.0 | MIT or Apache-2.0 | Yes. On Windows it uses clipboard-win, under the permissive BSL-1.0 |
 | AccessKit | 0.25.2 | MIT or Apache-2.0 | Yes |
 | rfd (file dialogs) | 0.18.0 | MIT | Yes |
 | cpal (sound) | 0.18.2 | Apache-2.0 | Yes, with its notice. ASIO stays off |
@@ -41,6 +42,7 @@ A test project with a dozen of the core libraries type-checked for the web targe
 | --- | --- | --- |
 | Bravura | OFL 1.1 | Reserved name: a modified copy needs another name |
 | Leland | OFL 1.1 | Reserved name |
+| Inter | OFL 1.1 | The interface's own text. In `crates/melodia-app/fonts` |
 | Finale Maestro, Jazz, Broadway, Engraver, Ash, Legacy | OFL 1.1 | Reserved names for most. Source: Fedora's licence review |
 
 The OFL allows bundling with any program, and scores or books made with the fonts have no restrictions. The fonts keep their own licence and cannot be sold by themselves. A display name such as "Finale Maestro" describes the font. Melodia must not suggest that MakeMusic endorses it.

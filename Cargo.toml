@@ -17,7 +17,7 @@ melodia-engrave = { path = "crates/melodia-engrave" }
 melodia-model = { path = "crates/melodia-model" }
 
 console_error_panic_hook = "0.1"
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }
 egui_kittest = "0.38.1"
 fluent-bundle = "0.16"

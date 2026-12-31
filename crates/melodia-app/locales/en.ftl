@@ -1,12 +1,22 @@
 menu-file = File
+menu-document = Document
 menu-view = View
+menu-window = Window
 menu-help = Help
 
 file-exit = Exit
 
 view-zoom-in = Zoom in
 view-zoom-out = Zoom out
+view-actual-size = 100%
 view-fit-page = Fit in window
+view-fit-width = Fit width
+view-next-screen = Next screen
+view-previous-screen = Previous screen
+view-next-page = Next page
+view-previous-page = Previous page
+view-first-page = First page
+view-last-page = Last page
 
 help-about = About Melodia
 
@@ -15,3 +25,137 @@ about-licence = Free and open source, under the MIT licence.
 about-close = Close
 
 page-label = Page { $number } of { $count }
+
+status-page = { $number } of { $count }
+status-zoom = { $percent }%
+
+palette-main = Main Tools
+palette-simple-entry = Simple Entry palette
+palette-move = Move { $palette }
+palette-left = Dock at the left
+palette-right = Dock at the right
+palette-top = Dock at the top
+palette-bottom = Dock at the bottom
+palette-float = Float over the score
+
+tool-selection = Selection
+tool-staff = Staff
+tool-key-signature = Key Signature
+tool-time-signature = Time Signature
+tool-clef = Clef
+tool-measure = Measure
+tool-simple-entry = Simple Entry
+tool-speedy-entry = Speedy Entry
+tool-hyperscribe = HyperScribe
+tool-tuplet = Tuplet
+tool-smart-shape = Smart Shape
+tool-articulation = Articulation
+tool-expression = Expression
+tool-repeat = Repeat
+tool-lyrics = Lyrics
+tool-chord = Chord
+tool-text = Text
+tool-resize = Resize
+tool-page-layout = Page Layout
+tool-hand-grabber = Hand Grabber
+tool-zoom = Zoom
+
+note-double-whole = Double whole note
+note-whole = Whole note
+note-half = Half note
+note-quarter = Quarter note
+note-eighth = Eighth note
+note-sixteenth = 16th note
+note-thirty-second = 32nd note
+note-sixty-fourth = 64th note
+note-dot = Dot
+note-rest = Rest
+note-sharp = Sharp
+note-flat = Flat
+note-natural = Natural
+note-tie = Tie
+note-tuplet = Tuplet note
+note-grace = Grace note
+note-eraser = Eraser
+
+dialog-ok = OK
+dialog-cancel = Cancel
+dialog-apply = Apply
+
+document-options = Document Options…
+document-options-title = Document Options
+options-categories = Categories
+options-units = Units:
+options-reset = Reset all
+options-beams = Beams
+options-fonts = Fonts
+options-spacing = Music Spacing
+
+unit-evpu = EVPUs
+unit-inches = Inches
+unit-centimetres = Centimetres
+unit-points = Points
+unit-picas = Picas
+unit-spaces = Spaces
+
+beams-style = Slope follows
+beams-style-end = End notes
+beams-style-standard = Standard note
+beams-style-extreme = Highest or lowest note
+beams-style-flat = Always flat
+beams-sizes = Sizes
+beams-thickness = Beam thickness
+beams-separation = Distance between beams
+beams-slope = Maximum slope
+beams-broken = Broken beam length
+beams-middle-distance = Distance from middle line
+beams-stem-extension = Extra stem length
+beams-rules = Rules
+beams-eighths-four-four = Beam four eighth notes together in common time
+beams-rests = Include rests when beaming
+beams-over-rests = Extend beams over rests
+beams-half-stems = Show half-stems for beamed rests
+beams-within-space = Allow beams inside a staff space
+beams-grace-notes = Beam grace notes
+beams-split-secondary = Break secondary beams at beats
+beams-across-barlines = Beam across barlines
+
+fonts-elements = Font for each element
+fonts-family = { $element }: font
+fonts-size = { $element }: size
+fonts-music = Notes
+fonts-key = Key signatures
+fonts-clef = Clefs
+fonts-time = Time signatures
+fonts-chord = Chord symbols
+fonts-lyrics = Lyrics
+fonts-staff-names = Staff names
+fonts-measure-numbers = Measure numbers
+fonts-tuplet = Tuplets
+fonts-text = Text blocks
+
+spacing-lengths = Distances
+spacing-min-measure = Minimum measure width
+spacing-max-measure = Maximum measure width
+spacing-min-notes = Minimum between notes
+spacing-min-ties = Minimum with ties
+spacing-before = Space before music
+spacing-after = Space after music
+spacing-ratio = Spacing ratio
+spacing-avoid = Avoid collisions with
+spacing-accidentals = Accidentals
+spacing-articulations = Articulations
+spacing-chords = Chord symbols
+spacing-clefs = Clefs
+spacing-expressions = Expressions
+spacing-hidden = Hidden notes
+spacing-ledger-lines = Ledger lines
+spacing-lyrics = Lyrics
+spacing-notes = Notes and rests
+spacing-seconds = Seconds
+spacing-stems = Stems
+spacing-unisons = Unisons
+spacing-manual = Notes moved by hand
+spacing-manual-clear = Clear
+spacing-manual-ignore = Ignore
+spacing-manual-keep = Take into account

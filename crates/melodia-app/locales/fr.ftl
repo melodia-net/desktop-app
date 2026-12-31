@@ -1,12 +1,22 @@
 menu-file = Fichier
+menu-document = Document
 menu-view = Affichage
+menu-window = Fenêtre
 menu-help = Aide
 
 file-exit = Quitter
 
 view-zoom-in = Zoom avant
 view-zoom-out = Zoom arrière
+view-actual-size = 100 %
 view-fit-page = Ajuster à la fenêtre
+view-fit-width = Ajuster à la largeur
+view-next-screen = Écran suivant
+view-previous-screen = Écran précédent
+view-next-page = Page suivante
+view-previous-page = Page précédente
+view-first-page = Première page
+view-last-page = Dernière page
 
 help-about = À propos de Melodia
 
@@ -15,3 +25,137 @@ about-licence = Libre et open source, sous licence MIT.
 about-close = Fermer
 
 page-label = Page { $number } sur { $count }
+
+status-page = { $number } sur { $count }
+status-zoom = { $percent } %
+
+palette-main = Outils principaux
+palette-simple-entry = Palette de saisie simple
+palette-move = Déplacer { $palette }
+palette-left = Ancrer à gauche
+palette-right = Ancrer à droite
+palette-top = Ancrer en haut
+palette-bottom = Ancrer en bas
+palette-float = Flotter sur la partition
+
+tool-selection = Sélection
+tool-staff = Portée
+tool-key-signature = Armure
+tool-time-signature = Chiffrage de mesure
+tool-clef = Clé
+tool-measure = Mesure
+tool-simple-entry = Saisie simple
+tool-speedy-entry = Saisie rapide
+tool-hyperscribe = HyperScribe
+tool-tuplet = N-olet
+tool-smart-shape = Formes intelligentes
+tool-articulation = Articulation
+tool-expression = Expression
+tool-repeat = Reprise
+tool-lyrics = Paroles
+tool-chord = Accord
+tool-text = Texte
+tool-resize = Taille
+tool-page-layout = Mise en page
+tool-hand-grabber = Main
+tool-zoom = Zoom
+
+note-double-whole = Carrée
+note-whole = Ronde
+note-half = Blanche
+note-quarter = Noire
+note-eighth = Croche
+note-sixteenth = Double croche
+note-thirty-second = Triple croche
+note-sixty-fourth = Quadruple croche
+note-dot = Point
+note-rest = Silence
+note-sharp = Dièse
+note-flat = Bémol
+note-natural = Bécarre
+note-tie = Liaison de prolongation
+note-tuplet = Note de n-olet
+note-grace = Appoggiature
+note-eraser = Gomme
+
+dialog-ok = OK
+dialog-cancel = Annuler
+dialog-apply = Appliquer
+
+document-options = Options du document…
+document-options-title = Options du document
+options-categories = Catégories
+options-units = Unités :
+options-reset = Tout réinitialiser
+options-beams = Ligatures
+options-fonts = Polices
+options-spacing = Espacement musical
+
+unit-evpu = EVPU
+unit-inches = Pouces
+unit-centimetres = Centimètres
+unit-points = Points
+unit-picas = Picas
+unit-spaces = Interlignes
+
+beams-style = La pente suit
+beams-style-end = Les notes extrêmes
+beams-style-standard = La note standard
+beams-style-extreme = La note la plus haute ou basse
+beams-style-flat = Toujours horizontale
+beams-sizes = Dimensions
+beams-thickness = Épaisseur
+beams-separation = Distance entre ligatures
+beams-slope = Pente maximale
+beams-broken = Longueur des tronçons
+beams-middle-distance = Distance de la ligne médiane
+beams-stem-extension = Allongement des hampes
+beams-rules = Règles
+beams-eighths-four-four = Grouper quatre croches en mesure à 4/4
+beams-rests = Inclure les silences
+beams-over-rests = Prolonger au-dessus des silences
+beams-half-stems = Demi-hampes sur les silences
+beams-within-space = Autoriser dans un interligne
+beams-grace-notes = Ligaturer les appoggiatures
+beams-split-secondary = Couper les ligatures secondaires aux temps
+beams-across-barlines = Ligaturer par-dessus les barres
+
+fonts-elements = Police de chaque élément
+fonts-family = { $element } : police
+fonts-size = { $element } : taille
+fonts-music = Notes
+fonts-key = Armures
+fonts-clef = Clés
+fonts-time = Chiffrages
+fonts-chord = Accords
+fonts-lyrics = Paroles
+fonts-staff-names = Noms de portées
+fonts-measure-numbers = Numéros de mesure
+fonts-tuplet = N-olets
+fonts-text = Blocs de texte
+
+spacing-lengths = Distances
+spacing-min-measure = Largeur minimale de mesure
+spacing-max-measure = Largeur maximale de mesure
+spacing-min-notes = Minimum entre les notes
+spacing-min-ties = Minimum avec liaisons
+spacing-before = Espace avant la musique
+spacing-after = Espace après la musique
+spacing-ratio = Rapport d’espacement
+spacing-avoid = Éviter les collisions avec
+spacing-accidentals = Altérations
+spacing-articulations = Articulations
+spacing-chords = Accords chiffrés
+spacing-clefs = Clés
+spacing-expressions = Expressions
+spacing-hidden = Notes cachées
+spacing-ledger-lines = Lignes supplémentaires
+spacing-lyrics = Paroles
+spacing-notes = Notes et silences
+spacing-seconds = Secondes
+spacing-stems = Hampes
+spacing-unisons = Unissons
+spacing-manual = Notes déplacées à la main
+spacing-manual-clear = Effacer
+spacing-manual-ignore = Ignorer
+spacing-manual-keep = Prendre en compte

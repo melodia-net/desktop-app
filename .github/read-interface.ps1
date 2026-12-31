@@ -1,0 +1,97 @@
+# Opens the interface proof and uses it through UI Automation, which is what
+# Narrator and other Windows screen readers read. Then types accented letters
+# on a French keyboard.
+param([Parameter(Mandatory)] [string] $Program)
+$ErrorActionPreference = 'Stop'
+
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -Namespace Melodia -Name Keyboard -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern System.IntPtr LoadKeyboardLayout(string layout, uint flags);
+[DllImport("user32.dll")]
+public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
+[DllImport("user32.dll")]
+public static extern bool SetForegroundWindow(System.IntPtr window);
+[DllImport("user32.dll")]
+public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+'@
+
+$automation = [System.Windows.Automation.AutomationElement]
+$scope = [System.Windows.Automation.TreeScope]::Descendants
+
+# Finds a control by its name, waiting for it to appear.
+function Find-Control([string] $Name, [string] $Type = 'Button') {
+    $condition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new($automation::NameProperty, $Name),
+        [System.Windows.Automation.PropertyCondition]::new(
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$Type))
+    foreach ($try in 1..40) {
+        $found = $window.FindFirst($scope, $condition)
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 250
+    }
+    Write-Host 'What there is:'
+    $all = [System.Windows.Automation.Condition]::TrueCondition
+    $window.FindAll($scope, $all) | ForEach-Object {
+        Write-Host "  $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'"
+    }
+    throw "No $Type called '$Name'"
+}
+
+function Get-Text($Field) {
+    $Field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+}
+
+# Presses keys by their code, as a keyboard does.
+function Send-Key([byte[]] $Codes) {
+    foreach ($code in $Codes) { [Melodia.Keyboard]::keybd_event($code, 0, 0, [UIntPtr]::Zero) }
+    [array]::Reverse($Codes)
+    foreach ($code in $Codes) { [Melodia.Keyboard]::keybd_event($code, 0, 2, [UIntPtr]::Zero) }
+    Start-Sleep -Milliseconds 200
+}
+
+$melodia = Start-Process -FilePath $Program -ArgumentList '--interface-proof' -PassThru
+try {
+    $deadline = (Get-Date).AddSeconds(60)
+    while ($melodia.MainWindowTitle -ne 'Melodia') {
+        if ($melodia.HasExited) { throw "Melodia stopped with code $($melodia.ExitCode)" }
+        if ((Get-Date) -gt $deadline) { throw 'No Melodia window after 60 seconds' }
+        Start-Sleep -Milliseconds 500
+        $melodia.Refresh()
+    }
+    $window = $automation::FromHandle($melodia.MainWindowHandle)
+
+    # A palette button says its name and whether it is on, and can be pressed.
+    $staff = Find-Control 'Staff'
+    $toggle = $staff.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($toggle.Current.ToggleState -ne 'Off') { throw 'The Staff tool starts switched on' }
+    $toggle.Toggle()
+    Start-Sleep -Seconds 1
+    if ($toggle.Current.ToggleState -ne 'On') { throw 'The Staff tool did not switch on' }
+    Write-Host 'A tool can be found, read and picked'
+
+    # Ctrl+Alt+A opens Document Options.
+    [void] [Melodia.Keyboard]::SetForegroundWindow($melodia.MainWindowHandle)
+    Start-Sleep -Seconds 1
+    Send-Key 0x11, 0x12, 0x41
+    $fonts = Find-Control 'Fonts'
+    $fonts.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $field = Find-Control 'Lyrics: font' 'Edit'
+    Write-Host "The dialog opens, and its fields have names and values: '$(Get-Text $field)'"
+
+    # é has its own key on a French keyboard. ê needs the dead key ^ first.
+    $french = [Melodia.Keyboard]::LoadKeyboardLayout('0000040C', 1)
+    [void] [Melodia.Keyboard]::PostMessage($melodia.MainWindowHandle, 0x50, [IntPtr]::Zero, $french)
+    $field.SetFocus()
+    Start-Sleep -Seconds 1
+    Send-Key 0x11, 0x41
+    Send-Key 0x32
+    Send-Key 0xDD
+    Send-Key 0x45
+    Start-Sleep -Seconds 1
+    $typed = Get-Text $field
+    if ($typed -cne "$([char] 0xE9)$([char] 0xEA)") { throw "Typed é and ê, but the field has '$typed'" }
+    Write-Host 'Accented letters arrive'
+} finally {
+    if (-not $melodia.HasExited) { $melodia.Kill() }
+}
