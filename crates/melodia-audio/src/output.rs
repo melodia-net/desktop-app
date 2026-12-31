@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, OutputCallbackInfo, SampleFormat, SizedSample};
+use melodia_play::Event;
 
 use crate::clock::Clock;
 use crate::limiter::Limiter;
@@ -13,6 +14,8 @@ use crate::player::Player;
 const FRAMES: usize = 1024;
 /// More commands than anyone gives between two moments of sound.
 const COMMANDS: usize = 32;
+/// More keys than two hands press and release in that time.
+const TOUCHES: usize = 256;
 /// Seconds over which a replaced performance fades away.
 const FADE: f32 = 0.05;
 /// How long the sound may stay away after a problem.
@@ -37,6 +40,8 @@ struct Health {
 pub(crate) struct Output {
     pub(crate) rate: u32,
     commands: rtrb::Producer<Command>,
+    /// Takes what someone plays by hand straight to the sound thread.
+    hands: Option<rtrb::Producer<Event>>,
     sent: u32,
     /// Players that are no longer needed. Giving their memory back takes too
     /// long for the sound thread.
@@ -57,8 +62,9 @@ impl Output {
         let rate = config.sample_rate();
         let (commands, incoming) = rtrb::RingBuffer::new(COMMANDS);
         let (outgoing, bin) = rtrb::RingBuffer::new(COMMANDS);
+        let (hands, touched) = rtrb::RingBuffer::new(TOUCHES);
         clock.set_handled(0);
-        let source = Source::new(incoming, outgoing, clock.clone(), rate);
+        let source = Source::new(incoming, touched, outgoing, clock.clone(), rate);
         let health = Arc::new(Health::default());
         let start = match config.sample_format() {
             SampleFormat::F64 => start::<f64>,
@@ -76,12 +82,18 @@ impl Output {
         Ok(Self {
             rate,
             commands,
+            hands: Some(hands),
             sent: 0,
             bin,
             health,
             troubled_since: None,
             _stream: stream,
         })
+    }
+
+    /// The way to the sound thread for someone who plays by hand.
+    pub(crate) fn take_hands(&mut self) -> Option<rtrb::Producer<Event>> {
+        self.hands.take()
     }
 
     /// Passes a command on. It is lost if the sound card has stopped asking for
@@ -158,6 +170,7 @@ fn to_u32(number: usize) -> u32 {
 /// What the sound thread owns.
 struct Source {
     commands: rtrb::Consumer<Command>,
+    touched: rtrb::Consumer<Event>,
     handled: u32,
     bin: rtrb::Producer<Box<Player>>,
     clock: Arc<Clock>,
@@ -178,6 +191,7 @@ struct Source {
 impl Source {
     fn new(
         commands: rtrb::Consumer<Command>,
+        touched: rtrb::Consumer<Event>,
         bin: rtrb::Producer<Box<Player>>,
         clock: Arc<Clock>,
         rate: u32,
@@ -185,6 +199,7 @@ impl Source {
         let silence = || vec![0.0; FRAMES];
         Self {
             commands,
+            touched,
             handled: 0,
             bin,
             clock,
@@ -213,6 +228,12 @@ impl Source {
             self.handle(command);
             self.handled = self.handled.wrapping_add(1);
             changed = true;
+        }
+        // Without a player yet, the keys wait for it.
+        if let Some(player) = &mut self.player {
+            while let Ok(event) = self.touched.pop() {
+                player.touch(event);
+            }
         }
         let before = self
             .player
@@ -347,7 +368,8 @@ mod tests {
         let clock = Arc::new(Clock::new());
         let (mut commands, incoming) = rtrb::RingBuffer::new(COMMANDS);
         let (outgoing, mut bin) = rtrb::RingBuffer::new(COMMANDS);
-        let mut source = Source::new(incoming, outgoing, clock.clone(), RATE);
+        let (_hands, touched) = rtrb::RingBuffer::new(TOUCHES);
+        let mut source = Source::new(incoming, touched, outgoing, clock.clone(), RATE);
         // A tenth of a second, in stereo.
         let mut data = vec![0.0_f32; 9600];
         let fill = |source: &mut Source, data: &mut [f32]| source.fill(data, 2, Duration::ZERO);
