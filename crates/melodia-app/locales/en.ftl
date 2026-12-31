@@ -5,6 +5,7 @@ menu-view = View
 menu-window = Window
 menu-help = Help
 
+file-new = New
 file-open = Open…
 file-recent = Open recent
 file-save = Save
@@ -13,6 +14,8 @@ file-export-musicxml = Export as MusicXML…
 file-info = File Info…
 file-exit = Exit
 
+edit-undo = Undo
+edit-redo = Redo
 edit-preferences = Preferences…
 
 view-scroll = Scroll View
@@ -61,10 +64,12 @@ key-page-down = Page Down
 key-home = Home
 key-end = End
 
+status-layer = Layer { $number }
 status-page = { $number } of { $count }
 status-zoom = { $percent }%
 status-opening = Opening { $name }…
 
+hint-simple-entry = Simple Entry: A to G write notes, 0 a rest, the number keypad picks the length. Or click on a staff.
 hint-hand-grabber = Hand Grabber: drag to move the page
 hint-zoom = Zoom: click to zoom in, Ctrl+click to zoom out
 
@@ -72,6 +77,15 @@ ask-zoom-title = Zoom
 ask-zoom = Percent:
 ask-page-title = Go to page
 ask-page = Page:
+
+refusal-gone = This is no longer in the score.
+refusal-too-long = There is no room for this in the measure.
+refusal-out-of-range = This note is too high or too low.
+refusal-not-possible = That does not work here.
+
+ask-save-title = Save changes?
+ask-save = The changes to “{ $name }” are not saved yet. Without saving, they are lost.
+ask-save-new = This new score is not saved yet. Without saving, it is lost.
 
 open-scores = Scores
 open-failed-title = This file did not open
@@ -215,6 +229,8 @@ note-grace = Grace note
 note-eraser = Eraser
 
 dialog-ok = OK
+dialog-save = Save
+dialog-discard = Don’t save
 dialog-cancel = Cancel
 dialog-apply = Apply
 dialog-close = Close

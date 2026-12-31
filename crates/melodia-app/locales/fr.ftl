@@ -5,6 +5,7 @@ menu-view = Affichage
 menu-window = Fenêtre
 menu-help = Aide
 
+file-new = Nouveau
 file-open = Ouvrir…
 file-recent = Ouvrir un fichier récent
 file-save = Enregistrer
@@ -13,6 +14,8 @@ file-export-musicxml = Exporter en MusicXML…
 file-info = Informations sur le fichier…
 file-exit = Quitter
 
+edit-undo = Annuler
+edit-redo = Rétablir
 edit-preferences = Préférences…
 
 view-scroll = Vue déroulante
@@ -61,10 +64,12 @@ key-page-down = Pg suiv.
 key-home = Début
 key-end = Fin
 
+status-layer = Calque { $number }
 status-page = { $number } sur { $count }
 status-zoom = { $percent } %
 status-opening = Ouverture de { $name }…
 
+hint-simple-entry = Saisie simple : A à G écrivent les notes, 0 un silence, le pavé numérique choisit la durée. Ou cliquer sur une portée.
 hint-hand-grabber = Main : glisser pour déplacer la page
 hint-zoom = Zoom : cliquer pour agrandir, Ctrl+clic pour réduire
 
@@ -72,6 +77,15 @@ ask-zoom-title = Zoom
 ask-zoom = Pourcentage :
 ask-page-title = Aller à la page
 ask-page = Page :
+
+refusal-gone = Cet élément n’est plus dans la partition.
+refusal-too-long = Il n’y a plus de place pour cela dans la mesure.
+refusal-out-of-range = Cette note est trop haute ou trop basse.
+refusal-not-possible = Cela n’est pas possible ici.
+
+ask-save-title = Enregistrer les modifications ?
+ask-save = Les modifications de « { $name } » ne sont pas encore enregistrées. Sans enregistrement, elles seront perdues.
+ask-save-new = Cette nouvelle partition n’est pas encore enregistrée. Sans enregistrement, elle sera perdue.
 
 open-scores = Partitions
 open-failed-title = Ce fichier ne s’est pas ouvert
@@ -215,6 +229,8 @@ note-grace = Appoggiature
 note-eraser = Gomme
 
 dialog-ok = OK
+dialog-save = Enregistrer
+dialog-discard = Ne pas enregistrer
 dialog-cancel = Annuler
 dialog-apply = Appliquer
 dialog-close = Fermer

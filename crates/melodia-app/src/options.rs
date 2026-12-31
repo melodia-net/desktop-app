@@ -178,7 +178,7 @@ impl OptionsDialog {
             Some(Button::Ok) => self.close(true),
             Some(Button::Cancel) => self.close(false),
             Some(Button::Apply) => self.settings = self.draft.clone(),
-            None => {}
+            _ => {}
         }
     }
 

@@ -215,6 +215,38 @@ impl KeySignature {
         Alteration::semitones(i8::try_from(semitones).unwrap_or(0))
     }
 
+    /// Writes a MIDI key as it is most often written in this key. In C, that is
+    /// F and C and G sharp, and B and E flat. A minor key writes its raised
+    /// seventh step in the same way.
+    #[must_use]
+    pub fn spell(self, key: u8) -> Pitch {
+        let key = i32::from(key);
+        // Twelve places in the circle of fifths hold each key of an octave
+        // once: the seven notes of the scale, two below and three above.
+        let lowest = i32::from(self.fifths) - 3;
+        // Seven semitones are one place.
+        let place = lowest + (key * 7 - lowest).rem_euclid(12);
+        let alteration = (place + 1).div_euclid(7);
+        let index = usize::try_from(place - alteration * 7 + 1).unwrap_or(0);
+        let step = [
+            Step::F,
+            Step::C,
+            Step::G,
+            Step::D,
+            Step::A,
+            Step::E,
+            Step::B,
+        ][index];
+        // B sharp and C flat belong to the octave of their step.
+        let octave = (key - step.semitones() - alteration).div_euclid(12) - 1;
+        let narrow = |number: i32| i8::try_from(number).unwrap_or(0);
+        Pitch::new(
+            step,
+            Alteration::semitones(narrow(alteration)),
+            narrow(octave),
+        )
+    }
+
     /// The key moved by an interval, as an instrument in B flat reads it.
     /// Keys beyond seven sharps or flats become their simpler equivalent.
     #[must_use]
@@ -242,6 +274,42 @@ mod tests {
         steps: 1,
         semitones: 2,
     };
+
+    #[test]
+    fn keys_are_written_as_usual() {
+        let written = |fifths, keys: [u8; 12]| {
+            let key = KeySignature {
+                fifths,
+                mode: Mode::Major,
+            };
+            let names = keys.map(|midi| {
+                let pitch = key.spell(midi);
+                assert_eq!(pitch.midi_quarter_tones(), i32::from(midi) * 2);
+                let sign = match pitch.alteration.in_quarter_tones() {
+                    -4 => "bb",
+                    -2 => "b",
+                    0 => "",
+                    2 => "#",
+                    _ => "x",
+                };
+                format!("{:?}{sign}{}", pitch.step, pitch.octave)
+            });
+            names.join(" ")
+        };
+        let octave = std::array::from_fn(|key| 60 + u8::try_from(key).unwrap());
+        let c = "C4 C#4 D4 Eb4 E4 F4 F#4 G4 G#4 A4 Bb4 B4";
+        assert_eq!(written(0, octave), c);
+        let e_flat = "C4 Db4 D4 Eb4 E4 F4 Gb4 G4 Ab4 A4 Bb4 B4";
+        assert_eq!(written(-3, octave), e_flat);
+        let f_sharp = "B#3 C#4 Cx4 D#4 E4 E#4 F#4 Fx4 G#4 A4 A#4 B4";
+        assert_eq!(written(6, octave), f_sharp);
+        for fifths in -7..=7 {
+            written(
+                fifths,
+                std::array::from_fn(|key| u8::try_from(key).unwrap() * 11),
+            );
+        }
+    }
 
     #[test]
     fn middle_c_is_midi_key_60() {

@@ -33,7 +33,7 @@ pub(crate) fn find(pages: &[Page], heard: &Heard) -> Option<Line> {
         let area = content.measures.iter().find(is_here)?;
         Some(Line {
             page,
-            x: across(area, heard),
+            x: across(area, heard.place.at, heard.length),
             top: area.top_left.y.to_inches(),
             bottom: area.bottom_right.y.to_inches(),
         })
@@ -41,8 +41,7 @@ pub(crate) fn find(pages: &[Page], heard: &Heard) -> Option<Line> {
 }
 
 /// Moves evenly from each note to the next, and to the end of the measure.
-fn across(area: &MeasureArea, heard: &Heard) -> f64 {
-    let at = heard.place.at;
+pub(crate) fn across(area: &MeasureArea, at: Fraction, length: Fraction) -> f64 {
     let next = area.moments.partition_point(|(time, _)| *time <= at);
     let first = area.moments.first();
     let (from, left) = match next.checked_sub(1) {
@@ -50,7 +49,7 @@ fn across(area: &MeasureArea, heard: &Heard) -> f64 {
         // Before the first note, wait at it. Clefs and keys take no time.
         None => (Fraction::ZERO, first.map_or(area.top_left.x, |(_, x)| *x)),
     };
-    let end = (heard.length, area.bottom_right.x);
+    let end = (length, area.bottom_right.x);
     let (to, right) = area.moments.get(next).copied().unwrap_or(end);
     let (left, right) = (left.to_inches(), right.to_inches());
     let whole = (to - from).to_f64();

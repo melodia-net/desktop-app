@@ -2130,6 +2130,7 @@ dependencies = [
  "kurbo",
  "lyon_tessellation",
  "melodia-audio",
+ "melodia-edit",
  "melodia-engrave",
  "melodia-formats",
  "melodia-model",
@@ -2227,6 +2228,10 @@ dependencies = [
 [[package]]
 name = "melodia-midi"
 version = "0.0.0"
+dependencies = [
+ "midir",
+ "web-time",
+]
 
 [[package]]
 name = "melodia-model"

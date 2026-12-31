@@ -2,10 +2,12 @@ use melodia_model::NoteValue::{Eighth, Half, Quarter, Whole};
 use melodia_model::{
     Alteration, Anchor, Barline, Clef, Document, Duration, Ending, EntryId, Fraction, Grace,
     Interval, KeyChange, KeySignature, Line, LineKind, LineStyle, MeasureId, Mode, NoteId,
-    NoteValue, Pitch, Placement, Step, Tie, TimeSignature, Tuplet, timed,
+    NoteValue, Pitch, Placement, StemDirection, Step, Tie, TimeSignature, Tuplet, timed,
 };
 
 use super::*;
+
+mod simple;
 
 /// A score of one staff with four measures, which starts with some music.
 ///

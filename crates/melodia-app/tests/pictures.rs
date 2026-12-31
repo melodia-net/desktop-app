@@ -72,6 +72,42 @@ fn pictures() {
         window.run();
         window.key_press_modifiers(Modifiers::COMMAND, Key::CloseBracket);
     });
+    let writing = Picture {
+        name: "writing",
+        ..quartet
+    };
+    take(&writing, |window| {
+        window.get_by_label("Simple Entry").click();
+        window.run();
+        for key in [
+            Key::C,
+            Key::Num3,
+            Key::Num3,
+            Key::E,
+            Key::Equals,
+            Key::ArrowUp,
+            Key::ArrowUp,
+            Key::ArrowUp,
+        ] {
+            window.key_press(key);
+            window.run();
+        }
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
+        window.run();
+        window.hover_at(egui::pos2(430.0, 200.0));
+    });
+    let unsaved = Picture {
+        name: "unsaved-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&unsaved, |window| {
+        window.get_by_label("Noire").click();
+        window.run();
+        window.key_press(Key::A);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::N);
+    });
     let strip = Picture {
         name: "quartet-scroll-view",
         theme: Theme::Dark,

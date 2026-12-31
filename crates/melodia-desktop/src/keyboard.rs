@@ -5,13 +5,17 @@
 //! without a name, and egui then goes by where the key would be on an American
 //! keyboard. There, A is Q. So the key gets back the name printed on it before
 //! egui sees it.
+//!
+//! egui does not say whether a digit comes from the numeric keypad either, where
+//! Finale has the note lengths. Those keys get the names that
+//! `melodia_app::KEYPAD` gives them. They still type their digits.
 
 use eframe::{EframeWinitApplication, UserEvent};
 use winit::{
     application::ApplicationHandler,
     event::{DeviceEvent, DeviceId, StartCause, WindowEvent},
     event_loop::ActiveEventLoop,
-    keyboard::Key,
+    keyboard::{Key, KeyCode, KeyLocation, NamedKey, PhysicalKey},
     platform::modifier_supplement::KeyEventExtModifierSupplement as _,
     window::WindowId,
 };
@@ -25,6 +29,14 @@ impl ApplicationHandler<UserEvent> for NamedKeys<'_> {
             && matches!(key.logical_key, Key::Unidentified(_))
         {
             key.logical_key = key.key_without_modifiers();
+        }
+        if let WindowEvent::KeyboardInput { event: key, .. } = &mut event
+            && key.location == KeyLocation::Numpad
+            && let PhysicalKey::Code(place) = key.physical_key
+            && let Key::Character(_) = &key.logical_key
+            && let Some(name) = on_keypad(place)
+        {
+            key.logical_key = Key::Named(name);
         }
         self.0.window_event(on, window, event);
     }
@@ -60,4 +72,28 @@ impl ApplicationHandler<UserEvent> for NamedKeys<'_> {
     fn memory_warning(&mut self, on: &ActiveEventLoop) {
         self.0.memory_warning(on);
     }
+}
+
+/// The name for a key of the numeric keypad, in the order of
+/// `melodia_app::KEYPAD_CHARACTERS`. By its place, because the one for decimals
+/// types a comma or a point.
+fn on_keypad(place: KeyCode) -> Option<NamedKey> {
+    Some(match place {
+        KeyCode::Numpad0 => NamedKey::F21,
+        KeyCode::Numpad1 => NamedKey::F22,
+        KeyCode::Numpad2 => NamedKey::F23,
+        KeyCode::Numpad3 => NamedKey::F24,
+        KeyCode::Numpad4 => NamedKey::F25,
+        KeyCode::Numpad5 => NamedKey::F26,
+        KeyCode::Numpad6 => NamedKey::F27,
+        KeyCode::Numpad7 => NamedKey::F28,
+        KeyCode::Numpad8 => NamedKey::F29,
+        KeyCode::Numpad9 => NamedKey::F30,
+        KeyCode::NumpadAdd => NamedKey::F31,
+        KeyCode::NumpadSubtract => NamedKey::F32,
+        KeyCode::NumpadMultiply => NamedKey::F33,
+        KeyCode::NumpadDivide => NamedKey::F34,
+        KeyCode::NumpadDecimal | KeyCode::NumpadComma => NamedKey::F35,
+        _ => return None,
+    })
 }

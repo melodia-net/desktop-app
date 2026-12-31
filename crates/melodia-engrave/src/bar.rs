@@ -4,14 +4,15 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use melodia_model::{
-    Anchor, Beam, Clef, ClefChange, Document, Engraving, Entry, EntryId, Fraction, KeySignature,
-    Layout, Length, Line, LineKind, MeasureId, Note, NoteId, NoteValue, Piece, Pitch, StaffId,
-    TimeSignature, TimedEntry, timed,
+    Anchor, Beam, Clef, ClefChange, Document, Engraving, Entry, EntryId, Fraction, Interval,
+    KeySignature, Layout, Length, Line, LineKind, MeasureId, Note, NoteId, NoteValue, Piece, Pitch,
+    StaffAttributes, StaffId, TimeSignature, TimedEntry, timed,
 };
 
 use crate::chord::{self, Chord, Head};
 use crate::ink::{Rect, sp, symbol_box, y_of};
 use crate::lyrics::{self, Song};
+use crate::quick::QuickMap;
 
 /// What does not change while a piece is laid out.
 pub(crate) struct Context<'a> {
@@ -21,20 +22,32 @@ pub(crate) struct Context<'a> {
     /// The staves that this layout shows, from the top.
     pub(crate) staves: Vec<StaffId>,
     /// What each tied note leads to.
-    pub(crate) ties: HashMap<NoteId, NoteId>,
+    pub(crate) ties: QuickMap<NoteId, NoteId>,
     /// The earlier notes that notes are tied to.
-    pub(crate) tied: HashMap<NoteId, NoteId>,
+    pub(crate) tied: QuickMap<NoteId, NoteId>,
     /// The staff and the time of every entry.
-    pub(crate) entries: HashMap<EntryId, (StaffId, Fraction)>,
+    pub(crate) entries: QuickMap<EntryId, (StaffId, Fraction)>,
     /// The staff that shows an entry, when that is not its own.
-    pub(crate) shown: HashMap<EntryId, StaffId>,
+    pub(crate) shown: QuickMap<EntryId, StaffId>,
     /// When each measure starts.
     pub(crate) starts: Vec<Fraction>,
-    measures: HashMap<MeasureId, usize>,
+    measures: QuickMap<MeasureId, usize>,
     /// The lines whose two ends are in the piece.
     pub(crate) lines: Vec<PlacedLine<'a>>,
     pub(crate) song: Song,
     octaves: Vec<OctaveLine>,
+    /// How each staff is written in each measure.
+    written: Vec<Vec<Written<'a>>>,
+}
+
+/// How a staff is written in a measure.
+#[derive(Clone, Copy)]
+struct Written<'a> {
+    /// From sounding to written notes.
+    transposition: Interval,
+    /// The written key.
+    key: KeySignature,
+    time: Option<&'a TimeSignature>,
 }
 
 /// A line and when it starts and ends, from the start of the piece.
@@ -69,10 +82,10 @@ impl<'a> Context<'a> {
             piece,
             layout,
             staves,
-            ties: HashMap::new(),
-            tied: HashMap::new(),
-            shown: HashMap::new(),
-            entries: HashMap::new(),
+            ties: QuickMap::default(),
+            tied: QuickMap::default(),
+            shown: QuickMap::default(),
+            entries: QuickMap::default(),
             starts,
             measures: (0..)
                 .zip(&piece.measures)
@@ -81,7 +94,9 @@ impl<'a> Context<'a> {
             lines: Vec::new(),
             song,
             octaves: Vec::new(),
+            written: Vec::new(),
         };
+        context.written = context.follow_staves();
         context.index();
         context
     }
@@ -111,9 +126,9 @@ impl<'a> Context<'a> {
     /// Finds what every tie leads to, and where lines are.
     fn index(&mut self) {
         type Place = (StaffId, Pitch, Fraction);
-        let mut notes: HashMap<Place, NoteId> = HashMap::new();
+        let mut notes: QuickMap<Place, NoteId> = QuickMap::default();
         let mut waiting: Vec<(NoteId, Place)> = Vec::new();
-        let mut entries: HashMap<EntryId, (StaffId, Fraction)> = HashMap::new();
+        let mut entries: QuickMap<EntryId, (StaffId, Fraction)> = QuickMap::default();
         for (measure, &start) in self.piece.measures.iter().zip(&self.starts) {
             for (&staff, music) in &measure.music {
                 for (at, passage) in music.layers.iter().flat_map(|layer| layer.passages()) {
@@ -177,6 +192,95 @@ impl<'a> Context<'a> {
         self.entries = entries;
     }
 
+    /// Follows the keys and times of every staff.
+    fn follow_staves(&self) -> Vec<Vec<Written<'a>>> {
+        let measures = &self.piece.measures;
+        let staves = self.staves.iter().enumerate();
+        staves
+            .map(|(index, id)| {
+                let is_plain = self
+                    .piece
+                    .staff(*id)
+                    .is_none_or(|own| own.styles.is_empty());
+                let usual = self.transposition(index, 0);
+                // What belongs to a single staff goes before the rest.
+                let (mut key, mut own_key) = (None, None);
+                let (mut time, mut own_time) = (None, None);
+                let measures = measures.iter().enumerate();
+                measures
+                    .map(|(measure, own)| {
+                        let music = own.music.get(id);
+                        key = own.key.or(key);
+                        own_key = music.and_then(|music| music.key).or(own_key);
+                        time = own.time.as_ref().or(time);
+                        own_time = music.and_then(|music| music.time.as_ref()).or(own_time);
+                        let transposition = if is_plain {
+                            usual
+                        } else {
+                            self.transposition(index, measure)
+                        };
+                        let key = own_key.or(key).unwrap_or_default().key;
+                        Written {
+                            transposition,
+                            key: key.transposed(transposition),
+                            time: own_time.or(time),
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn transposition(&self, staff: usize, measure: usize) -> Interval {
+        if self.layout.concert_pitch {
+            return Interval::UNISON;
+        }
+        let instrument = || self.piece.instrument_of(self.staves[staff]);
+        self.attributes(staff, measure)
+            .transposition
+            .or_else(|| Some(instrument()?.transposition))
+            .unwrap_or_default()
+    }
+
+    /// How a staff looks at the start of a measure. Like
+    /// [`Piece::attributes_at`], but quick.
+    pub(crate) fn attributes(&self, staff: usize, measure: usize) -> StaffAttributes {
+        let own = self.staves.get(staff).and_then(|&id| self.piece.staff(id));
+        let Some(own) = own else {
+            return StaffAttributes::default();
+        };
+        let mut attributes = own.attributes.clone();
+        let now = (measure, Fraction::ZERO);
+        for region in &own.styles {
+            let place = |(id, at)| Some((self.measure_index(id)?, at));
+            let started = place(region.start).is_some_and(|start| start <= now);
+            let ended = place(region.end).is_none_or(|end| end <= now);
+            let mut known = self.document.styles.staff_styles.iter();
+            if started
+                && !ended
+                && let Some(style) = known.find(|style| style.id == region.style)
+            {
+                style.changes.apply(&mut attributes);
+            }
+        }
+        attributes
+    }
+
+    fn written(&self, staff: StaffId, measure: usize) -> Option<&Written<'a>> {
+        self.written.get(self.staff_index(staff)?)?.get(measure)
+    }
+
+    /// The time signature of a staff in a measure.
+    pub(crate) fn time_at(&self, staff: StaffId, measure: usize) -> TimeSignature {
+        let time = self.written(staff, measure).and_then(|own| own.time);
+        time.cloned().unwrap_or_default()
+    }
+
+    /// How long a measure is.
+    pub(crate) fn measure_length(&self, measure: usize) -> Fraction {
+        self.starts[measure + 1] - self.starts[measure]
+    }
+
     fn octaves_at(&self, staff: StaffId, at: Fraction) -> i32 {
         let covers = |line: &&OctaveLine| {
             line.staff == staff && line.from <= at && (at < line.to || (line.last && at == line.to))
@@ -225,7 +329,7 @@ struct Voice {
 pub(crate) struct BarStaff<'a> {
     pub(crate) id: StaffId,
     /// From sounding to written notes.
-    pub(crate) transposition: melodia_model::Interval,
+    pub(crate) transposition: Interval,
     pub(crate) chords: Vec<Chord<'a>>,
     /// Groups of beamed chords, as places in `chords`.
     pub(crate) beams: Vec<Vec<usize>>,
@@ -241,14 +345,25 @@ pub(crate) struct BarStaff<'a> {
 }
 
 /// What a staff is in at the end of a measure.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StaffState {
     pub(crate) clef: Clef,
     pub(crate) key: Option<KeySignature>,
 }
 
+impl StaffState {
+    /// Goes on to the end of a measure.
+    pub(crate) fn follow(&mut self, context: &Context<'_>, index: usize, staff: StaffId) {
+        self.key = context.written(staff, index).map(|own| own.key);
+        let music = context.piece.measures[index].music.get(&staff);
+        if let Some(last) = music.and_then(|music| music.clefs.last()) {
+            self.clef = last.clef;
+        }
+    }
+}
+
 impl<'a> Bar<'a> {
-    pub(crate) fn prepare(context: &Context<'a>, index: usize, states: &mut [StaffState]) -> Self {
+    pub(crate) fn prepare(context: &Context<'a>, index: usize, states: &[StaffState]) -> Self {
         let measure = &context.piece.measures[index];
         let staves: Vec<BarStaff<'a>> = context
             .staves
@@ -296,7 +411,7 @@ impl<'a> Bar<'a> {
     /// shows it.
     fn add_voices(&mut self, context: &Context<'a>) -> Vec<Voice> {
         let measure = &context.piece.measures[self.index];
-        let length = context.piece.measure_length(self.index);
+        let length = context.measure_length(self.index);
         // A pickup says how long its rest is.
         let is_short = measure.length.is_some();
         let mut voices = Vec::new();
@@ -537,18 +652,12 @@ impl<'a> Bar<'a> {
 const GUESTS: usize = 1000;
 
 impl<'a> BarStaff<'a> {
-    fn new(context: &Context<'a>, index: usize, id: StaffId, state: &mut StaffState) -> Self {
+    fn new(context: &Context<'a>, index: usize, id: StaffId, state: &StaffState) -> Self {
         let measure = &context.piece.measures[index];
-        let styles = &context.document.styles;
-        let transposition = if context.layout.concert_pitch {
-            melodia_model::Interval::UNISON
-        } else {
-            context
-                .piece
-                .transposition_at(styles, id, index, Fraction::ZERO)
-        };
-        let key = context.piece.key_at(id, index).transposed(transposition);
-        let old_key = state.key.replace(key).filter(|&old| old != key);
+        let (transposition, key) = context
+            .written(id, index)
+            .map_or_else(Default::default, |own| (own.transposition, own.key));
+        let old_key = state.key.filter(|&old| old != key);
         let music = measure.music.get(&id);
         let mut staff = Self {
             id,
@@ -562,7 +671,6 @@ impl<'a> BarStaff<'a> {
             whole_rest: false,
         };
         staff.clef = staff.clef_at(Fraction::ZERO);
-        state.clef = staff.clefs.last().map_or(state.clef, |change| change.clef);
         staff
     }
 
@@ -775,10 +883,8 @@ impl<'a> BarStaff<'a> {
     fn find_accidentals(&mut self, context: &Context<'a>, index: usize) {
         let transposition = self.transposition;
         let start = context.starts[index];
-        let shows_keys = context
-            .piece
-            .attributes_at(&context.document.styles, self.id, index, Fraction::ZERO)
-            .key_signatures;
+        let staff = context.staff_index(self.id).unwrap_or_default();
+        let shows_keys = context.attributes(staff, index).key_signatures;
         let key = self.key;
         let mut in_force: HashMap<i32, melodia_model::Alteration> = HashMap::new();
         let mut order: Vec<usize> = (0..self.chords.len()).collect();
@@ -896,7 +1002,7 @@ struct Grouping {
 
 impl Grouping {
     fn new(context: &Context<'_>, staff: StaffId, index: usize) -> Self {
-        let time = context.piece.time_at(staff, index);
+        let time = context.time_at(staff, index);
         let mut end = Fraction::ZERO;
         let beats: Vec<Fraction> = time
             .beats()
@@ -913,7 +1019,7 @@ impl Grouping {
             2 | 3 => Some(end),
             _ => None,
         };
-        let length = context.piece.measure_length(index);
+        let length = context.measure_length(index);
         let is_pickup = index == 0 || context.piece.measures[index].unnumbered;
         Self {
             beats,

@@ -1,6 +1,6 @@
 //! Lyrics: syllables under their notes, hyphens and extender lines.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use melodia_model::{
     Element, EntryId, Fraction, Length, LyricConnection, LyricLine, Piece, StaffId, Syllable,
@@ -24,6 +24,13 @@ pub(crate) struct Sung {
     held: Fraction,
 }
 
+impl Sung {
+    /// The time that it has something to do with, up to the next syllable.
+    pub(crate) fn span(&self) -> (Fraction, Fraction) {
+        (self.start, self.next.unwrap_or(self.start).max(self.held))
+    }
+}
+
 /// The syllables of every staff.
 pub(crate) type Song = HashMap<StaffId, Vec<Sung>>;
 
@@ -32,9 +39,20 @@ pub(crate) fn follow(piece: &Piece, starts: &[Fraction]) -> Song {
     let mut song = Song::new();
     // The last syllable of each line in each layer, and whether it still sounds.
     let mut open: BTreeMap<(StaffId, usize, LyricLine), (Sung, bool)> = BTreeMap::new();
+    // Most layers have no words at all.
+    let mut sung: HashSet<(StaffId, usize)> = HashSet::new();
+    for (&staff, music) in piece.measures.iter().flat_map(|measure| &measure.music) {
+        for (number, layer) in music.layers.iter().enumerate() {
+            let mut entries = layer.passages().flat_map(|(_, entries)| entries);
+            if entries.any(|entry| !entry.lyrics.is_empty()) {
+                sung.insert((staff, number));
+            }
+        }
+    }
     for (measure, &start) in piece.measures.iter().zip(starts) {
         for (&staff, music) in &measure.music {
-            for (number, layer) in music.layers.iter().enumerate() {
+            let layers = music.layers.iter().enumerate();
+            for (number, layer) in layers.filter(|(number, _)| sung.contains(&(staff, *number))) {
                 let entries = layer
                     .passages()
                     .flat_map(|(at, passage)| timed(at, passage).into_iter());

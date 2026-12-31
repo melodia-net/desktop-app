@@ -1,0 +1,343 @@
+//! Writing music in the window: the entry tools, undo, new scores, and care for
+//! work that is not saved.
+
+use egui::{Context, ViewportCommand};
+use fluent_bundle::FluentArgs;
+use melodia_edit::{Editor, Reaction, Refusal, SimpleEntry, Stroke, look_up};
+use melodia_model::{Alteration, Document, Grace};
+
+use crate::{
+    App, NAME,
+    canvas::Click,
+    dialog::{self, Button},
+    file::LaidOut,
+    ink,
+    keys::Press,
+    tool::{Choice, Modifier, Tool},
+};
+
+/// What waits until someone decided about unsaved work.
+pub(crate) enum Next {
+    New,
+    Show {
+        name: String,
+        path: Option<String>,
+        score: Box<LaidOut>,
+    },
+    Close,
+}
+
+/// Unsaved work, and what would throw it away.
+pub(crate) struct Leaving {
+    next: Next,
+    /// Whether it is being saved now. Nobody is asked any more then.
+    is_saving: bool,
+}
+
+impl App {
+    /// Whether keys and clicks write music.
+    pub(crate) fn is_writing(&self) -> bool {
+        // The proof's pages are made up, and belong to no score.
+        self.tool == Tool::SimpleEntry && self.proof.is_none()
+    }
+
+    /// Whether a button in a palette looks pressed.
+    pub(crate) fn has(&self, choice: Choice) -> bool {
+        let extras = &self.simple.extras;
+        match choice {
+            Choice::Tool(tool) => self.tool == tool,
+            Choice::Duration(duration) => self.simple.value == duration.value(),
+            Choice::Modifier(modifier) => match modifier {
+                Modifier::Dot => extras.dots > 0,
+                Modifier::Rest => extras.rest,
+                Modifier::Tie => extras.tie,
+                Modifier::Tuplet => extras.tuplet,
+                Modifier::GraceNote => extras.grace.is_some(),
+                Modifier::Eraser => self.erases,
+                Modifier::Sharp | Modifier::Flat | Modifier::Natural => {
+                    extras.accidental.is_some() && extras.accidental == alteration(modifier)
+                }
+            },
+        }
+    }
+
+    pub(crate) fn pick(&mut self, choice: Choice) {
+        let is_on = self.has(choice);
+        let extras = &mut self.simple.extras;
+        match choice {
+            Choice::Tool(tool) => return self.pick_tool(tool),
+            Choice::Duration(duration) => {
+                self.simple.value = duration.value();
+                self.erases = false;
+            }
+            Choice::Modifier(modifier) => match modifier {
+                Modifier::Dot => extras.dots = u8::from(!is_on),
+                Modifier::Rest => extras.rest = !is_on,
+                Modifier::Tie => extras.tie = !is_on,
+                Modifier::Tuplet => extras.tuplet = !is_on,
+                Modifier::GraceNote => {
+                    extras.grace = (!is_on).then_some(Grace { slashed: false });
+                }
+                Modifier::Eraser => self.erases = !is_on,
+                Modifier::Sharp | Modifier::Flat | Modifier::Natural => {
+                    extras.accidental = alteration(modifier).filter(|_| !is_on);
+                }
+            },
+        }
+        // Whoever picks a note wants to write it.
+        self.pick_tool(Tool::SimpleEntry);
+    }
+
+    fn pick_tool(&mut self, tool: Tool) {
+        if self.tool == tool {
+            return;
+        }
+        self.tool = tool;
+        self.refusal = None;
+        if self.proof.is_some() {
+            return;
+        }
+        if tool == Tool::SimpleEntry {
+            self.simple.start(&self.editor);
+            self.reveals = true;
+        } else if self.simple.finish(&mut self.editor).is_some() {
+            self.score_changed();
+        }
+    }
+
+    /// Does what keys ask for.
+    pub(crate) fn press(&mut self, press: Press) {
+        match press {
+            Press::Stroke(stroke) => self.write(|simple, editor| simple.press(editor, stroke)),
+            Press::Layer(layer) => self.simple.choose_layer(layer),
+            Press::Escape if self.simple.caret().is_none() && self.simple.entry().is_none() => {
+                self.pick_tool(Tool::Selection);
+            }
+            Press::Escape => self.write(|simple, editor| simple.press(editor, Stroke::Leave)),
+        }
+    }
+
+    /// Does what a click on the score asks for.
+    pub(crate) fn click(&mut self, click: Click) {
+        let pages = if self.in_scroll_view() {
+            &self.strips
+        } else {
+            &self.pages
+        };
+        let document = self.editor.document();
+        let hit = ink::hit(document, pages, click.spot);
+        let selects = click.modifiers.command;
+        if self.erases || selects {
+            if let Some(hit) = hit {
+                self.write(|simple, editor| {
+                    if selects {
+                        simple.select_at(editor, hit.entry, hit.note)
+                    } else {
+                        simple.erase(editor, hit.entry, hit.note)
+                    }
+                });
+            }
+            return;
+        }
+        let layer = self.simple.layer();
+        if let Some(target) = ink::target(document, pages, click.spot) {
+            let entry = ink::entry_above_or_below(document, pages, click.spot, layer);
+            self.write(|simple, editor| {
+                simple.click(editor, target.staff, target.measure, entry, target.line)
+            });
+        }
+    }
+
+    fn write(
+        &mut self,
+        write: impl FnOnce(&mut SimpleEntry, &mut Editor) -> Result<Reaction, Refusal>,
+    ) {
+        let result = write(&mut self.simple, &mut self.editor);
+        self.reveals = true;
+        self.refusal = result.as_ref().err().copied();
+        let Ok(reaction) = result else {
+            return;
+        };
+        if reaction.changed.is_some() {
+            self.score_changed();
+        }
+        let document = self.editor.document();
+        let heard = reaction.heard.and_then(|entry| look_up(document, entry));
+        if let Some((place, entry)) = heard
+            && let Some(player) = &mut self.player
+        {
+            player.sound(document, place.staff, &entry.notes);
+        }
+    }
+
+    pub(crate) fn undo(&mut self) {
+        if self.editor.undo().is_some() {
+            self.stepped();
+        }
+    }
+
+    pub(crate) fn redo(&mut self) {
+        if self.editor.redo().is_some() {
+            self.stepped();
+        }
+    }
+
+    fn stepped(&mut self) {
+        self.simple.refresh(&self.editor);
+        self.refusal = None;
+        self.reveals = true;
+        self.score_changed();
+    }
+
+    /// Notes that the pages no longer show the score as it is.
+    fn score_changed(&mut self) {
+        (self.pages_are_old, self.strips_are_old) = (true, true);
+        if let Some(player) = &mut self.player {
+            player.score_changed(self.editor.document());
+        }
+    }
+
+    /// Lays out what is about to be shown, if it was edited. The other view waits
+    /// until someone looks at it.
+    pub(crate) fn lay_out(&mut self) {
+        let document = self.editor.document();
+        let scroll = self.in_scroll_view();
+        if scroll && self.strips_are_old {
+            let new = melodia_engrave::strips(document);
+            self.scroll_view.show_edited(&self.strips, &new);
+            self.strips = new;
+            self.strips_are_old = false;
+        } else if !scroll && self.pages_are_old {
+            let new = melodia_engrave::layout(document);
+            self.page_view.show_edited(&self.pages, &new);
+            self.pages = new;
+            self.pages_are_old = false;
+        }
+        if std::mem::take(&mut self.reveals) && self.is_writing() {
+            let pages = if scroll { &self.strips } else { &self.pages };
+            let line = ink::place_of(self.editor.document(), pages, &self.simple);
+            if let Some(line) = line {
+                self.canvas().reveal(line);
+            }
+        }
+    }
+
+    /// Goes on to something that ends the work on this score, or asks first if
+    /// there is work to lose.
+    pub(crate) fn leave_for(&mut self, ctx: &Context, next: Next) {
+        if self.editor.has_unsaved_changes() {
+            self.leaving = Some(Leaving {
+                next,
+                is_saving: false,
+            });
+        } else {
+            self.go_on(ctx, next);
+        }
+    }
+
+    fn go_on(&mut self, ctx: &Context, next: Next) {
+        match next {
+            Next::New => {
+                let document = Document::default();
+                let score = LaidOut::new(document, Vec::new());
+                self.show_score(score);
+                (self.file_name, self.path) = (None, None);
+                ctx.send_viewport_cmd(ViewportCommand::Title(NAME.to_owned()));
+            }
+            Next::Show { name, path, score } => {
+                self.show_score(*score);
+                self.belongs_to(ctx, &name, path);
+            }
+            Next::Close => {
+                self.may_close = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// Asks before the window closes on unsaved work.
+    pub(crate) fn watch_closing(&mut self, ctx: &Context) {
+        let closes = ctx.input(|input| input.viewport().close_requested());
+        if closes && !self.may_close && self.editor.has_unsaved_changes() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.leave_for(ctx, Next::Close);
+        }
+    }
+
+    /// Goes on once the score was saved, if someone wanted to.
+    pub(crate) fn after_saving(&mut self, ctx: &Context, is_saved: bool) {
+        let Some(leaving) = self.leaving.take_if(|leaving| leaving.is_saving) else {
+            return;
+        };
+        if is_saved {
+            // More may have been written meanwhile.
+            self.leave_for(ctx, leaving.next);
+        }
+    }
+
+    /// Someone who does something else after choosing to save does not leave.
+    pub(crate) fn stay(&mut self) {
+        self.leaving.take_if(|leaving| leaving.is_saving);
+    }
+
+    /// Shows the question about unsaved work.
+    pub(crate) fn ask_about_leaving(&mut self, ctx: &Context) {
+        if self
+            .leaving
+            .as_ref()
+            .is_none_or(|leaving| leaving.is_saving)
+        {
+            return;
+        }
+        let pressed = dialog::modal(ctx, &self.text, "ask-save", |ui| {
+            ui.set_width(400.0);
+            ui.label(match &self.file_name {
+                Some(name) => {
+                    let mut values = FluentArgs::new();
+                    values.set("name", name.as_str());
+                    self.text.get_with("ask-save", &values)
+                }
+                None => self.text.get("ask-save-new"),
+            });
+            ui.separator();
+            let all = [Button::Cancel, Button::Discard, Button::Save];
+            dialog::row(ui, |ui| dialog::buttons(ui, &self.text, &all))
+        });
+        match pressed {
+            Some(Button::Cancel) => self.leaving = None,
+            Some(Button::Discard) => {
+                if let Some(leaving) = self.leaving.take() {
+                    self.go_on(ctx, leaving.next);
+                }
+            }
+            // Enter counts as OK.
+            Some(_) => {
+                if let Some(leaving) = &mut self.leaving {
+                    leaving.is_saving = true;
+                }
+                self.save_score();
+            }
+            None => {}
+        }
+    }
+
+    /// What to tell someone whose key or click did nothing.
+    pub(crate) fn refusal(&self) -> Option<&'static str> {
+        Some(match self.refusal? {
+            Refusal::Gone => "refusal-gone",
+            Refusal::TooLong => "refusal-too-long",
+            Refusal::OutOfRange => "refusal-out-of-range",
+            Refusal::NotPossible => "refusal-not-possible",
+            Refusal::NothingToDo => return None,
+        })
+    }
+}
+
+fn alteration(modifier: Modifier) -> Option<Alteration> {
+    match modifier {
+        Modifier::Sharp => Some(Alteration::SHARP),
+        Modifier::Flat => Some(Alteration::FLAT),
+        Modifier::Natural => Some(Alteration::NATURAL),
+        _ => None,
+    }
+}

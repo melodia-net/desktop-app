@@ -30,7 +30,7 @@ impl App {
                 rows.push((name, value.trim().to_owned()));
             }
         };
-        if let Some(piece) = self.document.pieces.first() {
+        if let Some(piece) = self.editor.document().pieces.first() {
             let info = &piece.info;
             add("info-title", &info.title);
             add("info-subtitle", &info.subtitle);
