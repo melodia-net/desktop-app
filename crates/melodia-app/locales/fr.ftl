@@ -81,6 +81,19 @@ key-backspace = Retour arrière
 key-delete = Suppr
 
 status-layer = Calque { $number }
+lyric-line = { $kind ->
+   *[verse] Couplet { $number }
+    [chorus] Refrain { $number }
+    [section] Section { $number }
+}
+lyric-line-previous = Couplet, refrain ou section d’avant
+lyric-line-next = Couplet, refrain ou section d’après
+typing-lyric = { $kind ->
+   *[verse] Syllabe, couplet { $number }
+    [chorus] Syllabe, refrain { $number }
+    [section] Syllabe, section { $number }
+}
+typing-chord = Accord
 status-voice = Voix { $number }
 status-tuplet = Ensuite : groupe de { $count }
 status-inserts = Insertion
@@ -94,6 +107,8 @@ status-printed = { $name } a été envoyé à l’imprimante.
 
 hint-selection = Sélection : cliquer sur une mesure ou glisser sur des notes, puis les copier, coller ou supprimer
 hint-simple-entry = Saisie simple : A à G écrivent les notes, 0 un silence, le pavé numérique choisit la durée. Ou cliquer sur une portée.
+hint-lyrics = Paroles : cliquer sur une note et écrire. L’espace ou un trait d’union passe à la note suivante, Haut et Bas changent de couplet.
+hint-chord = Accords : cliquer au-dessus d’une portée et écrire, par exemple Am7 ou C/E. L’espace passe au temps suivant, Tab à la mesure suivante.
 hint-speedy-entry = Saisie rapide : les flèches déplacent, 1 à 8 écrivent, Entrée complète un accord, 0 quitte
 hint-clef = Clé : double-cliquer sur une mesure ou une sélection. Ou maintenir T, B ou A et cliquer entre les notes.
 hint-key-signature = Armure : double-cliquer sur une mesure ou une sélection
@@ -110,6 +125,7 @@ refusal-gone = Cet élément n’est plus dans la partition.
 refusal-too-long = Il n’y a plus de place pour cela dans la mesure.
 refusal-out-of-range = Cette note est trop haute ou trop basse.
 refusal-not-possible = Cela n’est pas possible ici.
+refusal-no-chord = Un accord commence par une lettre de A à G. N.C. signifie « pas d’accord ».
 
 ask-save-title = Enregistrer les modifications ?
 ask-save = Les modifications de « { $name } » ne sont pas encore enregistrées. Sans enregistrement, elles seront perdues.

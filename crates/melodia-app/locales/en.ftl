@@ -81,6 +81,19 @@ key-backspace = Backspace
 key-delete = Delete
 
 status-layer = Layer { $number }
+lyric-line = { $kind ->
+   *[verse] Verse { $number }
+    [chorus] Chorus { $number }
+    [section] Section { $number }
+}
+lyric-line-previous = Previous verse, chorus or section
+lyric-line-next = Next verse, chorus or section
+typing-lyric = { $kind ->
+   *[verse] Syllable, verse { $number }
+    [chorus] Syllable, chorus { $number }
+    [section] Syllable, section { $number }
+}
+typing-chord = Chord symbol
 status-voice = Voice { $number }
 status-tuplet = Next: tuplet of { $count }
 status-inserts = Insert
@@ -94,6 +107,8 @@ status-printed = { $name } went to the printer.
 
 hint-selection = Selection: click a measure or drag over notes, then copy, paste or delete them
 hint-simple-entry = Simple Entry: A to G write notes, 0 a rest, the number keypad picks the length. Or click on a staff.
+hint-lyrics = Lyrics: click a note and type. Space or a hyphen goes to the next note, Up and Down change the verse.
+hint-chord = Chord: click over a staff and type, such as Am7 or C/E. Space goes to the next beat, Tab to the next measure.
 hint-speedy-entry = Speedy Entry: the arrows move, 1 to 8 write a note, Enter adds to a chord, 0 leaves
 hint-clef = Clef: double-click a measure or a selected region. Or hold T, B or A and click between notes.
 hint-key-signature = Key Signature: double-click a measure or a selected region
@@ -110,6 +125,7 @@ refusal-gone = This is no longer in the score.
 refusal-too-long = There is no room for this in the measure.
 refusal-out-of-range = This note is too high or too low.
 refusal-not-possible = That does not work here.
+refusal-no-chord = A chord symbol starts with a letter from A to G. N.C. means no chord.
 
 ask-save-title = Save changes?
 ask-save = The changes to “{ $name }” are not saved yet. Without saving, they are lost.
