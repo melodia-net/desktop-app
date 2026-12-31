@@ -1,7 +1,7 @@
 //! What the writing tools draw over the pages, and what is under the mouse.
 
 use egui::Color32;
-use melodia_edit::{Caret, Corner, Extras, Place, Region, SimpleEntry, Stretch, entry_of, look_up};
+use melodia_edit::{Caret, Corner, Extras, Frame, Place, Region, SimpleEntry, entry_of, look_up};
 use melodia_engrave::{GlyphRun, Instruction, MeasureArea, Page, PlacedGlyph, Point, Shape};
 use melodia_model::{
     Document, Element, EntryId, Fraction, Length, MeasureId, NoteId, NoteValue, PieceId, StaffId,
@@ -436,21 +436,6 @@ fn selected(document: &Document, pages: &[Page], hit: Hit, color: Color32) -> Op
     })
 }
 
-/// Where someone is writing, to keep it in the window.
-pub(crate) fn place_of(document: &Document, pages: &[Page], simple: &SimpleEntry) -> Option<Line> {
-    let place = match simple.caret() {
-        Some(caret) => caret.place,
-        None => look_up(document, simple.entry()?)?.0,
-    };
-    let room = Room::of(document, pages, place)?;
-    Some(Line {
-        page: room.page,
-        x: room.x_at(document, pages, place.at).to_inches(),
-        top: room.top.to_inches(),
-        bottom: room.bottom().to_inches(),
-    })
-}
-
 /// The colour over selected music, and over where it would go. Notes show
 /// through it.
 const CHOSEN: Color32 = Color32::from_rgba_premultiplied(18, 48, 90, 90);
@@ -581,9 +566,8 @@ fn boxes(
     all
 }
 
-/// The end of a selection that moves, to keep it in the window.
-pub(crate) fn end_of(document: &Document, pages: &[Page], stretch: Stretch) -> Option<Line> {
-    let place = Place::new(stretch.staff, stretch.measure, stretch.from);
+/// Where a place in the music is, to keep it in the window.
+pub(crate) fn line_at(document: &Document, pages: &[Page], place: Place) -> Option<Line> {
     let room = Room::of(document, pages, place)?;
     Some(Line {
         page: room.page,
@@ -591,4 +575,45 @@ pub(crate) fn end_of(document: &Document, pages: &[Page], stretch: Stretch) -> O
         top: room.top.to_inches(),
         bottom: room.bottom().to_inches(),
     })
+}
+
+/// What Speedy Entry draws: the frame, the bar with the crossbar, and the entry
+/// that is there.
+pub(crate) fn of_speedy_entry(document: &Document, pages: &[Page], frame: &Frame) -> Vec<Ink> {
+    let Some(room) = Room::of(document, pages, frame.place()) else {
+        return Vec::new();
+    };
+    let mut all = Vec::new();
+    if let Some(entry) = frame.entry {
+        let hit = Hit { entry, note: None };
+        all.extend(selected(document, pages, hit, SELECTED));
+    }
+    let space = room.space;
+    let (left, right) = (room.area.top_left.x, room.area.bottom_right.x);
+    let (top, bottom) = (room.top - space * 4, room.bottom() + space * 4);
+    let mut instructions = vec![
+        room.stroke((left, top), (right, top)),
+        room.stroke((left, bottom), (right, bottom)),
+        room.stroke((left, top), (left, bottom)),
+        room.stroke((right, top), (right, bottom)),
+    ];
+    // Through the middle of a notehead. In a full measure, the bar still needs
+    // a place before the barline.
+    let x = room.x_at(document, pages, frame.at) + space.scale(59, 100);
+    let x = x.min(right - space.scale(1, 2));
+    instructions.push(room.stroke((x, top), (x, bottom)));
+    let y = room.height_of(frame.line);
+    let reach = space.scale(5, 4);
+    let mut crossbar = room.stroke((x - reach, y), (x + reach, y));
+    if let Shape::Line { thickness, .. } = &mut crossbar.shape {
+        *thickness = space.scale(1, 3);
+    }
+    instructions.push(crossbar);
+    all.push(Ink {
+        page: room.page,
+        color: SELECTED,
+        areas: Vec::new(),
+        instructions,
+    });
+    all
 }
