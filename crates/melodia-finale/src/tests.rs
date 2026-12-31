@@ -555,6 +555,28 @@ fn a_part_keeps_what_was_moved_only_there() {
 }
 
 #[test]
+fn notes_under_an_octave_line_sound_an_octave_away() {
+    let end = |at: [i64; 2], x: i64| json!({"staff": 1, "measure": 1, "at": at, "offset": [x, 90]});
+    let import = read(
+        1,
+        &json!({
+            "cells": [cell(1, &json!([quarter(5, 0), quarter(6, 1), quarter(7, 2), quarter(8, 3)]))],
+            "shapes": [
+                // It starts a little inside the first note, and ends before the second.
+                {"kind": "octave_up", "start": end([53, 2048], 0), "end": end([1, 4], -10)},
+                // It ends over the last note.
+                {"kind": "two_octaves_down", "start": end([1, 2], -20), "end": end([3, 4], 20)},
+            ],
+        }),
+    );
+    let octaves: Vec<_> = piece(&import)
+        .entries()
+        .map(|(_, _, entry)| entry.notes[0].pitch.octave)
+        .collect();
+    assert_eq!(octaves, [5, 4, 2, 2]);
+}
+
+#[test]
 fn slurs_shaped_by_hand_keep_their_shape() {
     let slur = |more: &Value| {
         let mut slur = json!({

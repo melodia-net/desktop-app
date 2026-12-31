@@ -297,7 +297,14 @@ impl Importer<'_> {
                 self.lose(Loss::Line);
                 continue;
             };
-            let ends = (self.anchor(&source.start), self.anchor(&source.end));
+            let ends = if matches!(kind, LineKind::Octave(_)) {
+                (
+                    self.octave_end(piece, &source.start, true),
+                    self.octave_end(piece, &source.end, false),
+                )
+            } else {
+                (self.anchor(&source.start), self.anchor(&source.end))
+            };
             let (Some(start), Some(end)) = ends else {
                 self.lose(Loss::Line);
                 continue;
@@ -372,6 +379,93 @@ impl Importer<'_> {
                 },
             });
         }
+        Self::sound_octaves(piece);
+    }
+
+    /// Finale stores the notes under an octave line as they are written.
+    /// Melodia has them as they sound.
+    fn sound_octaves(piece: &mut Piece) {
+        let place = |piece: &Piece, anchor| match anchor {
+            Anchor::Position(position) => {
+                let position: Position = position;
+                let mut measures = piece.measures.iter();
+                let index = measures.position(|measure| measure.id == position.measure)?;
+                Some((position.staff, (index, position.at)))
+            }
+            // Finale's octave lines never hold on to notes.
+            Anchor::Entry(_) => None,
+        };
+        let lines = piece.lines.iter().filter_map(|line| {
+            let LineKind::Octave(octaves) = line.kind else {
+                return None;
+            };
+            let (staff, start) = place(piece, line.start)?;
+            Some((octaves, staff, start, place(piece, line.end)?.1))
+        });
+        let lines: Vec<_> = lines.collect();
+        for (index, measure) in piece.measures.iter_mut().enumerate() {
+            for (&staff, music) in &mut measure.music {
+                let here = lines.iter().filter(|&&(_, on, start, end)| {
+                    on == staff && start.0 <= index && index <= end.0
+                });
+                let here: Vec<_> = here.collect();
+                if here.is_empty() {
+                    continue;
+                }
+                let octaves = |at| {
+                    let now = (index, at);
+                    let over = here.iter().filter(|line| line.2 <= now && now < line.3);
+                    over.map(|line| line.0).sum::<i8>()
+                };
+                for layer in &mut music.layers {
+                    let second = layer.second.iter_mut();
+                    let passages = second.map(|passage| (passage.at, &mut passage.entries));
+                    let first = (Fraction::ZERO, &mut layer.first);
+                    for (start, entries) in std::iter::once(first).chain(passages) {
+                        let times: Vec<_> =
+                            timed(start, entries).iter().map(|one| one.at).collect();
+                        for (entry, at) in entries.iter_mut().zip(times) {
+                            for note in &mut entry.notes {
+                                note.pitch.octave += octaves(at);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Where an octave line starts or ends, so that it covers the notes that it
+    /// is drawn over. Finale keeps the place of its ends, which can be a little
+    /// after the start of a note that is still under it.
+    fn octave_end(&self, piece: &Piece, end: &ShapeEnd, is_start: bool) -> Option<Anchor> {
+        let anchor = self.anchor(end)?;
+        let Anchor::Position(mut position) = anchor else {
+            return Some(anchor);
+        };
+        let (index, _) = self.moment(end.measure, end.at)?;
+        let Some(music) = piece.measures[index].music.get(&position.staff) else {
+            return Some(anchor);
+        };
+        let passages = music.layers.iter().flat_map(Layer::passages);
+        let mut notes = passages
+            .flat_map(|(start, entries)| timed(start, entries))
+            .filter(|one| !one.entry.notes.is_empty());
+        if is_start {
+            let is_over = |at: Fraction, length: Fraction| {
+                at < position.at && (position.at - at) * 8 <= length
+            };
+            if let Some(note) = notes.find(|one| is_over(one.at, one.length)) {
+                position.at = note.at;
+            }
+        } else {
+            // A third of the width of a note.
+            let reaches = end.offset.is_some_and(|[x, _]| x > 8);
+            if reaches && notes.any(|one| one.at == position.at) {
+                position.at += Fraction::new(1, 4096);
+            }
+        }
+        Some(Anchor::Position(position))
     }
 
     fn anchor(&self, end: &ShapeEnd) -> Option<Anchor> {

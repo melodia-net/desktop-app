@@ -26,6 +26,13 @@ pub(super) fn apply(options: &Options, regions: &[NumberRegion], styles: &mut St
 fn engraving(lines: &Lines, to: &mut Engraving) {
     // The beams of a file whose gap is not known keep their usual gap.
     let step = if lines.beam > 0 { lines.beam_step } else { 0 };
+    // Around a slur whose ends have no thickness, Finale draws a thin line. On its
+    // pages that is 1.5 EVPU, on staves that are mostly smaller than usual.
+    let slur_pen = if lines.slur_edges > 0 && lines.slur_end == 0 {
+        2 * 64
+    } else {
+        0
+    };
     for (value, field) in [
         (lines.staff_line, &mut to.staff_line),
         (lines.ledger_line, &mut to.ledger_line),
@@ -41,10 +48,13 @@ fn engraving(lines: &Lines, to: &mut Engraving) {
         (lines.repeat_dot_gap, &mut to.repeat_dot_gap),
         (lines.ending_line, &mut to.ending_line),
         (
-            middle(lines.slur_edges, lines.slur_end),
+            match slur_pen {
+                0 => middle(lines.slur_edges, lines.slur_end),
+                pen => middle(lines.slur_edges, 0) + pen,
+            },
             &mut to.slur_middle,
         ),
-        (lines.slur_end, &mut to.slur_end),
+        (lines.slur_end + slur_pen, &mut to.slur_end),
         (middle(lines.tie_edges, lines.tie_end), &mut to.tie_middle),
         (lines.tie_end, &mut to.tie_end),
         (lines.hairpin, &mut to.hairpin),
