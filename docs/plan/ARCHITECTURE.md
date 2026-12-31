@@ -97,7 +97,9 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 | MusicXML 4 | Read and write, from milestone 1. The bridge to Dorico, MuseScore and Sibelius |
 | MNX | Read and write once it settles. The W3C group is still changing it, so it is not our own format |
 | MIDI files | Read and write |
-| PDF, SVG, PNG, TIFF, EPS | Write. Needed for the book work |
+| PDF, SVG, PNG, WebP, JPEG, TIFF, EPS | Write. Needed for the book work |
+| Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
+| Markdown | Write. Text with linked pictures |
 
 **Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices.
 
@@ -136,7 +138,8 @@ All four repositories really are SHA-256; checked by the format of their commit 
 | GitHub Desktop | Incomplete |
 | Building with Cargo inside the repository | **Works.** Tested with Cargo 1.100.1 |
 | Cargo Git dependency *on* a SHA-256 repository | **Fails.** Tested with Cargo 1.100.1: `unknown object format 'sha256'`. Using the Git command line instead also fails |
-| GitHub Pages, Dependabot | **Unknown.** No statement found either way. To be tested first |
+| GitHub Pages | **Works** when a workflow builds and deploys the site. Tested on 31 December 2026 with `website-homepage`. Publishing straight from a branch was not tested |
+| Dependabot | **Unknown.** I found no statement either way. To be tested |
 | Changing later | A repository can never switch. It would have to be recreated with new commit IDs |
 
 **Recommendation: keep SHA-256.** The cost is that one Melodia repository cannot pull Rust code from another through Git. The layout avoids it:
@@ -147,7 +150,7 @@ All four repositories really are SHA-256; checked by the format of their commit 
 - `.github` holds the organisation profile and shared templates.
 - If others want our crates later, we publish them on crates.io, which does not use Git.
 
-If Pages turns out not to accept SHA-256, only the built website goes to one small SHA-1 repository or to another host. The source stays where it is.
+Pages accepts SHA-256 repositories, so the website is published straight from `website-homepage`: <https://melodia-net.github.io/website-homepage/>.
 
 ## Quality
 
