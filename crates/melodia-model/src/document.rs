@@ -113,6 +113,7 @@ impl Document {
                 kind,
                 first_page,
                 last_page,
+                only_on: None,
                 side,
                 bottom: kind == PageTextKind::Copyright,
                 from_edge: false,

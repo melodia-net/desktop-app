@@ -1,13 +1,12 @@
 use std::collections::BTreeMap;
 
 use melodia_model::{
-    Insert, Layout, Length, Margins, PageFormat, PageSide, PageText, PageTextKind, Piece,
+    Insert, Layout, Length, Margins, PageFormat, PageHand, PageSide, PageText, PageTextKind, Piece,
     PieceLayout, StaffId, SystemSettings, SystemStaff, SystemStart, TextContent,
 };
 
 use super::{Importer, evpu, offset, small, units};
-use crate::Loss;
-use crate::exchange::{self, Page, Part};
+use crate::exchange::{Page, Part};
 
 impl Importer<'_> {
     /// The score and the linked parts.
@@ -150,19 +149,11 @@ impl Importer<'_> {
                 continue;
             }
             let mirrored = source.right_page_horizontal.as_deref();
-            let side = match (
-                source.horizontal.as_str(),
-                mirrored,
-                source.pages.as_deref(),
-            ) {
-                ("left", Some("right"), _)
-                | ("left", _, Some("even"))
-                | ("right", _, Some("odd")) => PageSide::Outside,
-                ("right", Some("left"), _)
-                | ("right", _, Some("even"))
-                | ("left", _, Some("odd")) => PageSide::Inside,
-                ("center", _, _) => PageSide::Centre,
-                ("right", _, _) => PageSide::Right,
+            let side = match (source.horizontal.as_str(), mirrored) {
+                ("left", Some("right")) => PageSide::Outside,
+                ("right", Some("left")) => PageSide::Inside,
+                ("center", _) => PageSide::Centre,
+                ("right", _) => PageSide::Right,
                 _ => PageSide::Left,
             };
             let mut moved = offset(source.offset);
@@ -170,7 +161,7 @@ impl Importer<'_> {
                 moved.y += space / 2;
             }
             let first_page = small::<u32>(source.from_page).max(1);
-            let placed = PageText {
+            layout.texts.push(PageText {
                 id: self.ids.next(),
                 kind: kind(&text),
                 text,
@@ -178,31 +169,16 @@ impl Importer<'_> {
                 last_page: source
                     .to_page
                     .map(|page| small::<u32>(page).max(first_page)),
+                only_on: match source.pages.as_deref() {
+                    Some("even") => Some(PageHand::Left),
+                    Some("odd") => Some(PageHand::Right),
+                    _ => None,
+                },
                 side,
                 bottom: source.vertical == "bottom",
                 from_edge: source.from_page_edge_x || source.from_page_edge_y,
                 offset: moved,
-            };
-            if source.pages.is_some() {
-                // Books have one text for left pages and one for right pages. That
-                // is a single text here, at the outer or inner side.
-                let mut others = layout.texts.iter_mut();
-                let twin = others.find(|other| {
-                    let same = other.text == placed.text && other.bottom == placed.bottom;
-                    same && other.side == placed.side && other.last_page == placed.last_page
-                });
-                if let Some(twin) = twin {
-                    twin.first_page = twin.first_page.min(placed.first_page);
-                    continue;
-                }
-                let other = |text: &&exchange::PageText| {
-                    text.pages.is_some() && text.pages != source.pages && !text.hidden
-                };
-                if !part.texts.iter().any(|text| other(&text)) {
-                    self.lose(Loss::PageText);
-                }
-            }
-            layout.texts.push(placed);
+            });
         }
     }
 }

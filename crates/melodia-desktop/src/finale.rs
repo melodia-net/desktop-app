@@ -72,7 +72,6 @@ const fn description(loss: Loss) -> &'static str {
         Loss::ChordSymbol => "finale-chord-symbol",
         Loss::Fretboard => "finale-fretboard",
         Loss::TextSymbol => "finale-text-symbol",
-        Loss::PageText => "finale-page-text",
     }
 }
 
