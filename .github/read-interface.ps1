@@ -17,6 +17,8 @@ public static extern bool PostMessage(System.IntPtr window, uint message, System
 public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll")]
 public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[DllImport("user32.dll")]
+public static extern uint MapVirtualKey(uint code, uint type);
 '@
 
 $automation = [System.Windows.Automation.AutomationElement]
@@ -47,9 +49,13 @@ function Get-Text($Field) {
 
 # Presses keys by their code, as a keyboard does.
 function Send-Key([byte[]] $Codes) {
-    foreach ($code in $Codes) { [Melodia.Keyboard]::keybd_event($code, 0, 0, [UIntPtr]::Zero) }
-    [array]::Reverse($Codes)
-    foreach ($code in $Codes) { [Melodia.Keyboard]::keybd_event($code, 0, 2, [UIntPtr]::Zero) }
+    foreach ($flags in 0, 2) {
+        foreach ($code in $Codes) {
+            $scan = [Melodia.Keyboard]::MapVirtualKey($code, 0)
+            [Melodia.Keyboard]::keybd_event($code, $scan, $flags, [UIntPtr]::Zero)
+        }
+        [array]::Reverse($Codes)
+    }
     Start-Sleep -Milliseconds 200
 }
 
@@ -82,10 +88,18 @@ try {
     $field = Find-Control 'Lyrics: font' 'Edit'
     Write-Host "The dialog opens, and its fields have names and values: '$(Get-Text $field)'"
 
+    # Plain letters first, so that a failure says which part is at fault.
+    $field.SetFocus()
+    Start-Sleep -Seconds 1
+    Write-Host "Focus is on '$($automation::FocusedElement.Current.Name)'"
+    Send-Key 0x11, 0x41
+    Send-Key 0x42
+    Start-Sleep -Seconds 1
+    if ((Get-Text $field) -cne 'b') { throw "Typed b, but the field has '$(Get-Text $field)'" }
+
     # é has its own key on a French keyboard. ê needs the dead key ^ first.
     $french = [Melodia.Keyboard]::LoadKeyboardLayout('0000040C', 1)
     [void] [Melodia.Keyboard]::PostMessage($melodia.MainWindowHandle, 0x50, [IntPtr]::Zero, $french)
-    $field.SetFocus()
     Start-Sleep -Seconds 1
     Send-Key 0x11, 0x41
     Send-Key 0x32
