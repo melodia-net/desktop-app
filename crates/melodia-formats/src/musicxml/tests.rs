@@ -191,6 +191,30 @@ fn reads_pickups_repeats_endings_and_dynamics() {
 }
 
 #[test]
+fn tempo_words_and_their_metronome_mark_are_one_expression() {
+    let words = "<direction placement='above'><direction-type><words>Lento</words></direction-type>
+        <staff>1</staff><sound tempo='60'/></direction>";
+    let metronome = "<direction placement='above'><direction-type><metronome>
+        <beat-unit>quarter</beat-unit><per-minute>60</per-minute>
+        </metronome></direction-type><staff>1</staff></direction>";
+    for both in [[words, metronome], [metronome, words]] {
+        let import = read(&format!(
+            "<measure number='1'>{START}{}{}{}</measure>",
+            both[0],
+            both[1],
+            note("C4", 24, "half", 1, 1, "")
+        ));
+        let expressions = &import.document.pieces[0].measures[0].expressions;
+        assert_eq!(expressions.len(), 1, "{expressions:?}");
+        let ExpressionKind::Tempo(tempo) = &expressions[0].kind else {
+            panic!("{expressions:?}");
+        };
+        assert_eq!(tempo.words.as_ref().unwrap().to_plain(), "Lento");
+        assert!(tempo.show_metronome && tempo.metronome.is_some());
+    }
+}
+
+#[test]
 fn refuses_what_is_not_a_score() {
     let read = |bytes: &[u8]| read_musicxml(bytes, MusicXmlOptions::default());
     assert!(matches!(read(b"<html/>"), Err(MusicXmlError::NotAScore)));

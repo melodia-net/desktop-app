@@ -270,7 +270,7 @@ impl Default for Engraving {
             small_clef_size: 72,
             staff_distance: spaces(950),
             instrument_distance: spaces(1050),
-            system_gap: spaces(700),
+            system_gap: spaces(600),
             clearance: spaces(40),
         }
     }

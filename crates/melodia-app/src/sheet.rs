@@ -201,6 +201,7 @@ mod tests {
             width: Length::from_mm(210),
             height: Length::from_mm(297),
             instructions: Vec::new(),
+            measures: Vec::new(),
         };
         vec![page; count]
     }

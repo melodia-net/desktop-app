@@ -1,5 +1,6 @@
 //! Melodia on the command line: batch conversion, printing and checking.
 
+mod convert;
 mod wav;
 
 use std::error::Error;
@@ -9,18 +10,21 @@ use std::sync::Arc;
 
 use melodia_audio::{Renderer, SoundBank};
 use melodia_finale::{Import, Reader};
-use melodia_formats::{
-    MusicXmlOptions, compress_musicxml, read_melodia, read_musicxml, write_melodia, write_musicxml,
-};
+use melodia_formats::{MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_model::Document;
 
 const HELP: &str = "\
 Usage:
+  melodia-cli convert SCORE FILE     Turn a score into .pdf, .svg, .png,
+                                     .musicxml, .mxl or .melodia
+      --dpi NUMBER                   Pixels in an inch for .png, 300 if left out
+      --new-breaks                   Find new line and page breaks instead of
+                                     keeping those of the score
   melodia-cli sound SCORE FILE.wav   Play a score into a sound file
-  melodia-cli convert SCORE RESULT   Turn a score into .melodia, .musicxml or .mxl
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
-A score is a Melodia, MusicXML or Finale file.";
+A score is a Melodia, MusicXML or Finale file. A .svg or .png file holds one
+page, so a longer score gives numbered files.";
 
 /// The instruments that come with Melodia.
 static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
@@ -38,7 +42,7 @@ fn main() -> ExitCode {
             let failed = files.iter().filter(|file| !inspect(file)).count();
             return ExitCode::from(u8::from(failed > 0));
         }
-        ["convert", score, file] => convert(score.as_ref(), file.as_ref()),
+        ["convert", ref rest @ ..] => convert::run(rest),
         ["sound", score, file] => sound(score.as_ref(), file.as_ref()),
         _ => {
             println!("Melodia {}\n\n{HELP}", env!("CARGO_PKG_VERSION"));
@@ -54,20 +58,33 @@ fn main() -> ExitCode {
     }
 }
 
-/// Reads a score of any kind that Melodia knows.
-fn read(score: &Path) -> Result<Document, Box<dyn Error>> {
+/// Reads a score of any kind that Melodia knows. Its line and page breaks are
+/// kept or left out.
+fn read(score: &Path, keep_breaks: bool) -> Result<Document, Box<dyn Error>> {
     let extension = score.extension().unwrap_or_default();
-    if ["mus", "musx"]
-        .iter()
-        .any(|finale| extension.eq_ignore_ascii_case(finale))
-    {
-        return Ok(read_finale(score)?.document);
+    let is = |kind| extension.eq_ignore_ascii_case(kind);
+    if !["mus", "musx", "melodia"].into_iter().any(is) {
+        let options = MusicXmlOptions { keep_breaks };
+        let import = read_musicxml(&std::fs::read(score)?, options)?;
+        for (name, count) in &import.left_out {
+            eprintln!("Not read yet: {name} ({count} times)");
+        }
+        return Ok(import.document);
     }
-    if extension.eq_ignore_ascii_case("melodia") {
-        return Ok(read_melodia(&std::fs::read(score)?)?);
+    let mut document = if is("melodia") {
+        read_melodia(&std::fs::read(score)?)?
+    } else {
+        read_finale(score)?.document
+    };
+    if !keep_breaks {
+        for layout in &mut document.layouts {
+            for piece in layout.pieces.values_mut() {
+                piece.systems.clear();
+                piece.measure_widths.clear();
+            }
+        }
     }
-    let import = read_musicxml(&std::fs::read(score)?, MusicXmlOptions::default())?;
-    Ok(import.document)
+    Ok(document)
 }
 
 fn read_finale(file: &Path) -> Result<Import, Box<dyn Error>> {
@@ -75,35 +92,9 @@ fn read_finale(file: &Path) -> Result<Import, Box<dyn Error>> {
     Ok(melodia_finale::import(&std::fs::read(file)?, &reader)?)
 }
 
-/// Writes a score as another kind of file. MusicXML gets the first piece.
-fn convert(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
-    const SOFTWARE: &str = concat!("melodia-cli ", env!("CARGO_PKG_VERSION"));
-    let extension = file.extension().unwrap_or_default();
-    let is = |kind| extension.eq_ignore_ascii_case(kind);
-    if !["melodia", "musicxml", "mxl"].into_iter().any(is) {
-        return Err("The result has to end in .melodia, .musicxml or .mxl".into());
-    }
-    let document = read(score)?;
-    if is("melodia") {
-        std::fs::write(file, write_melodia(&document, SOFTWARE)?)?;
-        return Ok(());
-    }
-    let piece = document.pieces.first().ok_or("The score is empty")?;
-    let export = write_musicxml(&document, piece, SOFTWARE);
-    for (what, count) in &export.left_out {
-        eprintln!("Left out: {what:?} ({count})");
-    }
-    if is("mxl") {
-        std::fs::write(file, compress_musicxml(&export.xml)?)?;
-    } else {
-        std::fs::write(file, export.xml)?;
-    }
-    Ok(())
-}
-
 /// Plays the first piece of a score into a sound file.
 fn sound(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
-    let document = read(score)?;
+    let document = read(score, true)?;
     let piece = document.pieces.first().ok_or("The score is empty")?;
     let rendition = melodia_play::perform(piece, |_| true);
 

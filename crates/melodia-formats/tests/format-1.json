@@ -631,7 +631,7 @@
         "small_clef_size": 72,
         "staff_distance": 14592,
         "instrument_distance": 16128,
-        "system_gap": 10752,
+        "system_gap": 9216,
         "clearance": 614
       },
       "spacing": {
