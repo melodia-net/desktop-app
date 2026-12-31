@@ -14,6 +14,7 @@ mod options;
 mod page;
 mod palette;
 mod placeholder;
+mod player;
 mod preferences;
 mod prompt;
 mod sheet;
@@ -33,6 +34,7 @@ use melodia_formats::{MusicXmlError, MusicXmlOptions, read_musicxml};
 use melodia_model::Document;
 use options::OptionsDialog;
 use palette::Palettes;
+use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use prompt::{Prompt, Question};
 use sheet::Arrangement;
@@ -54,6 +56,9 @@ pub struct Setup {
     pub files: Box<dyn Files>,
     /// Readers for more kinds of files than `MusicXML`.
     pub readers: Vec<Reader>,
+    /// The instruments, as a SoundFont. Without them there are no play
+    /// controls.
+    pub sounds: Option<&'static [u8]>,
     /// Opens a made-up 100-page score, with the palettes and the dialog that
     /// still wait for editing. They change no music.
     pub interface_proof: bool,
@@ -74,6 +79,8 @@ pub struct App {
     /// The score as one long system, if it can be shown that way.
     strips: Vec<Page>,
     scroll_view: Canvas,
+    /// Plays the score, where there are sounds.
+    player: Option<Player>,
     palettes: Palettes,
     selected: Selected,
     preferences_dialog: PreferencesDialog,
@@ -87,6 +94,7 @@ pub struct App {
 enum Notice {
     Failed { name: String, reason: Message },
     Warnings(Vec<Message>),
+    NoSound(Message),
 }
 
 impl App {
@@ -112,6 +120,11 @@ impl App {
         readers.extend(setup.readers);
         let (inbox, deliveries) = Inbox::new(ctx, readers);
         let proof = setup.interface_proof;
+        let document = Document::default();
+        let mut player = setup.sounds.and_then(Player::new);
+        if let Some(player) = &mut player {
+            player.show_new_score(&document);
+        }
         Self {
             text: language(&preferences, &setup.languages),
             system_languages: setup.languages,
@@ -122,7 +135,7 @@ impl App {
             pages: if proof {
                 placeholder::orchestral_score(100)
             } else {
-                melodia_engrave::layout(&Document::default())
+                melodia_engrave::layout(&document)
             },
             page_view: Canvas::new(preferences.arrangement),
             strips: if proof {
@@ -131,6 +144,7 @@ impl App {
                 Vec::new()
             },
             scroll_view: Canvas::new(Arrangement::Strips),
+            player,
             palettes: Palettes::new(proof, &preferences.palettes),
             preferences,
             selected: Selected::default(),
@@ -161,11 +175,13 @@ impl App {
         self.take_dropped_files(ui.ctx());
         // A dialog keeps the keyboard to itself.
         if ui.memory(|memory| memory.top_modal_layer().is_none()) {
-            for action in action::pressed(ui.ctx()) {
+            let score_has_focus = self.canvas().has_focus();
+            for action in action::pressed(ui.ctx(), score_has_focus) {
                 self.run(ui.ctx(), action);
             }
         }
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        self.play(ui);
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
         self.palettes.show(ui, &self.text, &mut self.selected);
 
@@ -181,6 +197,21 @@ impl App {
         };
         canvas.show(ui, &self.text, pages, pointer);
         self.dialogs(ui.ctx());
+    }
+
+    /// Keeps the music going, and shows its controls.
+    fn play(&mut self, ui: &mut Ui) {
+        let Some(player) = &mut self.player else {
+            return;
+        };
+        let panel = egui::Panel::top("play");
+        let shown = panel.show(ui, |ui| player.show(ui, &self.text));
+        if let Some(reason) = player.update(ui.ctx()) {
+            self.notice = Some(Notice::NoSound(reason));
+        }
+        if let Some(action) = shown.inner {
+            self.run(ui.ctx(), action);
+        }
     }
 
     fn in_scroll_view(&self) -> bool {
@@ -203,6 +234,18 @@ impl App {
                 self.files.choose(&kind, &extensions, self.inbox.clone());
             }
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Action::Play => {
+                if let Some(player) = &mut self.player {
+                    player.play_or_pause();
+                    ctx.request_repaint();
+                }
+            }
+            Action::Rewind => {
+                if let Some(player) = &mut self.player {
+                    player.rewind();
+                    ctx.request_repaint();
+                }
+            }
             Action::Preferences => self.preferences_dialog.open(&self.preferences),
             Action::SwitchView => {
                 if !self.strips.is_empty() {
@@ -283,6 +326,9 @@ impl App {
         opened: Opened,
     ) {
         self.pages = melodia_engrave::layout(&opened.document);
+        if let Some(player) = &mut self.player {
+            player.show_new_score(&opened.document);
+        }
         self.strips.clear();
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
@@ -380,6 +426,9 @@ fn show_notice(ctx: &egui::Context, text: &Text, notice: &Notice) -> bool {
     match notice {
         Notice::Failed { name, reason } => dialog::inform(ctx, text, "open-failed", 380.0, |ui| {
             ui.strong(name);
+            ui.label(text.message(reason));
+        }),
+        Notice::NoSound(reason) => dialog::inform(ctx, text, "play-failed", 380.0, |ui| {
             ui.label(text.message(reason));
         }),
         Notice::Warnings(warnings) => dialog::inform(ctx, text, "open-report", 440.0, |ui| {

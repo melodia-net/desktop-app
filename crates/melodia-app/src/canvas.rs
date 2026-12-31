@@ -65,6 +65,7 @@ pub(crate) struct Canvas {
     next_scale: Option<(f32, Vec2)>,
     next_move: Option<Move>,
     current_page: usize,
+    has_focus: bool,
     drawings: HashMap<usize, Drawing>,
 }
 
@@ -87,8 +88,14 @@ impl Canvas {
             next_scale: None,
             next_move: None,
             current_page: 0,
+            has_focus: false,
             drawings: HashMap::new(),
         }
+    }
+
+    /// Whether the keyboard belongs to the score.
+    pub(crate) fn has_focus(&self) -> bool {
+        self.has_focus
     }
 
     pub(crate) fn scale(&self) -> f32 {
@@ -202,6 +209,7 @@ impl Canvas {
         if score.clicked() {
             score.request_focus();
         }
+        self.has_focus = score.has_focus();
         let at = ui.input(|input| input.pointer.hover_pos());
         let at = at.map_or(self.window / 2.0, |position| position - area.min);
 

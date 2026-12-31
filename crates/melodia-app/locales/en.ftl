@@ -213,3 +213,15 @@ spacing-manual = Notes moved by hand
 spacing-manual-clear = Clear
 spacing-manual-ignore = Ignore
 spacing-manual-keep = Take into account
+
+play-start = Play
+play-pause = Pause
+play-rewind = Back to the start
+play-measure = Measure
+play-beat = Beat { $beat }
+play-instruments = Instruments
+play-instrument = Instrument { $number }
+play-failed-title = There is no sound
+play-no-output = { $app } could not open the sound card. Check that loudspeakers or headphones are connected, and that no other program keeps them to itself.
+play-output-lost = The loudspeakers or headphones were disconnected. Press Play to go on.
+play-damaged-sounds = The instrument sounds are damaged. Installing { $app } again repairs them.

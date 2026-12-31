@@ -213,3 +213,15 @@ spacing-manual = Notes déplacées à la main
 spacing-manual-clear = Effacer
 spacing-manual-ignore = Ignorer
 spacing-manual-keep = Prendre en compte
+
+play-start = Lecture
+play-pause = Pause
+play-rewind = Revenir au début
+play-measure = Mesure
+play-beat = Temps { $beat }
+play-instruments = Instruments
+play-instrument = Instrument { $number }
+play-failed-title = Il n’y a pas de son
+play-no-output = { $app } n’a pas pu ouvrir la carte son. Vérifiez que des haut-parleurs ou un casque sont branchés et qu’aucun autre programme ne les occupe.
+play-output-lost = Les haut-parleurs ou le casque ont été débranchés. Appuyez sur Lecture pour continuer.
+play-damaged-sounds = Les sons des instruments sont endommagés. Réinstaller { $app } les répare.

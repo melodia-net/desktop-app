@@ -77,6 +77,7 @@ impl Text {
     /// The text of a message from another part of Melodia.
     pub(crate) fn message(&self, message: &crate::Message) -> String {
         let mut values = FluentArgs::new();
+        values.set("app", crate::NAME);
         if let Some(count) = message.count {
             values.set("count", count);
         }

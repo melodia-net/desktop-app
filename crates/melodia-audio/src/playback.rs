@@ -126,6 +126,12 @@ impl Playback {
         self.playing = false;
     }
 
+    /// Stops the music and moves to another moment, where it can go on.
+    pub fn go_to(&mut self, moment: Duration) {
+        self.stop();
+        self.from = moment.min(self.performance.end());
+    }
+
     /// Does what has become possible since the last time.
     ///
     /// # Errors

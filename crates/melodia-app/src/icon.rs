@@ -14,6 +14,8 @@ pub(crate) enum Part {
     /// A line this many units thick.
     Thick(f32, Point, Point),
     Curve([Point; 4]),
+    /// A filled shape without dents.
+    Fill(&'static [Point]),
     Dot(Point, f32),
     Ring(Point, f32),
     /// A filled notehead.
@@ -22,7 +24,7 @@ pub(crate) enum Part {
     OpenHead(Point),
 }
 
-use Part::{Curve, Dot, Head, Line, OpenHead, Ring, Thick};
+use Part::{Curve, Dot, Fill, Head, Line, OpenHead, Ring, Thick};
 
 pub(crate) type Icon = &'static [Part];
 
@@ -43,6 +45,10 @@ pub(crate) fn paint(painter: &Painter, area: Rect, icon: Icon, color: Color32) {
                 Color32::TRANSPARENT,
                 stroke,
             )),
+            Fill(points) => {
+                let points = points.iter().copied().map(at).collect();
+                Shape::convex_polygon(points, color, Stroke::NONE)
+            }
             Dot(centre, radius) => Shape::circle_filled(at(centre), radius * scale, color),
             Ring(centre, radius) => Shape::circle_stroke(at(centre), radius * scale, stroke),
             Head(centre) => {
@@ -66,6 +72,18 @@ fn head_outline([x, y]: Point) -> impl Iterator<Item = Point> {
         ]
     })
 }
+
+// Play controls.
+
+pub(crate) const PLAY: Icon = &[Fill(&[[7.0, 4.0], [20.0, 12.0], [7.0, 20.0]])];
+pub(crate) const PAUSE: Icon = &[
+    Thick(4.0, [8.0, 4.5], [8.0, 19.5]),
+    Thick(4.0, [16.0, 4.5], [16.0, 19.5]),
+];
+pub(crate) const REWIND: Icon = &[
+    Thick(2.5, [6.0, 4.5], [6.0, 19.5]),
+    Fill(&[[19.0, 4.5], [19.0, 19.5], [8.5, 12.0]]),
+];
 
 // Main tools.
 
