@@ -697,6 +697,7 @@
         },
         "first_page_number": -1,
         "concert_pitch": true,
+        "join_rests": 3,
         "pieces": {
           "2": {
             "staves": [],

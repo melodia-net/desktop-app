@@ -95,6 +95,7 @@ fn push(text: &mut String, part: std::fmt::Arguments<'_>) {
 fn name(font: FontId, glyph: GlyphId) -> String {
     let letter = match font {
         FontId::Bravura => 'm',
+        FontId::FinaleMaestro => 'f',
         FontId::Serif => 'r',
         FontId::SerifItalic => 'i',
         FontId::SerifBold => 'b',

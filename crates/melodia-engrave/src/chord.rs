@@ -4,9 +4,9 @@ use melodia_model::{
     AccidentalDisplay, Alteration, Element, Engraving, Entry, Fraction, Length, Note, NoteHead,
     NoteValue, StemDirection, Tremolo,
 };
-use melodia_text::{Anchor, Font, FontId, smufl};
+use melodia_text::{Anchor, Font, smufl};
 
-use crate::ink::{Ink, Rect, STAFF_HEIGHT, sp, symbol_advance, symbol_box, y_of};
+use crate::ink::{Ink, Rect, STAFF_HEIGHT, font_for, sp, symbol_advance, symbol_box, y_of};
 use crate::{Point, beam, strokes};
 
 /// A notehead with its place.
@@ -191,7 +191,7 @@ impl<'a> Chord<'a> {
             self.heads.last()
         };
         let symbol = start_head.map_or(smufl::NOTEHEAD_BLACK, |head| head.symbol);
-        let font = Font::get(FontId::Bravura);
+        let font = Font::get(font_for(symbol));
         let anchor = if up { Anchor::StemUp } else { Anchor::StemDown };
         let unit = |units| scale(STAFF_HEIGHT).scale(units, font.units_per_em());
         let (x, base) = match font.anchor(symbol, anchor) {
@@ -564,7 +564,7 @@ impl Accidental {
                 ..full
             }];
         }
-        let font = Font::get(FontId::Bravura);
+        let font = Font::get(font_for(self.symbol));
         let em = STAFF_HEIGHT.scale(i32::from(size), 100);
         let anchor = |anchor| {
             let (dx, dy) = font.anchor(self.symbol, anchor)?;
@@ -744,7 +744,7 @@ fn draw_slash(
     element: Element,
     pen: &mut impl Pen,
 ) {
-    let font = Font::get(FontId::Bravura);
+    let font = Font::get(font_for(flag));
     let em = STAFF_HEIGHT.scale(i32::from(size), 100);
     let point = |anchor| {
         let (x, y) = font.anchor(flag, anchor)?;
