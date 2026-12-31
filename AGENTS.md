@@ -16,7 +16,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. It has the commands and the rules
 - Musical time uses exact fractions, never floating point.
 - Every change to a score goes through a command in `melodia-edit`, so that it can be undone.
 - `.melodia` files hold the types of `melodia-model` as they are. A new or changed field needs its place in the sample in `crates/melodia-formats/src/melodia/tests.rs`, which also says how to renew the saved file.
-- Interface text goes in every file in `crates/melodia-app/locales`, never in the code. The product name is `melodia_app::NAME`.
+- Interface text goes in `crates/melodia-app/locales`, in every language, never in the code. A feature has a file of its own there, such as `en/document-options.ftl` and `fr/document-options.ftl`, which is found by itself. The big `en.ftl` and `fr.ftl` only get shorter. The product name is `melodia_app::NAME`.
 - Every control has a name for screen readers. Interface tests find controls by that name.
 - Shortcuts follow [Finale's](docs/finale-features/keyboard-shortcuts.md).
 

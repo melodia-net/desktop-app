@@ -1,12 +1,16 @@
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use unic_langid::LanguageIdentifier;
 
+// `build.rs` finds the files of each language: `EN` and `FR`.
+include!(concat!(env!("OUT_DIR"), "/locales.rs"));
+
 /// A language that Melodia speaks.
 pub(crate) struct Language {
     pub(crate) code: &'static str,
     /// Its name in the language itself.
     pub(crate) name: &'static str,
-    source: &'static str,
+    /// The names of its translation files, and what is in them.
+    files: &'static [(&'static str, &'static str)],
     decimal: char,
 }
 
@@ -15,13 +19,13 @@ pub(crate) const LANGUAGES: &[Language] = &[
     Language {
         code: "en",
         name: "English",
-        source: include_str!("../locales/en.ftl"),
+        files: EN,
         decimal: '.',
     },
     Language {
         code: "fr",
         name: "Français",
-        source: include_str!("../locales/fr.ftl"),
+        files: FR,
         decimal: ',',
     },
 ];
@@ -45,14 +49,16 @@ impl Text {
             })
             .unwrap_or(ENGLISH);
         let code = language.code.parse().expect("built-in language code");
-        let resource =
-            FluentResource::try_new(language.source.to_owned()).expect("built-in translation file");
         let mut bundle = FluentBundle::new(vec![code]);
         // Direction marks around values would show up as boxes.
         bundle.set_use_isolating(false);
-        bundle
-            .add_resource(resource)
-            .expect("built-in translation file has no repeated keys");
+        for (name, source) in language.files {
+            let resource = FluentResource::try_new((*source).to_owned())
+                .unwrap_or_else(|(_, errors)| panic!("{name}.ftl: {errors:?}"));
+            if let Err(errors) = bundle.add_resource(resource) {
+                panic!("{name}.ftl repeats a key: {errors:?}");
+            }
+        }
         Self {
             bundle,
             decimal: language.decimal,
@@ -114,15 +120,34 @@ mod tests {
             .collect()
     }
 
+    /// The keys in each file, after the name of the file. The file with the
+    /// name of the language has none.
+    fn files(language: &Language) -> Vec<(&str, Vec<&str>)> {
+        let files = language.files.iter();
+        files
+            .map(|(name, source)| {
+                let name = if *name == language.code { "" } else { name };
+                (name, keys(source))
+            })
+            .collect()
+    }
+
     #[test]
     fn every_language_has_the_same_keys() {
+        let sorted = |language| {
+            let mut files = files(language);
+            files.sort();
+            files
+        };
         for language in LANGUAGES {
-            assert_eq!(
-                keys(language.source),
-                keys(ENGLISH.source),
-                "{}",
-                language.code
-            );
+            assert_eq!(sorted(language), sorted(ENGLISH), "{}", language.code);
+        }
+    }
+
+    #[test]
+    fn every_language_can_be_shown() {
+        for language in LANGUAGES {
+            Text::new(&[language.code.to_owned()]);
         }
     }
 

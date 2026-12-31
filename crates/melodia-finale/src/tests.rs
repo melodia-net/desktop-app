@@ -495,6 +495,66 @@ fn slurs_hold_on_to_their_notes_and_hairpins_to_a_time() {
 }
 
 #[test]
+fn a_part_keeps_what_was_moved_only_there() {
+    let end = |at: i64, entry: i64| json!({"staff": 1, "measure": 1, "at": [at, 4], "entry": entry, "offset": [0, 4]});
+    let expression = |offset: [i64; 2], hidden: bool, in_parts: Value| {
+        json!({
+            "measure": 1, "staff": 1, "at": [0, 1], "kind": "expressive",
+            "text": [{"text": "dolce"}], "vertical": "below_staff_or_entry",
+            "horizontal": "music_start", "offset": offset, "hidden": hidden, "in_parts": in_parts,
+        })
+    };
+    let import = read(
+        1,
+        &json!({
+            "parts": [{"id": 0, "staves": [1]}, {"id": 3, "name": "Flute", "staves": [1]}],
+            "cells": [cell(1, &json!([quarter(5, 0), quarter(6, 1)]))],
+            "expressions": [
+                expression([5, -20], false, json!([{"part": 3, "offset": [0, 0]}])),
+                expression([5, -20], false, json!([{"part": 3, "offset": [9, 200]}])),
+                expression([5, -20], false, json!([{"part": 3, "offset": [5, -20], "hidden": true}])),
+                expression([0, 0], true, json!([{"part": 3, "offset": [0, 0]}])),
+            ],
+            "shapes": [{
+                "kind": "slur", "on_notes": true, "start": end(0, 5), "end": end(1, 6),
+                "curve": [300, 40, -300, 40],
+                "in_parts": [{"part": 3, "start": [0, 4], "end": [2, 8], "curve": [0, 0, 0, 0]}],
+            }],
+        }),
+    );
+    let document = &import.document;
+    let [score, part] = &document.layouts[..] else {
+        panic!("{:?}", document.layouts);
+    };
+    let marks = &piece(&import).measures[0].expressions;
+    let moved = |layout: &melodia_model::Layout, index: usize| {
+        let element = Element::Mark(marks[index].id);
+        let moved = layout.adjustments.get(element, Handle::Whole);
+        moved.map(|by| (by.x, by.y))
+    };
+    let evpu = Length::from_evpu;
+    // Back to where it is without a move.
+    assert!(moved(score, 0).is_some());
+    assert_eq!(moved(part, 0), Some((evpu(0), evpu(0))));
+    // It counts from the side that the score has it on, however far it went.
+    let (score_y, part_y) = (moved(score, 1).unwrap().1, moved(part, 1).unwrap().1);
+    assert_eq!(part_y - score_y, evpu(-220));
+    // Hidden in one of the two.
+    assert_eq!(moved(part, 2), None);
+    assert!(part.hidden_marks.contains(&marks[2].id));
+    assert!(score.hidden_marks.contains(&marks[3].id));
+    assert_eq!((score.hidden_marks.len(), part.hidden_marks.len()), (1, 1));
+    assert!(marks.iter().all(|mark| !mark.hidden));
+
+    let slur = Element::Line(piece(&import).lines[0].id, Segment::default());
+    let of_slur = |handle| part.adjustments.get(slur, handle);
+    assert_eq!(of_slur(Handle::Start), None);
+    assert_eq!(of_slur(Handle::End).unwrap().y, evpu(-8));
+    assert_eq!(of_slur(Handle::ControlStart), Some(Offset::default()));
+    assert_eq!(of_slur(Handle::ControlEnd), Some(Offset::default()));
+}
+
+#[test]
 fn slurs_shaped_by_hand_keep_their_shape() {
     let slur = |more: &Value| {
         let mut slur = json!({
