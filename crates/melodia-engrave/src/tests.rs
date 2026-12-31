@@ -4,11 +4,14 @@ use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, ChordNote, ChordSymbol,
     Clef, ClefChange, Document, Element, Entry, EntryId, Expression, ExpressionKind, Fraction,
     GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle, LyricConnection, LyricLine,
-    Note, NoteId, NoteValue, Offset, PageHand, PieceLayout, Pitch, Placement, Scope, Segment,
-    StaffGroup, Step, Syllable, SystemSettings, SystemStaff, SystemStart, Tempo, Text, Tie,
+    MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout, Pitch, Placement, Scope,
+    Segment, StaffGroup, Step, Syllable, SystemSettings, SystemStaff, SystemStart, Tempo, Text,
+    Tie,
 };
 
-use crate::{Instruction, Page, PathStep, Point, Shape, layout, strips};
+use std::collections::BTreeSet;
+
+use crate::{Changed, Instruction, Layouter, Page, PathStep, Point, Shape, layout, strips};
 
 const fn pitch(step: Step, octave: i8) -> Pitch {
     Pitch::new(step, Alteration::NATURAL, octave)
@@ -647,4 +650,116 @@ fn the_rest_of_a_pickup_keeps_its_dot() {
     let (_, _, rest) = piece.entries().next().unwrap();
     // The rest itself and its dot.
     assert_eq!(of(&layout(&document), Element::Entry(rest.id)).len(), 2);
+}
+
+/// Numbers that look random but are the same each time.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        // The constants are Knuth's.
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005);
+        self.0 = self.0.wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 33).unwrap() % sides
+    }
+}
+
+/// Makes one small change somewhere, and says in which measures.
+fn change_something(document: &mut Document, dice: &mut Dice) -> BTreeSet<MeasureId> {
+    let Document { ids, pieces, .. } = document;
+    let piece = &mut pieces[0];
+    let count = piece.measures.len();
+    let place = dice.roll(count);
+    let staff = piece.staves[dice.roll(piece.staves.len())].id;
+    let mut changed = BTreeSet::from([piece.measures[place].id]);
+    let kind = dice.roll(8);
+    let measure = &mut piece.measures[place];
+    let entries = &mut measure.staff_mut(staff).layers[0].first;
+    let entry = dice.roll(entries.len());
+    let step = Step::ALL[dice.roll(7)];
+    match kind {
+        0 | 1 => {
+            let note = &mut entries[entry].notes[0];
+            note.pitch = Pitch::new(step, Alteration::SHARP, 5);
+        }
+        2 => {
+            let note = Note::new(ids.next(), pitch(step, 6));
+            entries[entry].notes.push(note);
+        }
+        3 => {
+            let note = &mut entries.last_mut().unwrap().notes[0];
+            note.tie = note.tie.is_none().then(Tie::default);
+        }
+        4 => {
+            let own = measure.staff_mut(staff);
+            own.clefs.clear();
+            own.clefs.push(ClefChange {
+                at: Fraction::ZERO,
+                clef: [Clef::BASS, Clef::ALTO][dice.roll(2)],
+                hidden: false,
+            });
+        }
+        5 => {
+            let line = LyricLine::Verse(1);
+            entries[entry].lyrics = vec![Syllable {
+                line,
+                text: Text::from("la"),
+                connection: LyricConnection::Hyphen,
+            }];
+        }
+        6 if !piece.lines.is_empty() => {
+            piece.lines.remove(dice.roll(piece.lines.len()));
+            // Lines that are gone are found without help.
+            changed.clear();
+        }
+        _ => {
+            let start = entries[entry].id;
+            let other = (place + dice.roll(12)).min(count - 1);
+            let entries = &piece.measures[other].music[&staff].layers[0].first;
+            let kinds = [
+                LineKind::Slur(LineStyle::Solid),
+                LineKind::Octave(1),
+                LineKind::Crescendo,
+            ];
+            piece.lines.push(Line {
+                id: ids.next(),
+                kind: kinds[dice.roll(3)].clone(),
+                start: Anchor::Entry(start),
+                end: Anchor::Entry(entries.last().unwrap().id),
+                placement: Placement::Auto,
+            });
+            changed.clear();
+        }
+    }
+    changed
+}
+
+#[test]
+fn following_changes_gives_the_same_pages_as_starting_again() {
+    let mut document = piano(60, &[NoteValue::Eighth; 8]);
+    document.add_usual_texts();
+    let mut layouter = Layouter::new(&document, document.score().unwrap());
+    let mut dice = Dice(4);
+    let mut kept = 0;
+    for turn in 0..25 {
+        let changed = change_something(&mut document, &mut dice);
+        let layout = document.score().unwrap();
+        let before = layouter.pages().to_vec();
+        let new = layouter.update(&document, layout, Changed::Measures(&changed));
+        let pages = crate::layout(&document);
+        assert!(layouter.pages() == pages, "after change {turn}");
+        for (index, page) in pages.iter().enumerate() {
+            if !new.contains(&index) {
+                assert!(before[index] == *page);
+                kept += 1;
+            }
+        }
+    }
+    assert!(kept > 20, "{kept} pages were kept");
+
+    // Without the same measures, everything is laid out again.
+    document.pieces[0].measures.truncate(20);
+    let layout = document.score().unwrap();
+    layouter.update(&document, layout, Changed::Measures(&BTreeSet::new()));
+    assert!(layouter.pages() == crate::layout(&document));
 }

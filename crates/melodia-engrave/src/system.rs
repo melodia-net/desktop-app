@@ -1,5 +1,6 @@
 //! Puts a line of measures on its staves.
 
+use std::cell::OnceCell;
 use std::ops::Range;
 
 use melodia_model::{
@@ -18,15 +19,27 @@ use crate::signature::{BarlineLook, clef_box, draw_clef, draw_key, draw_time, ke
 use crate::spacing::{Need, Row, Stop, StopKind, break_lines, space_for};
 use crate::{PathStep, harmony, lyrics, words};
 
+/// The room that a measure needs on a line.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Fit {
+    natural: Length,
+    least: Length,
+    /// How much more it needs at the start of a line, for the clef and the key.
+    opening: Length,
+}
+
 /// A piece whose measures are prepared but not yet on lines.
 pub(crate) struct Score<'a> {
     pub(crate) context: Context<'a>,
-    pub(crate) bars: Vec<Bar<'a>>,
+    /// Prepared when they are first needed.
+    bars: Vec<OnceCell<Bar<'a>>>,
+    /// What the staves are in before each measure.
+    pub(crate) states: Vec<Vec<StaffState>>,
     numbers: Vec<Option<i32>>,
     /// Lines and pages do not matter: everything goes on one endless line.
     is_endless: bool,
     /// What each measure has to do with long rests.
-    joined: Vec<Joined>,
+    pub(crate) joined: Vec<Joined>,
 }
 
 /// A note, chord or rest with its place in the system.
@@ -144,27 +157,38 @@ impl<'a> Score<'a> {
 
     pub(crate) fn new(context: Context<'a>) -> Self {
         let piece = context.piece;
-        let mut states: Vec<StaffState> = context
-            .staves
-            .iter()
-            .map(|&id| StaffState {
-                clef: piece
-                    .staff(id)
-                    .map_or(melodia_model::Clef::TREBLE, |staff| staff.clef),
-                key: None,
+        let first = context.staves.iter().map(|&id| StaffState {
+            clef: piece
+                .staff(id)
+                .map_or(melodia_model::Clef::TREBLE, |staff| staff.clef),
+            key: None,
+        });
+        let mut state: Vec<StaffState> = first.collect();
+        let states: Vec<Vec<StaffState>> = (0..piece.measures.len())
+            .map(|index| {
+                let before = state.clone();
+                for (state, &staff) in state.iter_mut().zip(&context.staves) {
+                    state.follow(&context, index, staff);
+                }
+                before
             })
             .collect();
-        let bars: Vec<Bar<'a>> = (0..piece.measures.len())
-            .map(|index| Bar::prepare(&context, index, &mut states))
-            .collect();
         let numbers = piece.measure_numbers();
-        Self {
-            joined: rests::find(&context, &bars),
+        let mut score = Self {
+            joined: vec![Joined::No; states.len()],
+            bars: states.iter().map(|_| OnceCell::new()).collect(),
             context,
-            bars,
+            states,
             numbers,
             is_endless: false,
-        }
+        };
+        score.joined = rests::find(&score);
+        score
+    }
+
+    /// A measure, ready to be spaced.
+    pub(crate) fn bar(&self, index: usize) -> &Bar<'a> {
+        self.bars[index].get_or_init(|| Bar::prepare(&self.context, index, &self.states[index]))
     }
 
     pub(crate) fn measure_id(&self, index: usize) -> Option<MeasureId> {
@@ -177,7 +201,7 @@ impl<'a> Score<'a> {
 
     /// From sounding to written notes in a measure of a staff.
     pub(crate) fn transposition(&self, measure: usize, staff: usize) -> Interval {
-        self.bars[measure].staves[staff].transposition
+        self.bar(measure).staves[staff].transposition
     }
 
     /// When a stretch of measures starts and ends.
@@ -219,73 +243,59 @@ impl<'a> Score<'a> {
         if shown.is_empty() { vec![0] } else { shown }
     }
 
-    fn attributes(&self, staff: usize, measure: usize) -> StaffAttributes {
-        self.context
-            .staves
-            .get(staff)
-            .map_or_else(Default::default, |&id| {
-                let styles = &self.context.document.styles;
-                self.context
-                    .piece
-                    .attributes_at(styles, id, measure, Fraction::ZERO)
-            })
+    /// The room that a measure needs.
+    pub(crate) fn fit(&self, index: usize) -> Fit {
+        if self.joined[index] == Joined::Within {
+            return Fit::default();
+        }
+        let mut stops = Vec::new();
+        if let Some(before) = index.checked_sub(1) {
+            let look = self.barline(before, false);
+            stops.push(self.barline_stop(before, look, None));
+        }
+        self.add_measure(&mut stops, index, false, false);
+        let row = Row::new(stops, &self.context.document.styles.spacing);
+        let opening = |starts_line| {
+            let mut stops = Vec::new();
+            self.add_opening(&mut stops, index, starts_line);
+            let natural = stops.iter().map(|stop| stop.fixed + stop.spring);
+            natural.sum::<Length>()
+        };
+        Fit {
+            natural: row.natural_width(),
+            least: row.least_width(),
+            opening: opening(true) - opening(false),
+        }
     }
 
     /// Divides the measures over lines. `width` is how wide the staves may be
     /// in the first system and in the others.
-    pub(crate) fn lines(&self, (first, others): (Length, Length)) -> Vec<Range<usize>> {
-        let spacing = &self.context.document.styles.spacing;
+    pub(crate) fn lines(
+        &self,
+        fits: &[Fit],
+        (first, others): (Length, Length),
+    ) -> Vec<Range<usize>> {
         let mut locked = false;
-        let mut prefixes = Vec::with_capacity(self.bars.len());
-        let needs: Vec<Need> = self
-            .bars
-            .iter()
-            .enumerate()
-            .map(|(index, bar)| {
-                let mut stops = Vec::new();
-                if self.joined[index] == Joined::Within {
-                    prefixes.push(Length::ZERO);
-                    return Need {
-                        natural: Length::ZERO,
-                        least: Length::ZERO,
-                        breaks: false,
-                        keep: true,
-                    };
-                }
-                if let Some(before) = index.checked_sub(1) {
-                    let look = self.barline(before, false);
-                    stops.push(self.barline_stop(before, look, None));
-                }
-                self.add_measure(&mut stops, index, false, false);
-                let row = Row::new(stops, spacing);
-                let own = self.settings(index);
-                let breaks = index > 0 && own.is_some_and(|own| own.start != SystemStart::Auto);
-                if breaks {
-                    locked = false;
-                }
-                let keep = locked || self.joined[index] == Joined::Within;
-                locked = locked || own.is_some_and(|own| own.locked);
-                let natural = |stop: &Stop| stop.fixed + stop.spring;
-                let mut opening = Vec::new();
-                self.add_opening(&mut opening, bar.index, true);
-                let middle = {
-                    let mut middle = Vec::new();
-                    self.add_opening(&mut middle, bar.index, false);
-                    middle.iter().map(natural).sum::<Length>()
-                };
-                let whole = opening.iter().map(natural).sum::<Length>();
-                prefixes.push(whole - middle);
-                Need {
-                    natural: row.natural_width(),
-                    least: row.least_width(),
-                    breaks,
-                    keep,
-                }
-            })
-            .collect();
+        let needs = fits.iter().enumerate().map(|(index, fit)| {
+            let is_within = self.joined[index] == Joined::Within;
+            let own = self.settings(index).filter(|_| !is_within);
+            let breaks = index > 0 && own.is_some_and(|own| own.start != SystemStart::Auto);
+            if breaks {
+                locked = false;
+            }
+            let keep = locked || is_within;
+            locked = locked || own.is_some_and(|own| own.locked);
+            Need {
+                natural: fit.natural,
+                least: fit.least,
+                breaks,
+                keep,
+            }
+        });
+        let needs: Vec<Need> = needs.collect();
         break_lines(&needs, |start| {
             let width = if start == 0 { first } else { others };
-            width - prefixes[start]
+            width - fits[start].opening
         })
     }
 
@@ -301,7 +311,7 @@ impl<'a> Score<'a> {
         let own = &self.context.piece.measures[measure];
         let next = self.context.piece.measures.get(measure + 1);
         let joins = !ends_line && next.is_some_and(|next| next.repeat_start) && {
-            let bar = &self.bars[measure + 1];
+            let bar = self.bar(measure + 1);
             bar.time.is_none() && !bar.new_key
         };
         BarlineLook {
@@ -344,9 +354,11 @@ impl<'a> Score<'a> {
     /// the one before.
     fn new_clef(&self, measure: usize, staff: usize) -> Option<melodia_model::Clef> {
         let before = measure.checked_sub(1)?;
-        let own = &self.bars.get(measure)?.staves[staff];
-        let length = self.context.piece.measure_length(before);
-        let late = self.bars[before].staves[staff].clefs.iter();
+        let own = &(measure < self.bars.len())
+            .then(|| self.bar(measure))?
+            .staves[staff];
+        let length = self.context.measure_length(before);
+        let late = self.bar(before).staves[staff].clefs.iter();
         let late = late.filter(|change| change.at >= length);
         let early = own
             .clefs
@@ -359,7 +371,7 @@ impl<'a> Score<'a> {
     /// Adds the clef, key and time signature and the repeat at the start of a
     /// measure, as far as they are shown.
     fn add_opening(&self, stops: &mut Vec<Stop>, measure: usize, starts_line: bool) {
-        let bar = &self.bars[measure];
+        let bar = self.bar(measure);
         let engraving = self.context.engraving();
         let mut add = |kind, boxes: Vec<(usize, Vec<Rect>)>| {
             let right = boxes
@@ -379,7 +391,7 @@ impl<'a> Score<'a> {
         let staves = || bar.staves.iter().enumerate();
         if starts_line {
             let boxes = staves()
-                .filter(|&(staff, _)| self.attributes(staff, measure).clefs)
+                .filter(|&(staff, _)| self.context.attributes(staff, measure).clefs)
                 .map(|(staff, own)| {
                     (
                         staff,
@@ -391,7 +403,7 @@ impl<'a> Score<'a> {
         }
         if starts_line || bar.new_key {
             let boxes = staves()
-                .filter(|&(staff, _)| self.attributes(staff, measure).key_signatures)
+                .filter(|&(staff, _)| self.context.attributes(staff, measure).key_signatures)
                 .filter_map(|(staff, own)| {
                     let old = own.old_key.filter(|_| !starts_line);
                     let width = key_width(own.key, old, own.clef);
@@ -407,7 +419,7 @@ impl<'a> Score<'a> {
             let width = draw_time(&mut Ink::default(), None, time, Length::ZERO);
             let area = Rect::new(Length::ZERO, Length::ZERO, width, STAFF_HEIGHT);
             let boxes = staves()
-                .filter(|&(staff, _)| self.attributes(staff, measure).time_signatures)
+                .filter(|&(staff, _)| self.context.attributes(staff, measure).time_signatures)
                 .map(|(staff, _)| (staff, vec![area]))
                 .collect();
             add(StopKind::Time, boxes);
@@ -489,9 +501,9 @@ impl<'a> Score<'a> {
     }
 
     fn add_beats(&self, stops: &mut Vec<Stop>, measure: usize) {
-        let bar = &self.bars[measure];
+        let bar = self.bar(measure);
         let context = &self.context;
-        let end = context.piece.measure_length(measure);
+        let end = context.measure_length(measure);
         let own_measure = &context.piece.measures[measure];
         let mut beats: Vec<Fraction> = bar
             .staves
@@ -535,7 +547,7 @@ impl<'a> Score<'a> {
     }
 
     fn beat_boxes(&self, measure: usize, staff: usize, at: Fraction) -> Vec<Rect> {
-        let own = &self.bars[measure].staves[staff];
+        let own = &self.bar(measure).staves[staff];
         let engraving = self.context.engraving();
         let chords = own.chords.iter().filter(|chord| chord.at == at);
         let mut boxes: Vec<Rect> = chords.flat_map(|chord| chord.boxes(engraving)).collect();
@@ -669,7 +681,7 @@ impl<'a> Score<'a> {
             .map(|index| StaffDrawing {
                 id: context.staves[index],
                 index,
-                attributes: self.attributes(index, measures.start),
+                attributes: self.context.attributes(index, measures.start),
                 notes: Vec::new(),
                 ink: Ink::default(),
                 above: Profile::new(true),
@@ -739,7 +751,7 @@ impl<'a> Score<'a> {
     fn draw_stop(&self, system: &mut System<'a>, stop: &Stop, x: Length) {
         let engraving = self.context.engraving();
         let small = engraving.small_clef_size;
-        let bar = &self.bars[stop.measure];
+        let bar = self.bar(stop.measure);
         let starts_line = stop.measure == system.measures.start;
         for (index, boxes) in &stop.boxes {
             let Some(staff) = system.staves.iter_mut().find(|staff| staff.index == *index) else {
@@ -803,10 +815,9 @@ impl<'a> Score<'a> {
     /// The rest of an empty measure: a whole rest whatever its length, but the
     /// real one in a pickup or another cut measure.
     fn measure_rest(&self, staff: StaffId, measure: usize) -> (char, i32) {
-        let piece = self.context.piece;
-        let length = piece.measure_length(measure);
+        let length = self.context.measure_length(measure);
         let value = Duration::from_length(length)
-            .filter(|_| length < piece.time_at(staff, measure).length())
+            .filter(|_| length < self.context.time_at(staff, measure).length())
             .map_or(NoteValue::Whole, |duration| duration.value);
         (rest_symbol(value), rest_position(value))
     }
@@ -816,7 +827,7 @@ impl<'a> Score<'a> {
         let engraving = context.engraving();
         let mut beams = 0;
         for measure in system.measures.clone() {
-            let own = &self.bars[measure].staves[system.staves[index].index];
+            let own = &self.bar(measure).staves[system.staves[index].index];
             let place = measure - system.measures.start;
             let staff = &mut system.staves[index];
             if self.joined[measure] == Joined::Within {

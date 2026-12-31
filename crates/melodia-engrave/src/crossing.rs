@@ -92,7 +92,7 @@ fn parts_of(
 pub(crate) fn room(score: &Score<'_>, system: &System<'_>, index: usize) -> Length {
     let mut most = Length::ZERO;
     for measure in system.measures.clone() {
-        for crossing in &score.bars[measure].crossings {
+        for crossing in &score.bar(measure).crossings {
             let parts = parts_of(score, system, measure, crossing);
             let on = |staff: usize, up: bool| {
                 let all = parts.iter().flatten();
@@ -115,7 +115,7 @@ pub(crate) fn room(score: &Score<'_>, system: &System<'_>, index: usize) -> Leng
 pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>) {
     let engraving = score.context.engraving();
     for measure in system.measures.clone() {
-        for crossing in &score.bars[measure].crossings {
+        for crossing in &score.bar(measure).crossings {
             let parts = parts_of(score, system, measure, crossing);
             let mut ink = Ink::default();
             if crossing.is_beam {
