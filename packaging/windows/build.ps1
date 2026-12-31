@@ -2,7 +2,10 @@
 # Needs Rust, Visual Studio's C++ tools, CMake, Inno Setup 6 and cargo-about.
 param(
     [Parameter(Mandatory)] [int] $Build,
-    [string] $Output = 'target/installer'
+    [string] $Output = 'target/installer',
+    # The program that reads Finale files. Not in anything published until its
+    # Finale 27 settings are replaced: see docs/plan/LICENSES.md.
+    [switch] $FinaleReader
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -17,13 +20,15 @@ $env:RUSTFLAGS = '-C target-feature=+crt-static'
 $env:MELODIA_TEST_BUILD = $Build
 cargo build --release --locked --package melodia-desktop
 
-$reader = 'target/finale-reader'
 $files = 'target/installer-files'
 if (Test-Path $files) { Remove-Item -Recurse $files }
-$null = New-Item -ItemType Directory -Force $files, $Output
-cmake -S crates/melodia-finale/reader -B $reader -DCMAKE_BUILD_TYPE=Release
-cmake --build $reader --config Release --parallel
-cmake --install $reader --config Release --component reader --prefix $files
+$null = New-Item -ItemType Directory -Force "$files/licences", $Output
+if ($FinaleReader) {
+    $reader = 'target/finale-reader'
+    cmake -S crates/melodia-finale/reader -B $reader -DCMAKE_BUILD_TYPE=Release
+    cmake --build $reader --config Release --parallel
+    cmake --install $reader --config Release --component reader --prefix $files
+}
 
 Copy-Item target/release/melodia.exe $files
 Copy-Item LICENSE "$files/licences/$name.txt"

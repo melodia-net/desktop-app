@@ -18,9 +18,12 @@ $program = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcuts[0].Fu
 $folder = Split-Path $program
 Get-ChildItem -Recurse -File $folder | ForEach-Object { '{0,12:N0}  {1}' -f $_.Length, $_.FullName }
 
-# Without input it has nothing to read, but it must start.
-$null = '' | & "$folder/melodia-finale-reader.exe" mus 2>&1
-if ($LASTEXITCODE -lt 0) { throw "The Finale reader does not start: $LASTEXITCODE" }
+# Without input the Finale reader has nothing to read, but it must start.
+$reader = "$folder/melodia-finale-reader.exe"
+if (Test-Path $reader) {
+    $null = '' | & $reader mus 2>&1
+    if ($LASTEXITCODE -lt 0) { throw "The Finale reader does not start: $LASTEXITCODE" }
+}
 
 $name = $shortcuts[0].BaseName -replace ' Test$', ''
 & "$PSScriptRoot/open-window.ps1" -Program $program -Title $name -Screenshot installed.png
