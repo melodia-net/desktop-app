@@ -24,6 +24,7 @@ use crate::{
 /// What waits until someone decided about unsaved work.
 pub(crate) enum Next {
     New,
+    NewEmpty,
     Show {
         name: String,
         path: Option<String>,
@@ -346,12 +347,9 @@ impl App {
 
     fn go_on(&mut self, ctx: &Context, next: Next) {
         match next {
-            Next::New => {
-                let document = Document::default();
-                let score = LaidOut::new(document, Vec::new());
-                self.show_score(score);
-                (self.file_name, self.path) = (None, None);
-                ctx.send_viewport_cmd(ViewportCommand::Title(NAME.to_owned()));
+            Next::New => self.wizard.open(),
+            Next::NewEmpty => {
+                self.show_unnamed(ctx, LaidOut::new(Document::default(), Vec::new()));
             }
             Next::Show { name, path, score } => {
                 self.show_score(*score);
@@ -362,6 +360,13 @@ impl App {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
         }
+    }
+
+    /// Shows a score that belongs to no file yet.
+    pub(crate) fn show_unnamed(&mut self, ctx: &Context, score: LaidOut) {
+        self.show_score(score);
+        (self.file_name, self.path) = (None, None);
+        ctx.send_viewport_cmd(ViewportCommand::Title(NAME.to_owned()));
     }
 
     /// Asks before the window closes on unsaved work.

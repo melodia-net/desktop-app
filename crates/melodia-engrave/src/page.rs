@@ -302,7 +302,7 @@ pub(crate) fn draw_system<'a>(
 pub(crate) fn draw_staves(score: &Score<'_>, system: &mut System<'_>, size: Size) -> Vec<Floating> {
     marks::draw(score, system);
     let floating = directions::draw_on_staves(score, system);
-    system.above_first(|system| directions::draw_above_system(score, system));
+    system.at_full_size(|system| directions::draw_above_system(score, system));
     place_staves(score, system, size);
     floating
 }
@@ -410,6 +410,7 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
         }
         let size = staff.size();
         ink.append(staff.ink.scaled(size.0), Length::ZERO, staff.top);
+        ink.append(staff.full_ink, Length::ZERO, staff.top);
     }
     ink.append(system.ink, Length::ZERO, Length::ZERO);
     for item in &mut ink.items {

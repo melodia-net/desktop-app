@@ -73,8 +73,8 @@ pub(crate) fn find(score: &Score<'_>) -> Vec<Joined> {
             || measure.repeat_start
             || before.repeat_end.is_some()
             || before.barline != Barline::Normal
-            || !measure.expressions.is_empty()
-            || !measure.texts.is_empty()
+            || measure.expressions.iter().any(|mark| score.shows(mark.id))
+            || measure.texts.iter().any(|text| score.shows(text.id))
     };
     let mut first = 0;
     while first < count {

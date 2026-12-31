@@ -5,6 +5,7 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     New,
+    NewEmpty,
     Open,
     Save,
     SaveAs,
@@ -121,6 +122,7 @@ impl Action {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::New => "file-new",
+            Self::NewEmpty => "file-new-empty",
             Self::Open => "file-open",
             Self::Save => "file-save",
             Self::SaveAs => "file-save-as",

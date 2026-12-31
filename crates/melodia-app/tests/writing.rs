@@ -252,16 +252,19 @@ fn asks_before_work_is_lost() {
     // What is saved can go without a question.
     press(&mut window, Modifiers::COMMAND, Key::N);
     assert!(!asks(&window));
+    click(&mut window, "Create");
     keys(&mut window, &[Key::D]);
     press(&mut window, Modifiers::COMMAND, Key::N);
     click(&mut window, "Save");
+    click(&mut window, "Create");
     keys(&mut window, &[Key::E]);
     let files = disk.0.borrow();
     let all: Vec<_> = files
         .iter()
         .map(|(_, file)| music(&read_melodia(file).unwrap()))
         .collect();
-    assert_eq!(all, ["D5:q"]);
+    // One score with a D, and 31 measures after it.
+    assert_eq!(all, [format!("D5:q{}", " | ".repeat(31))]);
 }
 
 type Keyboard = Rc<RefCell<Option<melodia_midi::Keys>>>;

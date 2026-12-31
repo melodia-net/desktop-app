@@ -631,3 +631,34 @@ fn a_midi_keyboard_wakes_the_window() {
     keys.borrow_mut().as_mut().unwrap().send(&[0x90, 60, 80]);
     assert!(window.ctx.has_requested_repaint());
 }
+
+#[test]
+fn the_wizard_makes_a_score() {
+    let (mut window, disk) = open_disk("en", &[]);
+    press(&mut window, Modifiers::COMMAND, Key::N);
+    click(&mut window, "String quartet");
+    click(&mut window, "Instruments");
+    window.get_by_label("Violin 2");
+    click(&mut window, "Titles");
+    let title = window.get_by_role_and_label(Role::TextInput, "Title");
+    title.click();
+    window.run();
+    window.event(egui::Event::Text("Été".to_owned()));
+    window.run();
+    // Enter goes on, and makes the score at the end.
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    click(&mut window, "Minor");
+    window.get_by_role_and_label(Role::ComboBox, "Key").click();
+    window.run();
+    click(&mut window, "D minor");
+    click(&mut window, "Create");
+    assert!(window.query_by_label("Create").is_none());
+
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    let (name, contents) = disk.0.borrow_mut().pop().expect("a file");
+    assert_eq!(name, "Été.melodia");
+    let document = melodia_formats::read_melodia(&contents).expect("a score");
+    let piece = &document.pieces[0];
+    assert_eq!((piece.staves.len(), piece.measures.len()), (4, 32));
+    assert_eq!(piece.key_at(piece.staves[0].id, 0).fifths, -1);
+}
