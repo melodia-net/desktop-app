@@ -1,3 +1,5 @@
-//! Reads and writes `.melodia`, MusicXML and MNX.
-//!
-//! Works on bytes in memory. Opening and saving files belongs to the programs.
+//! Reads and writes scores: `.melodia`, MusicXML and MNX.
+
+mod musicxml;
+
+pub use musicxml::{Import, MusicXmlError, MusicXmlOptions, read_musicxml};

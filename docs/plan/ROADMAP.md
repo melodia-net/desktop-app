@@ -8,14 +8,14 @@ Milestones have an order and an exit test but no dates, because milestone 0 is w
 | 1 | Open and look | **First try: open your own Finale files, look, listen, print** | 60 |
 | 2 | Write a piece | A song or piano piece from start to finish | 43 |
 | 3 | Everyday work | Lyrics, chords, linked parts and page layout | 38 |
-| 4 | Book | Separate pieces that become one book: shared look, running page numbers, contents page, print-ready PDF | 26 |
+| 4 | Book | Music that goes neatly into Word, and separate pieces that become one book | 28 |
 | 5 | Windows 1.0 | A stable public release and the website | 34 |
 | 6 | Linux | | |
 | 7 | macOS | | |
 | 8 | Web edition | | |
 | | After 1.0 | Specialist Finale features: VST3, HyperScribe, tablature, percussion | 50 |
 
-A further 14 features come later still, and one, saving Finale's own files, is not planned. [FEATURES-BY-MILESTONE.md](FEATURES-BY-MILESTONE.md) places all 266 features from the [Finale feature list](../finale-features/feature-list.md). Windows 1.0 contains every feature that the list marks as needed for real work (T1) or for leaving Finale (T2). Those marks are our estimate until real scores correct them.
+A further 14 features come later still, and one, saving Finale's own files, is not planned. [FEATURES-BY-MILESTONE.md](FEATURES-BY-MILESTONE.md) places all 268 features from the [Finale feature list](../finale-features/feature-list.md). Windows 1.0 contains every feature that the list marks as needed for real work (T1) or for leaving Finale (T2). Those marks are our estimate until real scores correct them.
 
 Linux, macOS and web builds compile from milestone 0, so they cannot drift. They are only released in this order.
 
@@ -67,15 +67,16 @@ The document model is designed for the whole list here, even where the tools com
 
 ## 4. Book
 
-Many books are made as one file per piece, because that keeps each page layout easy to manage. Melodia keeps that way of working and removes the handwork around it.
+Many books are made as one file per piece, then put together in Word. Melodia makes that way of working smooth first, and then offers to make the whole book itself.
 
-- **4a. Separate files, one look.** Shared page setup, fonts and styles that can be changed in one place, facing-page margins, and any starting page number (BOOK-03, BOOK-04, BOOK-07, APP-04, APP-05, OPT-08, OPT-09). A whole folder of Finale files can be converted at once (IO-04).
-- **4b. From files to a book.** An ordered list of files with page numbers that run on, exported or printed as one book, while each file keeps its own layout (BOOK-14). Title pages, running heads, and an automatic contents page and index (BOOK-02, BOOK-05, BOOK-06, BOOK-12). Print-ready PDF and a proofreading check (BOOK-11, BOOK-13).
-- **4c. Other ways to make a book.** Short excerpts, and re-exporting them all in one command for Word or InDesign (BOOK-09, BOOK-10). Several pieces in one document, and joining existing files (BOOK-01, MRG-01).
+- **4a. Into Word.** Export pages or short excerpts to a Word document as sharp pictures at their true size (IO-17, BOOK-09). After a correction, one command exports everything again under the same names, ready to replace (BOOK-10). Markdown with linked pictures (IO-18). PDF, SVG, PNG, WebP, TIFF and JPEG arrive before this, in milestones 1 and 3 (IO-08, IO-09).
+- **4b. Separate files, one look.** Shared page setup, fonts and styles that can be changed in one place, facing-page margins, and any starting page number (BOOK-03, BOOK-04, BOOK-07, APP-04, APP-05, OPT-08, OPT-09). A whole folder of Finale files can be converted at once (IO-04).
+- **4c. From files to a book, without Word.** An ordered list of files with page numbers that run on, exported or printed as one book, while each file keeps its own layout (BOOK-14). Title pages, running heads, and an automatic contents page and index (BOOK-02, BOOK-05, BOOK-06, BOOK-12). Print-ready PDF and a proofreading check (BOOK-11, BOOK-13).
+- **4d. One document.** Several pieces in one document, and joining existing files (BOOK-01, MRG-01).
 
-If most users put their finished pages together in Word or another program, BOOK-10 moves to the front.
+In Word and Markdown the music is a picture. It prints sharply, but notes are changed in Melodia and exported again.
 
-**Done when** a real chapter of a music book is made with Melodia and accepted by whoever prints it.
+**Done when** a real chapter of a music book is made with Melodia, with or without Word, and accepted by whoever prints it.
 
 ## 5. Windows 1.0
 

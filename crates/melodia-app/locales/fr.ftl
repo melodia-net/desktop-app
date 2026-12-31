@@ -8,7 +8,7 @@ view-zoom-in = Zoom avant
 view-zoom-out = Zoom arrière
 view-fit-page = Ajuster à la fenêtre
 
-help-about = À propos de Melodia
+help-about = À propos
 
 about-version = Version { $version }
 about-licence = Libre et open source, sous licence MIT.
