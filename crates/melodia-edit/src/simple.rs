@@ -1072,6 +1072,19 @@ impl SimpleEntry {
     }
 }
 
+/// Does to an entry what a stroke says, without a caret.
+pub(crate) fn decorate(
+    editor: &mut Editor,
+    entry: EntryId,
+    note: Option<NoteId>,
+    stroke: Stroke,
+) -> Result<Reaction, Refusal> {
+    let mut hand = SimpleEntry::default();
+    hand.spot.entry = Some(entry);
+    hand.spot.note = note;
+    hand.decorate(editor, stroke)
+}
+
 fn is_same_voice(one: Place, other: Place) -> bool {
     (one.staff, one.measure, one.layer) == (other.staff, other.measure, other.layer)
 }

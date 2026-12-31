@@ -45,7 +45,7 @@ const DIGITS: [Key; 10] = [
     Key::Num8,
     Key::Num9,
 ];
-const LENGTHS: [NoteValue; 9] = [
+pub(crate) const LENGTHS: [NoteValue; 9] = [
     NoteValue::N128th,
     NoteValue::N64th,
     NoteValue::N32nd,

@@ -78,6 +78,9 @@ key-backspace = Retour arrière
 key-delete = Suppr
 
 status-layer = Calque { $number }
+status-voice = Voix { $number }
+status-tuplet = Ensuite : groupe de { $count }
+status-inserts = Insertion
 status-page = { $number } sur { $count }
 status-zoom = { $percent } %
 status-opening = Ouverture de { $name }…
@@ -88,6 +91,7 @@ status-printed = { $name } a été envoyé à l’imprimante.
 
 hint-selection = Sélection : cliquer sur une mesure ou glisser sur des notes, puis les copier, coller ou supprimer
 hint-simple-entry = Saisie simple : A à G écrivent les notes, 0 un silence, le pavé numérique choisit la durée. Ou cliquer sur une portée.
+hint-speedy-entry = Saisie rapide : les flèches déplacent, 1 à 8 écrivent, Entrée complète un accord, 0 quitte
 hint-hand-grabber = Main : glisser pour déplacer la page
 hint-zoom = Zoom : cliquer pour agrandir, Ctrl+clic pour réduire
 

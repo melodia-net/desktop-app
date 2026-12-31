@@ -137,6 +137,24 @@ fn pictures() {
         window.run();
         window.get_by_label("Edit").click();
     });
+    let speedy = Picture {
+        name: "speedy-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&speedy, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
+        window.run();
+        window.get_by_label("Saisie rapide").click();
+        window.run();
+        for key in [Key::ArrowRight, Key::ArrowRight, Key::ArrowUp] {
+            window.key_press(key);
+            window.run();
+        }
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Num3);
+    });
     let unsaved = Picture {
         name: "unsaved-french",
         language: "fr",
