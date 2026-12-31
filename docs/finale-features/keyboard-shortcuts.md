@@ -109,7 +109,7 @@ A metatool is one key that places one marking. Hold the key and click a note.
 | Shift + letter or digit | Assign a marking to that key |
 | Hyphen + click | Repeat the last marking |
 
-They exist for the Articulation, Expression, Tuplet, Time Signature, Clef, Chord, Key Signature, Staff Style and Repeat tools. The user can program all of them. The 2012 page lists built-in assignments only for the Selection tool; whether Finale's stock documents come with preset articulation and expression keys needs checking in the family's own files.
+They exist for the Articulation, Expression, Tuplet, Time Signature, Clef, Chord, Key Signature, Staff Style and Repeat tools. The user can program all of them. The 2012 page lists built-in assignments only for the Selection tool; whether Finale's stock documents come with preset articulation and expression keys needs checking in real files.
 
 ## KEY-05 Simple Entry (caret)
 

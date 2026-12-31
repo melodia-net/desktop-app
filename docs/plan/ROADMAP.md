@@ -8,14 +8,14 @@ Milestones have an order and an exit test but no dates, because milestone 0 is w
 | 1 | Open and look | **First try: open your own Finale files, look, listen, print** | 60 |
 | 2 | Write a piece | A song or piano piece from start to finish | 43 |
 | 3 | Everyday work | Lyrics, chords, linked parts and page layout | 38 |
-| 4 | Book | Many pieces in one document, contents page, print-ready PDF | 25 |
+| 4 | Book | Separate pieces that become one book: shared look, running page numbers, contents page, print-ready PDF | 26 |
 | 5 | Windows 1.0 | A stable public release and the website | 34 |
 | 6 | Linux | | |
 | 7 | macOS | | |
 | 8 | Web edition | | |
 | | After 1.0 | Specialist Finale features: VST3, HyperScribe, tablature, percussion | 50 |
 
-A further 14 features come later still, and one, saving Finale's own files, is not planned. [FEATURES-BY-MILESTONE.md](FEATURES-BY-MILESTONE.md) places all 265 features from the [Finale feature list](../finale-features/feature-list.md). Windows 1.0 contains every feature that the list marks as needed for real work (T1) or for leaving Finale (T2). Those marks are our estimate until real scores correct them.
+A further 14 features come later still, and one, saving Finale's own files, is not planned. [FEATURES-BY-MILESTONE.md](FEATURES-BY-MILESTONE.md) places all 266 features from the [Finale feature list](../finale-features/feature-list.md). Windows 1.0 contains every feature that the list marks as needed for real work (T1) or for leaving Finale (T2). Those marks are our estimate until real scores correct them.
 
 Linux, macOS and web builds compile from milestone 0, so they cannot drift. They are only released in this order.
 
@@ -67,14 +67,13 @@ The document model is designed for the whole list here, even where the tools com
 
 ## 4. Book
 
-- Several pieces in one document, title pages, running heads and one look for the whole book (BOOK-01 to BOOK-05, BOOK-07).
-- An automatic contents page and index, which we did not find in Finale (BOOK-06).
-- Excerpts, and re-exporting them all in one command for Word or InDesign (BOOK-09, BOOK-10).
-- Print-ready PDF and a proofreading check (BOOK-11, BOOK-13).
-- Joining existing files, and converting a folder of them (MRG-01, IO-04).
-- Libraries, templates and document styles (OPT-08, OPT-09, APP-04, APP-05).
+Many books are made as one file per piece, because that keeps each page layout easy to manage. Melodia keeps that way of working and removes the handwork around it.
 
-There are two ways to make a book today. For music placed into Word or a similar program, BOOK-10 comes first and can move up beside milestone 3. For one long Finale file, BOOK-01 comes first.
+- **4a. Separate files, one look.** Shared page setup, fonts and styles that can be changed in one place, facing-page margins, and any starting page number (BOOK-03, BOOK-04, BOOK-07, APP-04, APP-05, OPT-08, OPT-09). A whole folder of Finale files can be converted at once (IO-04).
+- **4b. From files to a book.** An ordered list of files with page numbers that run on, exported or printed as one book, while each file keeps its own layout (BOOK-14). Title pages, running heads, and an automatic contents page and index (BOOK-02, BOOK-05, BOOK-06, BOOK-12). Print-ready PDF and a proofreading check (BOOK-11, BOOK-13).
+- **4c. Other ways to make a book.** Short excerpts, and re-exporting them all in one command for Word or InDesign (BOOK-09, BOOK-10). Several pieces in one document, and joining existing files (BOOK-01, MRG-01).
+
+If most users put their finished pages together in Word or another program, BOOK-10 moves to the front.
 
 **Done when** a real chapter of a music book is made with Melodia and accepted by whoever prints it.
 
@@ -97,7 +96,7 @@ There are two ways to make a book today. For music placed into Word or a similar
 
 ## After 1.0
 
-The 50 T3 features complete Finale parity for specialist work: VST3 instruments, Human Playback, HyperScribe, tablature, percussion maps, ossias, figured bass, Studio View and scripting. They can move ahead of 1.0 when enough users need one of them.
+The 50 T3 features complete Finale parity for specialist work: VST3 instruments, Human Playback, HyperScribe, tablature, percussion maps, ossias, figured bass, Studio View and scripting. They can move ahead of 1.0 when enough users need one of them. Live recording stays after 1.0.
 
 ## How we work
 

@@ -158,7 +158,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PRT-06 | Switch between score and parts by shortcut | T2 | S |
 | IO-09 | **Graphic export** of pages or a selection: SVG, PNG, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M |
 
-## Milestone 4: Book (25)
+## Milestone 4: Book (26)
 
 | ID | Feature | Tier | Size |
 | --- | --- | --- | --- |
@@ -186,6 +186,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | BOOK-11 | Print-ready PDF: PDF/X, bleed, crop marks, true black, CMYK or greyscale images | T2 | L |
 | BOOK-12 | Good page turns, and pieces that start on a left or right page | T2 | M |
 | BOOK-13 | Proofreading check before printing: collisions, missing fonts, low-resolution pictures, unbalanced slurs, odd measure lengths. *Dorico 6 has a proofreading panel; Finale has none* | T2 | L |
+| BOOK-14 | **A book made of separate score files:** an ordered list of files that share one look, with page numbers that run on from file to file, exported or printed as one book. Each file keeps its own page layout | T2 | L |
 | PLG-02 | **Scoring and arranging:** check range, find range, piano reduction, global staff attributes, space systems, split point | T2 | M |
 
 ## Milestone 5: Windows 1.0 (34)

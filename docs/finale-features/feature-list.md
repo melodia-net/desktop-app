@@ -349,10 +349,11 @@ Details, sources and test files are in [opening-finale-files.md](opening-finale-
 
 ## MRG and BOOK: many pieces and the music book
 
-**How a book is made in Finale today.** There are two usual ways, both supported by features above:
+**How a book is made in Finale today.** There are three usual ways. Features above and below support all of them:
 
 - **All in one Finale file.** Pieces are joined end to end with ScoreMerger. Each starts a new section, page and measure-number region. Titles are page-attached text because each file has only one Title field. Page numbers, running heads and left/right margins cover the whole file. One late edit can disturb every page after it.
 - **Music placed into a book in Word, InDesign or Publisher.** Each example is exported as a graphic, then re-exported and replaced after every correction.
+- **One Finale file per piece.** Page layout is easier to manage, because a change in one piece cannot disturb the others. The cost is that page numbers, styles and the contents page are kept in step by hand.
 
 | ID | Feature | Tier | Size | Src |
 |---|---|---|---|---|
@@ -371,8 +372,9 @@ Details, sources and test files are in [opening-finale-files.md](opening-finale-
 | BOOK-11 | Print-ready PDF: PDF/X, bleed, crop marks, true black, CMYK or greyscale images | T2 | L | 27, * |
 | BOOK-12 | Good page turns, and pieces that start on a left or right page | T2 | M | 12 |
 | BOOK-13 | Proofreading check before printing: collisions, missing fonts, low-resolution pictures, unbalanced slurs, odd measure lengths. *Dorico 6 has a proofreading panel; Finale has none* | T2 | L | beyond Finale |
+| BOOK-14 | **A book made of separate score files:** an ordered list of files that share one look, with page numbers that run on from file to file, exported or printed as one book. Each file keeps its own page layout | T2 | L | beyond Finale |
 
-**Suggested first book milestone:** open existing Finale files, export pages and excerpts at print quality (`IO-01`, `IO-02`, `IO-08`, `IO-09`), then add `BOOK-01` to `BOOK-07`. `BOOK-10` serves the second way of making a book, and `BOOK-01` the first.
+**Suggested first book milestone:** open existing Finale files, export pages and excerpts at print quality (`IO-01`, `IO-02`, `IO-08`, `IO-09`), then `BOOK-14` with one shared look (`BOOK-07`), then `BOOK-02` to `BOOK-06`. `BOOK-01` follows for anyone who prefers a single document. If the pages are assembled in Word or InDesign, `BOOK-10` moves to the front.
 
 ## PLG: plug-ins
 
