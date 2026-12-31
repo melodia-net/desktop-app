@@ -308,8 +308,7 @@ fn exports_pages_as_files() {
     press(&mut window, Modifiers::COMMAND, Key::O);
     click(&mut window, "File");
     click(&mut window, "Export");
-    window.get_by_label_contains("PDF").click();
-    window.run();
+    click(&mut window, "PDF…");
     window.get_by_label("song.pdf is exported.");
     let pdf = disk.0.borrow_mut().pop().expect("a PDF");
     assert_eq!(pdf.0, "song.pdf");
@@ -354,12 +353,14 @@ impl Printers for Paper {
 
     fn set_up(&self, _printer: &str, _page: (melodia_model::Length, melodia_model::Length)) {}
 
-    fn print(&self, job: PrintJob, inbox: Inbox) {
+    fn print(&self, name: &str, jobs: Vec<PrintJob>, inbox: Inbox) {
         let first = |page: &melodia_engrave::Page| page.measures.first().map_or(0, |m| m.index);
-        let pages = (job.pages)();
-        let pages = pages.iter().map(first).collect();
-        self.0.borrow_mut().push((job.printer, job.copies, pages));
-        inbox.printed(&job.title, Ok(true));
+        for job in jobs {
+            let pages = (job.pages)();
+            let pages = pages.iter().map(first).collect();
+            self.0.borrow_mut().push((job.printer, job.copies, pages));
+        }
+        inbox.printed(name, Ok(true));
     }
 }
 

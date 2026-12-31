@@ -26,6 +26,7 @@ mod options;
 mod page;
 mod palette;
 mod part;
+mod parts;
 mod placeholder;
 mod player;
 mod preferences;
@@ -61,9 +62,10 @@ use melodia_edit::{
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_midi::{Chords, KeyEvent, Keyboards};
-use melodia_model::Document;
+use melodia_model::{Document, LayoutId};
 use options::OptionsDialog;
 use palette::Palettes;
+use parts::PartsDialog;
 use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use print::PrintDialog;
@@ -140,6 +142,11 @@ pub struct App {
     /// Where the open file is, if the program can find it again.
     path: Option<String>,
     pages: Pages,
+    /// Whether the pages are those of the score or of a part.
+    layout: LayoutId,
+    /// What was open before.
+    last_layout: Option<LayoutId>,
+    parts_dialog: Option<PartsDialog>,
     /// What was edited since the pages were laid out.
     edited: Option<Changed>,
     page_view: Canvas,
@@ -299,8 +306,11 @@ impl App {
             pages: if proof {
                 Pages::Proof(placeholder::orchestral_score(100))
             } else {
-                Pages::new(&document)
+                Pages::new(&document, file::score_of(&document))
             },
+            layout: file::score_of(&document),
+            last_layout: None,
+            parts_dialog: None,
             edited: None,
             saving: false,
             save_again: false,
@@ -580,6 +590,17 @@ impl App {
             Action::Save => self.save_score(),
             Action::SaveAs => self.save_score_as(),
             Action::ExportPdf => self.export_pdf(),
+            Action::ExportAllPdfs if self.has_parts() => self.export_all_pdfs(),
+            Action::ExportAllPdfs => self.export_pdf(),
+            Action::NextPart => self.step_layout(true),
+            Action::PreviousPart => self.step_layout(false),
+            Action::LastPart => {
+                if let Some(last) = self.last_layout() {
+                    self.show_layout(last);
+                }
+            }
+            Action::ManageParts if self.proof.is_none() => self.open_parts_dialog(),
+            Action::ManageParts => {}
             Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
             Action::ExportMusicXml => self.export_musicxml(),
@@ -738,6 +759,9 @@ impl App {
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
         (self.edited, self.strips_are_old) = (None, false);
+        self.layout = file::score_of(&opened.document);
+        (self.last_layout, self.parts_dialog) = (None, None);
+        self.print_dialog.forget_parts();
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
@@ -793,9 +817,34 @@ impl App {
                     self.run(ui.ctx(), Action::GoToPage);
                 }
             }
+            self.part_button(ui);
             let layout = egui::Layout::left_to_right(egui::Align::Center);
             ui.with_layout(layout, |ui| self.hint(ui));
         });
+    }
+
+    /// Says which part is open, and lets someone choose another.
+    fn part_button(&mut self, ui: &mut Ui) {
+        if !self.has_parts() {
+            return;
+        }
+        let Some(layout) = self.open_layout() else {
+            return;
+        };
+        ui.separator();
+        let mut name = parts::name(&self.text, self.editor.document(), layout);
+        // The hint needs some room too.
+        if let Some((end, _)) = name.char_indices().nth(30) {
+            name.truncate(end);
+            name.push('…');
+        }
+        let button = egui::Button::new(name).frame(false);
+        let (_, menu) = egui::containers::menu::MenuButton::from_button(button)
+            .ui(ui, |ui| self.layout_items(ui));
+        if let Some(layout) = menu.and_then(|menu| menu.inner) {
+            self.stay();
+            self.show_layout(layout);
+        }
     }
 
     /// Says what the tool does, or why it did nothing.
@@ -896,6 +945,7 @@ impl App {
         self.show_signing(ctx);
         self.show_marking(ctx);
         self.export_dialogs(ctx);
+        self.show_parts_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
         self.ask_about_recovery(ctx);

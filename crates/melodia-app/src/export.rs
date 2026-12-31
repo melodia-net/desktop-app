@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use egui::{Context, DragValue, Grid};
 use melodia_engrave::{Excerpt, Page};
-use melodia_model::Document;
+use melodia_model::{Document, LayoutId};
 use melodia_render::{Heading, ImageOptions, RenderError};
 
 use crate::{
@@ -12,6 +12,8 @@ use crate::{
     dialog::{self, Button},
     file::{Kind, Message, More, Written},
     part::{Part, PartChoice, describe, measures_of},
+    parts,
+    save::file_name,
     text::Text,
 };
 
@@ -123,21 +125,63 @@ pub(crate) struct WordDialog {
 }
 
 impl App {
-    /// Exports the whole score as one PDF.
+    /// Exports the open score or part as one PDF.
     pub(crate) fn export_pdf(&self) {
         let document = Arc::clone(self.editor.document());
         let kinds = vec![Kind {
             name: self.text.get("export-pdf"),
             extension: "pdf",
         }];
+        let layout = self.layout;
         let write = Box::new(move |_: &str| {
-            let pages = melodia_engrave::layout(&document);
-            let title = title(&document);
-            let contents = melodia_render::pdf(&pages, title).map_err(|error| reason(&error))?;
+            let pages = lay_out(&document, layout);
+            let contents =
+                melodia_render::pdf(&pages, title(&document)).map_err(|error| reason(&error))?;
             Ok(Written::new(contents))
         });
         self.files
-            .save_as(&self.suggested_name(), kinds, write, self.outbox());
+            .save_as(&self.suggested_part_name(), kinds, write, self.outbox());
+    }
+
+    /// Exports the score and every part, each as a PDF of its own.
+    pub(crate) fn export_all_pdfs(&self) {
+        let document = Arc::clone(self.editor.document());
+        let kinds = vec![Kind {
+            name: self.text.get("export-pdf"),
+            extension: "pdf",
+        }];
+        let mut names: Vec<String> = Vec::new();
+        for layout in &document.layouts {
+            let name = file_name(&parts::name(&self.text, &document, layout));
+            let is_taken = |name: &String| names.iter().any(|other| same_file(other, name));
+            let mut own = format!("-{name}");
+            let mut number = 1;
+            while is_taken(&own) {
+                number += 1;
+                own = format!("-{name} {number}");
+            }
+            names.push(own);
+        }
+        let base = self.suggested_name();
+        let suggestion = names.first().map_or(base.clone(), |end| base + end);
+        let write = Box::new(move |_: &str| {
+            let title = title(&document);
+            let mut files = Vec::new();
+            for (layout, name) in document.layouts.iter().zip(names) {
+                let pages = melodia_engrave::layout_of(&document, layout);
+                let contents =
+                    melodia_render::pdf(&pages, title).map_err(|error| reason(&error))?;
+                files.push((name, contents));
+            }
+            let mut files = files.into_iter();
+            let (first, contents) = files.next().ok_or(Message::new("save-nothing"))?;
+            let files: Vec<_> = files.collect();
+            Ok(Written {
+                more: (!files.is_empty()).then_some(More { first, files }),
+                ..Written::new(contents)
+            })
+        });
+        self.files.save_as(&suggestion, kinds, write, self.outbox());
     }
 
     /// The measures that are selected.
@@ -187,7 +231,7 @@ impl App {
 
     /// The name to suggest for a file with a part of the score.
     fn name_for(&self, part: &Part) -> String {
-        let mut name = self.suggested_name();
+        let mut name = self.suggested_part_name();
         if let Some(mark) = part.mark(self.editor.document()) {
             name.push(' ');
             name.push_str(&mark);
@@ -203,7 +247,8 @@ impl App {
         let name = self.name_for(&part);
         let document = Arc::clone(self.editor.document());
         let describe = describe(&self.text, title(&document), &part);
-        let write = Box::new(move |_: &str| word(&document, &part, describe));
+        let layout = self.layout;
+        let write = Box::new(move |_: &str| word(&document, layout, &part, describe));
         self.files.save_as(&name, kinds, write, self.outbox());
     }
 
@@ -224,9 +269,10 @@ impl App {
             suggestion.push_str(&number(*first));
         }
         let document = Arc::clone(self.editor.document());
+        let layout = self.layout;
         let write = Box::new(move |_: &str| {
             let mut drawn = Vec::new();
-            for (index, page) in part.pages(&document) {
+            for (index, page) in part.pages(&document, layout) {
                 let file = format.draw(&page, &options);
                 drawn.push((number(index), file.map_err(|error| reason(&error))?));
             }
@@ -242,8 +288,15 @@ impl App {
     }
 }
 
+/// The pages of the score or a part.
+pub(crate) fn lay_out(document: &Document, layout: LayoutId) -> Vec<Page> {
+    let layout = document.layout(layout).or_else(|| document.score());
+    layout.map_or_else(Vec::new, |own| melodia_engrave::layout_of(document, own))
+}
+
 fn word(
     document: &Document,
+    layout: LayoutId,
     part: &Part,
     describe: impl Fn(usize) -> String,
 ) -> Result<Written, Message> {
@@ -254,8 +307,8 @@ fn word(
     };
     let title = title(document);
     let nothing = Message::new("save-nothing");
-    let file = if let Some(lines) = part.lines(document) {
-        let layout = document.score().ok_or(nothing.clone())?;
+    let file = if let Some(lines) = part.lines(document, layout) {
+        let layout = document.layout(layout).ok_or(nothing.clone())?;
         if lines.is_empty() {
             return Err(nothing);
         }
@@ -273,7 +326,7 @@ fn word(
         };
         melodia_render::word_lines(&lines, &layout.page, title, &headings, describe, &copies)
     } else {
-        let (numbers, pages): (Vec<_>, Vec<_>) = part.pages(document).into_iter().unzip();
+        let (numbers, pages): (Vec<_>, Vec<_>) = part.pages(document, layout).into_iter().unzip();
         let describe = |index: usize| describe(numbers[index]);
         melodia_render::word(&pages, title, describe, &copies)
     };
@@ -283,6 +336,11 @@ fn word(
 fn title(document: &Document) -> &str {
     let piece = document.pieces.first();
     piece.map_or("", |piece| piece.info.title.as_str())
+}
+
+/// Windows takes names that only differ in capitals for the same.
+fn same_file(one: &str, other: &str) -> bool {
+    one.to_lowercase() == other.to_lowercase()
 }
 
 fn reason(error: &RenderError) -> Message {

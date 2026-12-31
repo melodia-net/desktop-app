@@ -10,6 +10,7 @@ use super::*;
 
 mod clip;
 mod marks;
+mod pages;
 mod signatures;
 mod simple;
 mod speedy;
