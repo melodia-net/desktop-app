@@ -253,7 +253,7 @@ fn set(
 }
 
 /// The name of the instrument, with a number if it has more than one staff.
-fn staff_name(
+pub(crate) fn staff_name(
     text: &Text,
     document: &Document,
     piece: PieceId,
@@ -427,6 +427,11 @@ impl App {
             }
         }
     }
+}
+
+/// Whether a layout shows a staff.
+pub(crate) fn is_shown(document: &Document, layout: &Layout, staff: StaffId) -> bool {
+    shown_staves(document, layout.id).is_none_or(|shown| shown.contains(&staff))
 }
 
 /// The staves that a part shows, or nothing if it shows all of them.

@@ -464,7 +464,7 @@ fn pictures() {
     take(&again, |window| {
         window.key_press_modifiers(Modifiers::COMMAND, Key::O);
         window.run();
-        for item in ["MusicXML", "PDF", "nouveau"] {
+        for item in ["MusicXML", "PDF…", "nouveau"] {
             window.get_by_label("Fichier").click();
             window.run();
             window.get_by_label("Exporter").click();
@@ -621,6 +621,21 @@ fn pictures() {
         window.run();
         window.key_press(Key::ArrowDown);
         window.run();
+    });
+    let system = Picture {
+        name: "system",
+        ..quartet
+    };
+    take(&system, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("Page Layout").click();
+        window.run();
+        window.key_press(Key::ArrowDown);
+        window.run();
+        window.key_press(Key::Enter);
+        window.run();
+        window.get_by_label("Viola").click();
     });
     let info = Picture {
         name: "file-info",

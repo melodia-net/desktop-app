@@ -2,12 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use melodia_model::{Barline, Fraction, Measure, MeasureId};
+use melodia_model::{Barline, Fraction, LayoutId, Measure, MeasureId};
 
 use crate::change::Change;
 use crate::command::Refusal;
 use crate::enter::Written;
-use crate::{find, pages};
+use crate::{LayoutEdit, find, pages};
 
 /// Far more than any score has, and few enough to fit in memory.
 const MOST: usize = 10_000;
@@ -77,6 +77,22 @@ pub(crate) fn insert(
     }
     change.replace_measures(piece, index..index, new);
     Ok((None, None))
+}
+
+pub(crate) fn insert_system(
+    change: &mut Change<'_>,
+    layout: LayoutId,
+    before: MeasureId,
+    count: usize,
+) -> Result<Written, Refusal> {
+    let (piece, index) = find::measure(change.document(), before)?;
+    insert(change, before, count)?;
+    let first = change.document().pieces[piece].measures[index].id;
+    let systems = LayoutEdit::Systems {
+        starts: vec![first],
+        until: Some(before),
+    };
+    pages::edit(change, layout, &systems)
 }
 
 pub(crate) fn delete(change: &mut Change<'_>, measures: &[MeasureId]) -> Result<Written, Refusal> {

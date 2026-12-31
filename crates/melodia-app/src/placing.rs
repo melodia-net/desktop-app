@@ -1,10 +1,12 @@
 //! The Page Layout and Resize tools: moving systems, changing their width and
 //! their size.
 
-use egui::{Color32, Context, DragValue, Event, Grid, Key};
+use egui::{Color32, Context, DragValue, Event, Grid, Key, ScrollArea, Ui};
 use melodia_edit::{Command, LayoutEdit, SystemEdit};
 use melodia_engrave::{Instruction, Page, Point, Shape};
-use melodia_model::{Document, Layout, LayoutId, Length, MeasureId, PageFormat, PieceId};
+use melodia_model::{
+    Document, Layout, LayoutId, Length, MeasureId, PageFormat, PieceId, StaffId, SystemStaff,
+};
 
 use crate::{
     App,
@@ -14,6 +16,7 @@ use crate::{
     ink::Ink,
     measure::Unit,
     options::length_field,
+    parts::{is_shown, staff_name},
     text::Text,
     tool::Tool,
 };
@@ -99,6 +102,17 @@ impl Scope {
     ];
 }
 
+/// A staff of the chosen system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StaffRow {
+    id: StaffId,
+    name: String,
+    /// Hidden staves and the highest one have no distance.
+    distance: Option<Length>,
+    size: u16,
+    is_shown: bool,
+}
+
 /// Asks for numbers. The Resize tool only asks for sizes.
 struct SystemDialog {
     is_resize: bool,
@@ -110,6 +124,8 @@ struct SystemDialog {
     page_size: u16,
     /// What was there when it opened, because only changes are written.
     before: (Length, Length, Length, u16, u16),
+    staves: Vec<StaffRow>,
+    staves_before: Vec<StaffRow>,
     scope: Scope,
     unit: Unit,
     is_wrong: bool,
@@ -298,11 +314,74 @@ impl SystemDialog {
                     ui.end_row();
                 }
             });
+            if self.staves.len() > 1 {
+                ui.separator();
+                self.show_staves(ui, text);
+            }
             if self.is_wrong {
                 let wrong = text.get("system-wrong");
                 ui.colored_label(ui.visuals().error_fg_color, wrong);
             }
         })
+    }
+
+    fn show_staves(&mut self, ui: &mut Ui, text: &Text) {
+        let (unit, is_resize) = (self.unit, self.is_resize);
+        ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+            Grid::new("staves").num_columns(3).show(ui, |ui| {
+                ui.label(text.get("system-staves"));
+                let distance = (!is_resize).then(|| ui.label(text.get("system-staff-distance")));
+                let size = ui.label(text.get("system-staff-size"));
+                ui.end_row();
+                for staff in &mut self.staves {
+                    let name = if is_resize {
+                        ui.label(&staff.name)
+                    } else {
+                        ui.checkbox(&mut staff.is_shown, &staff.name)
+                    };
+                    if let Some(distance) = &distance {
+                        match &mut staff.distance {
+                            Some(length) => {
+                                length_field(ui, text, unit, length)
+                                    .labelled_by(name.id)
+                                    .labelled_by(distance.id);
+                            }
+                            None => {
+                                ui.label("");
+                            }
+                        }
+                    }
+                    let percent = DragValue::new(&mut staff.size).range(10..=400);
+                    ui.add(percent.suffix(" %"))
+                        .labelled_by(name.id)
+                        .labelled_by(size.id);
+                    ui.end_row();
+                }
+            });
+        });
+        if self.staves.iter().all(|staff| !staff.is_shown) {
+            let wrong = text.get("system-no-staff");
+            ui.colored_label(ui.visuals().error_fg_color, wrong);
+        }
+    }
+
+    /// What was changed of single staves.
+    fn staff_edits(&self) -> Vec<SystemEdit> {
+        let mut edits = Vec::new();
+        for (staff, before) in self.staves.iter().zip(&self.staves_before) {
+            let id = staff.id;
+            if staff.is_shown != before.is_shown {
+                let visible = (!staff.is_shown).then_some(false);
+                edits.push(SystemEdit::StaffVisible(id, visible));
+            }
+            if staff.distance != before.distance {
+                edits.push(SystemEdit::StaffDistance(id, staff.distance));
+            }
+            if staff.size != before.size {
+                edits.push(SystemEdit::StaffSize(id, Some(staff.size)));
+            }
+        }
+        edits
     }
 
     /// Only what was changed, so that the rest stays automatic.
@@ -447,15 +526,16 @@ impl App {
 
     /// The space between a system and the margins.
     fn indents(&self, place: &Place) -> (Length, Length) {
-        let layout = self.open_layout();
-        let own = layout.map(|layout| (margins(layout, place.page), layout.page.width));
-        let Some((margins, width)) = own else {
+        let Some(layout) = self.open_layout() else {
             return (Length::ZERO, Length::ZERO);
         };
-        (
-            place.top_left.x - margins.left,
-            width - margins.right - place.bottom_right.x,
-        )
+        let settings = layout.pieces.get(&place.piece);
+        let settings = settings.and_then(|own| own.systems.get(&place.start));
+        let left = settings.and_then(|own| own.indent_left);
+        let automatic = place.top_left.x - margins(layout, place.page).left;
+        // Automatic systems reach to the margin on the right.
+        let right = settings.and_then(|own| own.indent_right);
+        (left.unwrap_or(automatic), right.unwrap_or_default())
     }
 
     fn open_system_dialog(&mut self) {
@@ -470,6 +550,7 @@ impl App {
         let settings = settings.and_then(|own| own.systems.get(&place.start));
         let size = settings.and_then(|own| own.size).unwrap_or(100);
         let page_size = layout.page.size;
+        let staves = self.staff_rows(&place);
         self.placing.dialog = Some(SystemDialog {
             is_resize: self.tool == Tool::Resize,
             distance: place.distance,
@@ -478,10 +559,84 @@ impl App {
             size,
             page_size,
             before: (place.distance, left, right, size, page_size),
+            staves_before: staves.clone(),
+            staves,
             scope: Scope::One,
             unit: self.unit,
             is_wrong: false,
         });
+    }
+
+    /// The staves of a system, with those that are hidden there.
+    fn staff_rows(&self, place: &Place) -> Vec<StaffRow> {
+        let document = self.editor.document();
+        let (Some(layout), Some(piece)) = (self.open_layout(), document.piece(place.piece)) else {
+            return Vec::new();
+        };
+        let mut areas = self.pages.all().iter().flat_map(|page| &page.measures);
+        let area = areas.find(|area| area.measure == place.start);
+        let drawn = area.map(|area| area.staves.as_slice()).unwrap_or_default();
+        let top = drawn.first().map(|first| first.top);
+        let settings = layout.pieces.get(&place.piece);
+        let settings = settings.and_then(|own| own.systems.get(&place.start));
+        let staves = piece.staves.iter().map(|staff| staff.id).enumerate();
+        let staves = staves.filter(|(_, id)| is_shown(document, layout, *id));
+        staves
+            .map(|(index, id)| {
+                let own: SystemStaff = settings
+                    .and_then(|own| own.staves.get(&id).copied())
+                    .unwrap_or_default();
+                let area = drawn.iter().skip(1).find(|area| area.staff == id);
+                StaffRow {
+                    id,
+                    name: staff_name(&self.text, document, place.piece, id, index),
+                    distance: area.zip(top).map(|(area, top)| area.top - top),
+                    size: own.size.unwrap_or(100),
+                    is_shown: own.visible != Some(false),
+                }
+            })
+            .collect()
+    }
+
+    /// Whether a system can be put before the chosen one or taken out.
+    pub(crate) fn has_system(&self) -> bool {
+        self.is_placing() && self.placing.chosen.is_some()
+    }
+
+    /// The measures of a system.
+    fn measures_of(&mut self, place: &Place) -> Vec<MeasureId> {
+        let systems = self.systems();
+        let Some(piece) = self.editor.document().piece(place.piece) else {
+            return Vec::new();
+        };
+        let start = piece.measure_index(place.start);
+        let mut own = systems.iter().filter(|own| own.piece == place.piece);
+        let own = own.find(|own| Some(own.measures.start) == start);
+        let measures = own.and_then(|own| piece.measures.get(own.measures.clone()));
+        let measures = measures.unwrap_or_default().iter();
+        measures.map(|measure| measure.id).collect()
+    }
+
+    /// Puts an empty system before the chosen one, with as many measures.
+    pub(crate) fn insert_system(&mut self) {
+        let Some(place) = self.chosen_place() else {
+            return;
+        };
+        let count = self.measures_of(&place).len();
+        self.edit(&Command::InsertSystem {
+            layout: self.layout,
+            before: place.start,
+            count,
+        });
+    }
+
+    /// Takes the chosen system out, with its measures.
+    pub(crate) fn delete_system(&mut self) {
+        let Some(place) = self.chosen_place() else {
+            return;
+        };
+        let measures = self.measures_of(&place);
+        self.edit(&Command::DeleteMeasures(measures));
     }
 
     pub(crate) fn show_system_dialog(&mut self, ctx: &Context) {
@@ -495,7 +650,10 @@ impl App {
             self.placing.dialog = None;
             return;
         }
-        let (scope, edits) = (dialog.scope, dialog.edits());
+        if dialog.staves.iter().all(|staff| !staff.is_shown) {
+            return;
+        }
+        let (scope, edits, staff_edits) = (dialog.scope, dialog.edits(), dialog.staff_edits());
         let size = (dialog.page_size != dialog.before.4).then_some(dialog.page_size);
         let Some(place) = self.chosen_place() else {
             self.placing.dialog = None;
@@ -512,11 +670,17 @@ impl App {
                 Scope::Rest => Some(*number) >= index,
                 Scope::All => true,
             });
-        let starts: Vec<MeasureId> = own.map(|(_, own)| own.start).collect();
+        let own: Vec<Place> = own.map(|(_, own)| *own).collect();
+        let starts: Vec<MeasureId> = own.iter().map(|own| own.start).collect();
+        // Other pieces have other staves.
+        let own = own.iter().filter(|own| own.piece == place.piece);
+        let same: Vec<MeasureId> = own.map(|own| own.start).collect();
         let edits = edits.into_iter();
         let mut edits: Vec<LayoutEdit> = edits
             .map(|edit| LayoutEdit::System(starts.clone(), edit))
             .collect();
+        let staff_edits = staff_edits.into_iter();
+        edits.extend(staff_edits.map(|edit| LayoutEdit::System(same.clone(), edit)));
         if let Some((size, layout)) = size.zip(self.open_layout()) {
             edits.push(LayoutEdit::Page(PageFormat {
                 size,

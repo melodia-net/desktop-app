@@ -13,7 +13,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | --- | --- | --- | --- |
 | Milestone 1: Open and look | 34 | 26 | 0 |
 | Milestone 2: Write a piece | 5 | 15 | 23 |
-| Milestone 3: Everyday work | 8 | 3 | 27 |
+| Milestone 3: Everyday work | 9 | 2 | 27 |
 | Milestone 4: Book | 4 | 1 | 23 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
 | After 1.0 | 0 | 0 | 50 |
@@ -167,7 +167,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-06 | Fit measures: a set number per line | T1 | S | working |
 | PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | working |
 | PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | working |
-| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | started |
+| PAG-09 | Insert blank pages; insert or delete systems | T1 | S | working |
 | PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | working |
 | PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | started |
 | PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | working |

@@ -42,6 +42,11 @@ impl Command {
             Self::FillWithRests(places) => fill_with_rests(change, places),
             Self::AddMeasures { piece_of, count } => measures::add(change, *piece_of, *count),
             Self::InsertMeasures { before, count } => measures::insert(change, *before, *count),
+            Self::InsertSystem {
+                layout,
+                before,
+                count,
+            } => measures::insert_system(change, *layout, *before, *count),
             Self::Clear(region) => clip::clear(change, region),
             Self::Paste { clip, at } => clip.paste(change, *at),
             Self::InsertClip { clip, at } => clip.insert(change, *at),
