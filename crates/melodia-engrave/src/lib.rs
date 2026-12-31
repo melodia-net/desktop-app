@@ -20,6 +20,7 @@
 mod bar;
 mod beam;
 mod chord;
+mod crop;
 mod crossing;
 mod curve;
 mod directions;
@@ -43,6 +44,7 @@ mod words;
 use melodia_model::{Element, Fraction, Length, MeasureId, PieceId, StaffId};
 pub use melodia_text::{FontId, GlyphId};
 
+pub use crop::Cropped;
 pub use layouter::{Changed, Layouter, layout, layout_of};
 pub use strip::{strips, strips_of};
 
