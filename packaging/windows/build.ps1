@@ -3,8 +3,7 @@
 param(
     [Parameter(Mandatory)] [int] $Build,
     [string] $Output = 'target/installer',
-    # The program that reads Finale files. Not in anything published until its
-    # Finale 27 settings are replaced: see docs/plan/LICENSES.md.
+    # Adds the program that reads Finale files. Its build takes some minutes.
     [switch] $FinaleReader
 )
 $ErrorActionPreference = 'Stop'
