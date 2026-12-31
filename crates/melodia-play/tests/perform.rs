@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use melodia_model::{
     Alteration, Anchor, Articulation, ArticulationKind, Clef, Document, Dynamic, Entry, EntryId,
-    Expression, ExpressionKind, Fraction, Grace, Line, LineKind, LineStyle, Note, NoteValue,
-    PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, TimeSignature, Tremolo,
+    Expression, ExpressionKind, FermataLength, Fraction, Grace, Line, LineKind, LineStyle, Note,
+    NoteValue, PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, TimeSignature, Tremolo,
 };
 use melodia_play::{CLICK, CLICK_KEYS, Event, Performance, Place, count_in, perform, try_notes};
 
@@ -490,5 +490,33 @@ fn a_metronome_counts_the_beats() {
     // The upbeat is counted up to, as is a place within a measure.
     let more = vec![(0, true), (750, false), (1500, true), (2250, false)];
     assert_eq!(count(0, Fraction::ZERO), (more.clone(), 2750));
-    assert_eq!(count(1, Fraction::new(1, 2)), (more, 2500));
+    // The last click is cut off by the music.
+    assert_eq!(count(1, Fraction::new(49, 128)), (more, 2265));
+
+    // A long measure goes on counting, and a fermata does not slow it down.
+    let mut score = Score::new(1);
+    let id = score.0.ids.next();
+    score.add(0, 0, Step::C, NoteValue::Whole, |entry| {
+        entry.articulations.push(Articulation {
+            id,
+            kind: ArticulationKind::Fermata(FermataLength::Normal),
+            placement: Placement::Auto,
+        });
+    });
+    let piece = &mut score.0.pieces[0];
+    piece.measures[0].length = Some(Fraction::new(5, 4));
+    let heard = perform(piece, |_| true).with_metronome(piece, true);
+    assert_eq!(clicks(&heard.performance).len(), 5);
+    let place = Place {
+        measure: 0,
+        at: Fraction::ZERO,
+    };
+    let count = count_in(
+        piece,
+        &heard.performance,
+        &heard.timeline,
+        place,
+        Duration::ZERO,
+    );
+    assert_eq!(ms(count.end()), 2000);
 }

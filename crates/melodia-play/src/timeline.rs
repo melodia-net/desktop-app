@@ -99,7 +99,7 @@ impl Timeline {
     }
 
     /// The index of the step that is heard at a moment, and the musical time.
-    fn step(&self, time: Duration) -> Option<(usize, Fraction)> {
+    pub(crate) fn step(&self, time: Duration) -> Option<(usize, Fraction)> {
         let next = self.tempo.partition_point(|stretch| stretch.time <= time);
         let stretch = self.tempo[..next].last()?;
         let since = (time - stretch.time).as_nanos();

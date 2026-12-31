@@ -61,6 +61,8 @@ pub(crate) struct Player {
     /// The instruments that someone switched off.
     muted: BTreeSet<InstrumentId>,
     pub(crate) metronome: Metronome,
+    /// Where the last count-in leads.
+    counts_to: Option<Duration>,
     /// The measure in the field while someone changes it.
     edited: Option<i32>,
     /// Whether the performance fits the score and the instruments.
@@ -83,6 +85,7 @@ impl Player {
             timeline: Timeline::default(),
             muted: BTreeSet::new(),
             metronome: Metronome::default(),
+            counts_to: None,
             edited: None,
             is_ready: false,
             place: None,
@@ -211,23 +214,36 @@ impl Player {
         let from = self.playback.position();
         let is_over = self.is_over();
         let from = if is_over { Duration::ZERO } else { from };
+        self.start(document, from, true);
+    }
+
+    /// Plays from a moment, after a count-in if someone wants to have one.
+    fn start(&mut self, document: &Document, from: Duration, may_count: bool) {
         let place = self.timeline.place(from);
-        if let (true, Some(piece), Some(place)) =
-            (self.metronome.counts_in, document.pieces.first(), place)
+        self.counts_to = None;
+        if may_count
+            && self.metronome.counts_in
+            && let (Some(piece), Some(place)) = (document.pieces.first(), place)
         {
             let performance = self.playback.performance();
             let count_in = count_in(piece, performance, &self.timeline, place, from);
             self.playback.play_after(Arc::new(count_in), from);
+            self.counts_to = Some(from);
         } else {
             self.playback.play(from);
         }
     }
 
+    /// Whether the count-in still goes on.
+    fn is_counting(&self) -> bool {
+        self.is_playing() && self.counts_to == Some(self.playback.position())
+    }
+
     /// Goes to a moment, and plays on if the music plays.
-    fn go_to(&mut self, moment: Duration) {
+    fn go_to(&mut self, document: &Document, moment: Duration) {
         self.starts += 1;
         if self.is_playing() {
-            self.playback.play(moment);
+            self.start(document, moment, self.is_counting());
         } else {
             self.playback.go_to(moment);
         }
@@ -235,7 +251,7 @@ impl Player {
 
     pub(crate) fn rewind(&mut self, document: &Document) {
         self.prepare(document);
-        self.go_to(Duration::ZERO);
+        self.go_to(document, Duration::ZERO);
     }
 
     /// Goes to the first measure with a number.
@@ -247,7 +263,7 @@ impl Player {
             self.timeline.moment(Place { measure, at })
         });
         if let Some(moment) = moment {
-            self.go_to(moment);
+            self.go_to(document, moment);
         }
     }
 
@@ -265,10 +281,11 @@ impl Player {
     fn perform_again(&mut self, document: &Document) {
         // The tempo stays, so the place does too.
         let (was_playing, place) = (self.is_playing(), self.playback.position());
+        let is_counting = self.is_counting();
         self.is_ready = false;
         self.prepare(document);
         if was_playing {
-            self.playback.play(place);
+            self.start(document, place, is_counting);
         } else {
             self.playback.go_to(place);
         }
@@ -578,8 +595,12 @@ mod tests {
         let note = Note::new(Ids::default().next(), pitch);
         player.sound(&document, staff, std::slice::from_ref(&note));
         assert_eq!(player.trial.state(), State::Preparing);
+        player.metronome.counts_in = true;
         player.play_or_pause(&document);
         assert_eq!(player.trial.state(), State::Stopped);
+        // Other choices do not cut the count-in off.
+        player.mute(&document, document.pieces[0].instruments[0].id, true);
+        assert!(player.is_counting());
         player.sound(&document, staff, &[note]);
         assert_eq!(player.trial.state(), State::Stopped);
     }
