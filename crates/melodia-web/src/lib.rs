@@ -82,6 +82,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
                         files: Box::new(WebFiles),
                         readers: Vec::new(),
                         interface_proof: false,
+                        test_build: None,
                     },
                 ))))
             }),

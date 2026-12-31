@@ -61,6 +61,8 @@ fn main() -> eframe::Result {
                     files: Box::new(files::DesktopFiles::new(creation)),
                     readers: Vec::new(),
                     interface_proof: proof,
+                    // Set by packaging/windows/build.ps1.
+                    test_build: option_env!("MELODIA_TEST_BUILD"),
                 },
             );
             if let Some(score) = &score {

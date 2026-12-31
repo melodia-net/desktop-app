@@ -14,6 +14,7 @@ $name = $Matches[1]
 
 # An ordinary computer has no Visual C++ libraries, so they go into the program.
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
+$env:MELODIA_TEST_BUILD = $Build
 cargo build --release --locked --package melodia-desktop
 
 $reader = 'target/finale-reader'

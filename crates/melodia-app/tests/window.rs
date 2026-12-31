@@ -234,3 +234,12 @@ fn asks_for_a_zoom() {
     press(&mut window, Modifiers::NONE, Key::Escape);
     window.get_by_label("130%");
 }
+
+#[test]
+fn a_test_build_shows_its_number() {
+    let window = open_with(Setup {
+        test_build: Some("42"),
+        ..common::setup("en", false)
+    });
+    window.get_by_label("Test build 42");
+}

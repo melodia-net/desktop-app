@@ -35,6 +35,7 @@ help-about = À propos
 
 about-title = { $app }
 about-version = Version { $version }
+test-build = Version de test { $number }
 about-licence = Libre et open source, sous licence MIT.
 
 page-label = Page { $number } sur { $count }
