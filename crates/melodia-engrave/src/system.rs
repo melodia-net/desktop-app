@@ -17,7 +17,7 @@ use crate::chord::{Chord, rest_position, rest_symbol};
 use crate::ink::{Ink, Profile, Rect, Run, STAFF_HEIGHT, sp, symbol_box, text_box, y_of};
 use crate::rests::{self, Joined};
 use crate::signature::{BarlineLook, clef_box, draw_clef, draw_key, draw_time, key_width};
-use crate::spacing::{Need, Row, Stop, StopKind, break_lines, space_for};
+use crate::spacing::{Need, Row, Stop, StopKind, Stretch, Stretches, break_lines, space_for};
 use crate::{PathStep, harmony, lyrics, words};
 
 /// The room that a measure needs on a line.
@@ -243,6 +243,53 @@ impl<'a> Score<'a> {
         if shown.is_empty() { vec![0] } else { shown }
     }
 
+    /// The width of a measure that was set by hand or by Finale. It leaves out
+    /// the clef, key and time at its start. A long rest has its own width.
+    fn set_width(&self, measure: usize) -> Option<Length> {
+        if self.joined[measure] != Joined::No {
+            return None;
+        }
+        let chosen = self.context.layout.pieces.get(&self.context.piece.id)?;
+        let width = chosen.measure_widths.get(&self.measure_id(measure)?)?;
+        Some((*width).max(sp(1)))
+    }
+
+    /// The measures of a system as they are stretched one by one, if a width was
+    /// set for any of them.
+    fn set_widths(&self, measures: &Range<usize>, stops: &[Stop]) -> Option<Stretches> {
+        if !measures.clone().any(|own| self.set_width(own).is_some()) {
+            return None;
+        }
+        let spacing = &self.context.document.styles.spacing;
+        let mut all = Vec::new();
+        let mut first = 0;
+        for (index, stop) in stops.iter().enumerate() {
+            if stop.kind != StopKind::Barline {
+                continue;
+            }
+            let own = &stops[first..=index];
+            let signs = own
+                .iter()
+                .filter(|stop| !matches!(stop.kind, StopKind::Barline | StopKind::Beat(_)));
+            let signs = signs.map(|stop| stop.fixed + stop.spring).sum::<Length>();
+            let row = Row::new(own.to_vec(), spacing);
+            let measure = own.last().map_or(measures.start, |stop| stop.measure);
+            let width = self.set_width(measure);
+            all.push(Stretch {
+                width: width.unwrap_or_else(|| (row.natural_width() - signs).max(sp(1))),
+                signs,
+                least: row.least_width(),
+                stops: first..index + 1,
+                row,
+            });
+            first = index;
+        }
+        Some(Stretches {
+            all,
+            rest: Row::new(stops[first..].to_vec(), spacing),
+        })
+    }
+
     /// The room that a measure needs.
     pub(crate) fn fit(&self, index: usize) -> Fit {
         if self.joined[index] == Joined::Within {
@@ -261,9 +308,14 @@ impl<'a> Score<'a> {
             let natural = stops.iter().map(|stop| stop.fixed + stop.spring);
             natural.sum::<Length>()
         };
+        let least = row.least_width();
+        let natural = match self.set_width(index) {
+            Some(width) => (width + opening(false)).max(least),
+            None => row.natural_width(),
+        };
         Fit {
-            natural: row.natural_width(),
-            least: row.least_width(),
+            natural,
+            least,
             opening: opening(true) - opening(false),
         }
     }
@@ -669,12 +721,19 @@ impl<'a> Score<'a> {
             stop.boxes.retain(|(staff, _)| shown.contains(staff));
         }
         let spacing = &context.document.styles.spacing;
+        let set = self.set_widths(&measures, &stops);
         let row = Row::new(stops, spacing);
-        let natural = row.natural_width();
+        let natural = match &set {
+            Some(set) => set.natural_width(),
+            None => row.natural_width(),
+        };
         let is_last = measures.end == self.bars.len();
         let fills = natural >= width.scale(i32::from(spacing.fill_last_line), 100);
         let width = if is_last && !fills { natural } else { width };
-        let places = row.places(width);
+        let places = match &set {
+            Some(set) => set.places(width),
+            None => row.places(width),
+        };
 
         let staves = shown
             .into_iter()

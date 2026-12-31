@@ -255,3 +255,28 @@ fn commands_that_go_to_a_layout_and_back_can_be_undone() {
     editor.undo();
     assert_eq!(editor.document().layouts, before.layouts);
 }
+
+#[test]
+fn a_set_width_goes_when_the_notes_change() {
+    let mut editor = duo();
+    let all = measures(&editor);
+    let width = LayoutEdit::MeasureWidth(all[..2].to_vec(), Some(Length::from_evpu(500)));
+    run(&mut editor, width).unwrap();
+    let widths = |editor: &Editor| {
+        let document = editor.document();
+        let own = &document.layouts[0].pieces[&document.pieces[0].id];
+        own.measure_widths.keys().copied().collect::<Vec<_>>()
+    };
+    let before = Document::clone(editor.document());
+    let entry = NewEntry::notes(Quarter, &[Pitch::new(Step::C, Alteration::NATURAL, 4)]);
+    let place = place(&editor, 0, Fraction::ZERO);
+    let done = editor.run(&Command::Enter { place, entry }).unwrap();
+    assert_eq!(widths(&editor), [all[1]]);
+    // The other pages stay as they are.
+    assert_eq!(done.changed, Changed::Measures([all[0]].into()));
+    let after = Document::clone(editor.document());
+    editor.undo();
+    assert_eq!(editor.document().layouts, before.layouts);
+    editor.redo();
+    assert_eq!(**editor.document(), after);
+}

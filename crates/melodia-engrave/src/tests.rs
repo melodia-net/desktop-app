@@ -6,7 +6,7 @@ use melodia_model::{
     Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle, LyricConnection,
     LyricLine, MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout, Pitch, Placement,
     Position, Scope, Segment, StaffGroup, Step, Syllable, SystemSettings, SystemStaff, SystemStart,
-    Tempo, Text, Tie,
+    Tempo, Text, Tie, TimeSignature,
 };
 
 use std::collections::BTreeSet;
@@ -111,6 +111,45 @@ fn lines_end_exactly_at_the_margin() {
         count += 1;
     }
     assert!(count >= 20 && count % 10 == 0);
+}
+
+#[test]
+fn measures_share_a_line_by_their_set_widths() {
+    let mut document = piano(4, &[NoteValue::Quarter; 4]);
+    let piece = document.pieces[0].id;
+    let ids: Vec<_> = (document.pieces[0].measures.iter())
+        .map(|measure| measure.id)
+        .collect();
+    document.pieces[0].measures[2].time = Some(TimeSignature::new(4, NoteValue::Quarter));
+    let mut own = PieceLayout::default();
+    let evpu = Length::from_evpu;
+    // The last asks for less than its notes need.
+    let widths = [600, 900, 600, 50].map(evpu);
+    own.measure_widths = ids.iter().copied().zip(widths).collect();
+    own.systems.insert(
+        ids[0],
+        SystemSettings {
+            locked: true,
+            ..SystemSettings::default()
+        },
+    );
+    document.layouts[0].pieces.insert(piece, own);
+    document.styles.spacing.fill_last_line = 0;
+    let pages = layout(&document);
+    let areas = &pages[0].measures;
+    let width = |index: usize| areas[index].bottom_right.x - areas[index].top_left.x;
+    // The clef and the time at the start of the first and the third are extra.
+    assert!(width(0) > width(1) * 2 / 3);
+    assert!(width(2) > width(1) * 2 / 3);
+    assert!(width(0) > width(2));
+    assert!(width(3) > width(1) / 9);
+    let edge = document.layouts[0].page.width - document.layouts[0].page.margins.right;
+    // The final barline stands between the end of the measure and the edge.
+    assert!((areas[3].bottom_right.x - edge).abs() < evpu(40));
+    for area in areas {
+        assert!(area.moments.is_sorted_by(|a, b| a.1 < b.1));
+        assert!(area.moments[3].1 < area.bottom_right.x);
+    }
 }
 
 #[test]

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use melodia_model::{
-    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, Layout, Line, Measure,
-    Note, NoteId, Offset, Passage,
+    Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, Layer, Layout, Length,
+    Line, Measure, MeasureId, Note, NoteId, Offset, Passage, PieceId,
 };
 
 use crate::find::{self, Slot};
@@ -39,6 +39,13 @@ enum Old {
     },
     /// The score and all parts.
     Layouts(Vec<Layout>),
+    /// The width of a measure that was set in the score or a part.
+    Width {
+        layout: usize,
+        piece: PieceId,
+        measure: MeasureId,
+        width: Length,
+    },
     /// Something that was moved by hand in the score or a part.
     Move {
         layout: usize,
@@ -91,6 +98,24 @@ impl Old {
             Self::Layouts(mut layouts) => {
                 std::mem::swap(&mut document.layouts, &mut layouts);
                 Self::Layouts(layouts)
+            }
+            Self::Width {
+                layout,
+                piece,
+                measure,
+                width,
+            } => {
+                // It is there, or it was taken away.
+                let own = document.layouts[layout].pieces.entry(piece).or_default();
+                if own.measure_widths.remove(&measure).is_none() {
+                    own.measure_widths.insert(measure, width);
+                }
+                Self::Width {
+                    layout,
+                    piece,
+                    measure,
+                    width,
+                }
             }
             Self::Move {
                 layout,
@@ -330,8 +355,13 @@ impl<'a> Change<'a> {
     /// the score is as it was.
     pub(crate) fn finish(mut self) -> Option<(Log, Changed)> {
         self.remove_loose_lines();
-        let is_layout =
-            |old: &&Old| matches!(old, Old::Layout { .. } | Old::Layouts(_) | Old::Move { .. });
+        self.forget_widths();
+        let is_layout = |old: &&Old| {
+            matches!(
+                old,
+                Old::Layout { .. } | Old::Layouts(_) | Old::Width { .. } | Old::Move { .. }
+            )
+        };
         // With more than one, each only makes sense after the others.
         let is_only_one = self.log.iter().filter(is_layout).count() == 1;
         self.log.retain(|old| match old {
@@ -344,7 +374,7 @@ impl<'a> Change<'a> {
                 let now = self.document.pieces[*piece].measures.get(*index);
                 now != Some(measure)
             }
-            Old::Measures { .. } | Old::Move { .. } => true,
+            Old::Measures { .. } | Old::Width { .. } | Old::Move { .. } => true,
             Old::Layout { .. } | Old::Layouts(_) if !is_only_one => true,
             Old::Layout { index, layout } => self.document.layouts.get(*index) != Some(layout),
             Old::Layouts(layouts) => self.document.layouts != *layouts,
@@ -355,6 +385,43 @@ impl<'a> Change<'a> {
         }
         let changed = self.changed();
         Some((Log(self.log), changed))
+    }
+
+    /// A width that was set for a measure no longer fits when its notes are
+    /// others. It then follows the music again, as in Finale.
+    fn forget_widths(&mut self) {
+        let mut widths = Vec::new();
+        for old in &self.log {
+            let Old::Measure { piece, measure, .. } = old else {
+                continue;
+            };
+            let piece = &self.document.pieces[*piece];
+            let layouts = self.document.layouts.iter().enumerate();
+            let set = layouts.filter_map(|(layout, own)| {
+                let own = own.pieces.get(&piece.id)?;
+                let width = *own.measure_widths.get(&measure.id)?;
+                Some(Old::Width {
+                    layout,
+                    piece: piece.id,
+                    measure: measure.id,
+                    width,
+                })
+            });
+            let set: Vec<Old> = set.collect();
+            // Most measures have none.
+            if set.is_empty() {
+                continue;
+            }
+            let now = piece.measures.iter().find(|now| now.id == measure.id);
+            if now.is_none_or(|now| rhythm(now) != rhythm(measure)) {
+                widths.extend(set);
+            }
+        }
+        for old in widths {
+            // Putting it back is taking it away.
+            let old = old.put_back(self.document);
+            self.log.push(old);
+        }
     }
 
     /// Slurs go with the notes that they start or end on, and other lines with
@@ -420,6 +487,9 @@ impl<'a> Change<'a> {
                     }
                     changed.insert(measure.id);
                 }
+                Old::Width { measure, .. } => {
+                    changed.insert(*measure);
+                }
                 Old::Measures { .. } | Old::Layout { .. } | Old::Layouts(_) | Old::Move { .. } => {
                     return Changed::Everything;
                 }
@@ -462,6 +532,24 @@ fn entry_ids(measure: &Measure) -> impl Iterator<Item = EntryId> {
     let layers = measure.music.values().flat_map(|music| &music.layers);
     let entries = layers.flat_map(|layer| layer.passages().flat_map(|(_, entries)| entries));
     entries.map(|entry| entry.id)
+}
+
+/// What decides how much room the notes of a measure take.
+fn rhythm(measure: &Measure) -> impl PartialEq {
+    let passages = measure.music.iter().flat_map(|(staff, music)| {
+        let layers = music.layers.iter().flat_map(Layer::passages);
+        layers.map(move |(at, entries)| (*staff, at, entries))
+    });
+    let rows = passages.map(|(staff, at, entries)| {
+        let entries = entries.iter().map(|entry| {
+            let notes = entry.notes.iter();
+            let notes: Vec<_> = notes.map(|note| (note.pitch, note.accidental)).collect();
+            let (grace, tuplets) = (entry.grace, entry.tuplets.clone());
+            (entry.duration, entry.size, grace, tuplets, notes)
+        });
+        (staff, at, entries.collect::<Vec<_>>())
+    });
+    rows.collect::<Vec<_>>()
 }
 
 /// What a measure says that also holds in later ones.
