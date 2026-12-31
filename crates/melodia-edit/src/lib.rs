@@ -39,6 +39,7 @@ mod place;
 mod region;
 mod rests;
 mod simple;
+mod speedy;
 #[cfg(test)]
 mod tests;
 
@@ -46,6 +47,7 @@ pub use clip::Clip;
 pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};
 pub use editor::{Changed, Editor, State};
 pub use find::{entry_of, look_up};
-pub use place::{Place, pitch_at};
+pub use place::{Place, pitch_at, spell_at};
 pub use region::{Corner, Extend, Region, Selection, Stretch};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};
+pub use speedy::{Frame, SpeedyEntry, SpeedyStroke};
