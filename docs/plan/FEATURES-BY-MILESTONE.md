@@ -13,8 +13,8 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | --- | --- | --- | --- |
 | Milestone 1: Open and look | 32 | 28 | 0 |
 | Milestone 2: Write a piece | 10 | 15 | 18 |
-| Milestone 3: Everyday work | 0 | 1 | 37 |
-| Milestone 4: Book | 1 | 1 | 26 |
+| Milestone 3: Everyday work | 1 | 0 | 37 |
+| Milestone 4: Book | 3 | 1 | 24 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
@@ -173,7 +173,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | |
 | PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | |
 | PRT-06 | Switch between score and parts by shortcut | T2 | S | |
-| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | started |
+| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | working |
 
 ## Milestone 4: Book (28)
 
@@ -191,7 +191,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | IO-04 | Convert a whole folder of Finale files | T2 | S | |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M | |
 | IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | started |
-| IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S | |
+| IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S | working |
 | MRG-01 | ScoreMerger: join files end to end as movements, keeping their measure numbers and left/right pages | T2 | L | |
 | BOOK-01 | **Several pieces in one document**, each with its own title, composer, instruments, keys, numbering and layout. *Dorico calls these flows* | T2 | XL | |
 | BOOK-02 | Title page, blank pages, text pages between pieces | T2 | M | |
@@ -201,7 +201,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | BOOK-06 | **Table of contents and index of titles or composers, always up to date.** *Finale has none that we found* | T2 | M | |
 | BOOK-07 | One look for the whole book, changed in one place | T2 | M | |
 | BOOK-09 | Short excerpts: hidden time signature, no closing barline, cropped tightly to the music | T2 | M | working |
-| BOOK-10 | Linked export: re-export every excerpt into the same files in one command, so Word or InDesign updates | T2 | M | |
+| BOOK-10 | Linked export: re-export every excerpt into the same files in one command, so Word or InDesign updates | T2 | M | working |
 | BOOK-11 | Print-ready PDF: PDF/X, bleed, crop marks, true black, CMYK or greyscale images | T2 | L | |
 | BOOK-12 | Good page turns, and pieces that start on a left or right page | T2 | M | |
 | BOOK-13 | Proofreading check before printing: collisions, missing fonts, low-resolution pictures, unbalanced slurs, odd measure lengths. *Dorico 6 has a proofreading panel; Finale has none* | T2 | L | |

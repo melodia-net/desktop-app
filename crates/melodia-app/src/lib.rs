@@ -35,6 +35,7 @@ mod player;
 mod preferences;
 mod print;
 mod prompt;
+mod recipe;
 mod save;
 mod score_manager;
 mod selecting;
@@ -62,7 +63,7 @@ use backup::Safety;
 use canvas::{Canvas, Gesture, Move, Pointer};
 use context::ContextMenu;
 use egui::Ui;
-use export::{PictureDialog, WordDialog};
+use export::{PictureDialog, Round, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use marking::Marking;
@@ -80,6 +81,7 @@ use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use print::PrintDialog;
 use prompt::{Prompt, Question};
+use recipe::{Exported, Format};
 use score_manager::ScoreManager;
 use selecting::Selecting;
 use sheet::Arrangement;
@@ -209,7 +211,13 @@ pub struct App {
     wizard: Wizard,
     score_manager: ScoreManager,
     pictures: PictureDialog,
+    markdown: PictureDialog,
     word: WordDialog,
+    /// What was made from the open score, on this computer.
+    exported: Vec<Exported>,
+    /// Which of those to make again, while the dialog is open.
+    again: Option<Vec<bool>>,
+    round: Option<Round>,
     printers: Option<Box<dyn Printers>>,
     print_dialog: PrintDialog,
     news: Option<News>,
@@ -250,6 +258,8 @@ enum Notice {
         name: String,
         reason: Message,
     },
+    /// Files that could not be made again.
+    NotExported(Vec<(String, Message)>),
     NotPrinted {
         name: String,
         reason: Message,
@@ -379,7 +389,11 @@ impl App {
             wizard,
             score_manager: ScoreManager::default(),
             pictures: PictureDialog::default(),
+            markdown: PictureDialog::for_text(),
             word: WordDialog::default(),
+            exported: Vec::new(),
+            again: None,
+            round: None,
             printers: setup.printers,
             print_dialog: PrintDialog::default(),
             news: None,
@@ -643,9 +657,10 @@ impl App {
             }
             Action::Save => self.save_score(),
             Action::SaveAs => self.save_score_as(),
-            Action::ExportPdf => self.export_pdf(),
-            Action::ExportAllPdfs if self.has_parts() => self.export_all_pdfs(),
-            Action::ExportAllPdfs => self.export_pdf(),
+            Action::ExportPdf => self.export_whole(Format::Pdf),
+            Action::ExportAgain => self.open_again_dialog(),
+            Action::ExportMarkdown => self.markdown.is_open = true,
+            Action::ExportAllPdfs => self.export_whole(Format::AllPdfs),
             Action::NextPart => self.step_layout(true),
             Action::PreviousPart => self.step_layout(false),
             Action::LastPart => {
@@ -657,7 +672,7 @@ impl App {
             Action::ManageParts => {}
             Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
-            Action::ExportMusicXml => self.export_musicxml(),
+            Action::ExportMusicXml => self.export_whole(Format::MusicXml),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Play => {
                 if let Some(player) = &mut self.player {
@@ -778,16 +793,13 @@ impl App {
                         Err(reason) => self.notice = Some(Notice::NotPrinted { name, reason }),
                     }
                 }
-                Delivery::Exported { name, result } => {
-                    self.news = None;
-                    match result {
-                        Err(reason) => self.notice = Some(Notice::NotSaved { name, reason }),
-                        Ok(warnings) if warnings.is_empty() => {
-                            self.news = Some(News::done("status-exported", &name));
-                        }
-                        Ok(warnings) => self.notice = Some(Notice::LeftOut(warnings)),
-                    }
-                }
+                Delivery::Exported {
+                    name,
+                    path,
+                    score,
+                    recipe,
+                    result,
+                } => self.exported(name, path, (score, recipe), result),
                 Delivery::Saved {
                     state,
                     score,
@@ -845,6 +857,8 @@ impl App {
         self.typing = None;
         self.score_manager.forget();
         self.refusal = None;
+        self.exported.clear();
+        self.again = None;
         self.start_tool();
         if !opened.warnings.is_empty() {
             self.notice = Some(Notice::Warnings(opened.warnings));
@@ -858,6 +872,7 @@ impl App {
         }
         self.path = path;
         self.file_name = Some(name.to_owned());
+        self.follow_exports();
         let title = format!("{name} - {NAME}");
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
     }
@@ -999,7 +1014,12 @@ impl App {
         if let Some(new) = self.preferences_dialog.show(ctx, &self.text) {
             // A score may have finished opening behind the dialog.
             let recent = std::mem::take(&mut self.preferences.recent);
-            self.preferences = Preferences { recent, ..new };
+            let exports = std::mem::take(&mut self.preferences.exports);
+            self.preferences = Preferences {
+                recent,
+                exports,
+                ..new
+            };
             self.preferences.apply(ctx);
             self.text = language(&self.preferences, &self.system_languages);
         }
@@ -1054,6 +1074,12 @@ fn show_notice(ctx: &egui::Context, text: &Text, notice: &Notice) -> bool {
     match notice {
         Notice::Failed { name, reason } => show_failure(ctx, text, "open-failed", name, reason),
         Notice::NotSaved { name, reason } => show_failure(ctx, text, "save-failed", name, reason),
+        Notice::NotExported(files) => dialog::inform(ctx, text, "again-failed", 440.0, |ui| {
+            for (name, reason) in files {
+                ui.strong(name);
+                ui.label(text.message(reason));
+            }
+        }),
         Notice::NotPrinted { name, reason } => {
             show_failure(ctx, text, "print-failed", name, reason)
         }

@@ -6,7 +6,10 @@ use std::{cell::RefCell, rc::Rc, thread::sleep, time::Duration};
 
 use common::{Disk, setup};
 use egui::{Key, Modifiers};
-use egui_kittest::{Harness, kittest::Queryable as _};
+use egui_kittest::{
+    Harness,
+    kittest::{NodeT, Queryable as _},
+};
 use melodia_app::{App, KEYPAD, Setup};
 use melodia_formats::read_melodia;
 use melodia_midi::Keyboards;
@@ -688,129 +691,103 @@ fn keys_and_clefs_come_from_their_dialogs() {
     assert_eq!(clefs[0].clef, melodia_model::Clef::TENOR);
 }
 
-fn right_click(window: &mut Window, at: egui::Pos2) {
-    window.hover_at(at);
-    window.run();
-    for pressed in [true, false] {
-        window.event(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Secondary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-    }
+fn file(disk: &Disk, name: &str) -> Vec<u8> {
+    let files = disk.0.borrow();
+    let found = files.iter().find(|(other, _)| other == name);
+    found.expect("the file").1.clone()
+}
+
+fn export(window: &mut Window, item: &str) {
+    click(window, "File");
+    click(window, "Export");
+    window.get_by_label_contains(item).click();
     window.run();
 }
 
 #[test]
-fn the_right_button_offers_what_suits_the_place() {
+fn a_correction_goes_into_every_file_that_was_exported() {
     let (mut window, disk) = with_a_tune();
-    let score = document(&mut window, &disk);
-    let choose = |window: &mut Window, name: &str| {
-        window.get_by_label_contains(name).click();
-        window.run();
-    };
-    let tune = music(&score);
-    // The measure under the mouse is selected.
-    press(&mut window, Modifiers::NONE, Key::Escape);
-    press(&mut window, Modifiers::NONE, Key::Escape);
-    let at = on_staff(&window, &score, 0, 0.7, 8);
-    right_click(&mut window, at);
-    choose(&mut window, "Up an octave");
-    let higher = music(&document(&mut window, &disk));
-    assert_ne!(higher, tune);
-    let at = on_staff(&window, &score, 0, 0.7, 8);
-    right_click(&mut window, at);
-    choose(&mut window, "Down an octave");
-    let at = on_staff(&window, &score, 1, 0.5, 8);
-    right_click(&mut window, at);
-    choose(&mut window, "Insert a measure before");
-    let count = |document: &Document| document.pieces[0].measures.len();
-    assert_eq!(count(&document(&mut window, &disk)), count(&score) + 1);
-    press(&mut window, Modifiers::COMMAND, Key::Z);
-
-    // The keyboard opens the same menu, and goes on in it.
-    press(&mut window, Modifiers::SHIFT, Key::F10);
-    window.get_by_label("Change clef…");
-    let focused = window.query_all_by_label_contains("Cut").next();
-    assert!(focused.expect("the first item").is_focused());
-    press(&mut window, Modifiers::NONE, Key::Escape);
-    assert!(window.query_by_label("Change clef…").is_none());
-
-    // A note has a menu of its own.
-    click(&mut window, "Simple Entry");
-    let note = over_note(&window, &score, 0, 5);
-    right_click(&mut window, note);
-    choose(&mut window, "Delete note");
-    assert_ne!(music(&document(&mut window, &disk)), tune);
-
-    // Beside the paper, there is the view.
-    let corner = window.get_by_label("Page 1 of 1").rect().left_top();
-    right_click(&mut window, corner - egui::vec2(30.0, -60.0));
-    choose(&mut window, "Fit width");
-}
-
-#[test]
-fn keys_can_be_changed_and_shared() {
-    let (mut window, disk) = with_a_tune();
-    click(&mut window, "Simple Entry");
-    let open_editor = |window: &mut Window| {
-        click(window, "Edit");
-        click(window, "Keyboard Shortcuts…");
-    };
-    open_editor(&mut window);
-    let search = window.get_by_label("Search names or keys");
-    search.focus();
-    search.type_text("sharp");
-    window.run();
-    assert!(window.query_by_label("Tuplet").is_none());
-    // C now makes a note sharp, and = does nothing.
-    click(&mut window, "Add keys: Sharp");
-    press(&mut window, Modifiers::NONE, Key::C);
-    window.get_by_label("C did this until now: Enter C");
-    click(&mut window, "Take = away: Sharp");
-    // Escape only stops the wait.
-    click(&mut window, "Add keys: Sharp");
-    press(&mut window, Modifiers::NONE, Key::Escape);
-    assert!(window.query_all_by_value("My shortcuts").next().is_some());
-    click(&mut window, "Export…");
+    let tune = document(&mut window, &disk);
+    export(&mut window, "MusicXML");
+    export(&mut window, "Word");
     click(&mut window, "OK");
-    assert!(window.query_by_label("Keyboard Shortcuts").is_none());
-    let shared = disk.0.borrow().last().expect("a file").clone();
-    assert_eq!(shared.0, "My shortcuts.melodia-keys");
+    let first = on_staff(&window, &tune, 0, 0.5, 4);
+    click_at(&mut window, first, Modifiers::NONE);
+    export(&mut window, "Pictures");
+    click(&mut window, "The selected measures");
+    click(&mut window, "OK");
+    let names = ["Untitled.mxl", "Untitled.docx", "Untitled m1.png"];
+    let before = names.map(|name| file(&disk, name));
+    let count = disk.0.borrow().len();
 
-    click(&mut window, "Simple Entry");
-    let score = document(&mut window, &disk);
-    let note = over_note(&window, &score, 0, 5);
-    click_at(&mut window, note, Modifiers::COMMAND);
-    keys(&mut window, &[Key::Equals]);
-    assert_eq!(saved(&mut window, &disk), TUNE);
-    keys(&mut window, &[Key::C]);
-    let sharp = saved(&mut window, &disk);
-    assert!(sharp.starts_with("C#5:q"), "{sharp}");
-    press(&mut window, Modifiers::COMMAND, Key::Z);
+    // The first measure loses its notes, so its picture and the others change.
+    click_at(&mut window, first, Modifiers::NONE);
+    keys(&mut window, &[Key::Backspace]);
+    export(&mut window, "Again");
+    window.get_by_label_contains("measures 1");
+    click(&mut window, "Untitled.docx");
+    click(&mut window, "OK");
+    let after = names.map(|name| file(&disk, name));
+    assert_ne!(after[0], before[0]);
+    assert_eq!(after[1], before[1], "not ticked");
+    assert_ne!(after[2], before[2]);
+    assert_eq!(disk.0.borrow().len(), count);
+    window.get_by_label_contains("Files exported again: 2");
 
-    // Another window opens the file, after a wrong one.
-    open_editor(&mut window);
-    click(&mut window, "Import…");
-    window.get_by_label_contains("holds no keyboard shortcuts");
-    disk.0.borrow_mut().push(shared);
-    click(&mut window, "Import…");
-    window.get_by_label("Take C away: Sharp");
-    click(&mut window, "Remove");
-    window.get_by_label("Take C away: Enter C");
-    click(&mut window, "Cancel");
+    // The next run still knows them.
+    saved(&mut window, &disk);
+    let remembered = window.state().as_ref().expect("the program").save();
+    let setup = Setup {
+        files: Box::new(disk.clone()),
+        saved: Some(remembered),
+        ..setup("en", false)
+    };
+    let builder = Harness::builder().with_size([1200.0, 800.0]);
+    let mut window = common::open(builder, setup);
+    click(&mut window, "File");
+    click(&mut window, "Export");
+    let again = |window: &Window| {
+        let item = window.get_by_label_contains("Again");
+        NodeT::accesskit_node(&item).is_disabled()
+    };
+    assert!(again(&window), "nothing was made from an empty score");
+    keys(&mut window, &[Key::Escape, Key::Escape]);
+    window
+        .state()
+        .as_ref()
+        .expect("the program")
+        .load("Untitled.melodia");
+    window.run();
+    export(&mut window, "Again");
+    click(&mut window, "Remove Untitled.mxl from the list");
+    assert!(window.query_by_label("Untitled.mxl").is_none());
+    disk.0
+        .borrow_mut()
+        .retain(|(name, _)| name.ends_with(".melodia"));
+    click(&mut window, "OK");
+    assert_eq!(file(&disk, names[1]).get(..2), Some(&b"PK"[..]));
+    file(&disk, names[2]);
+    assert_eq!(disk.0.borrow().len(), 3);
 }
 
 #[test]
-fn a_tool_goes_on_a_function_key() {
-    let (mut window, _) = with_a_tune();
-    click(&mut window, "Speedy Entry");
-    press(&mut window, Modifiers::SHIFT, Key::F5);
-    window.get_by_label("Assigned: Speedy Entry (F5)");
-    click(&mut window, "Selection");
-    press(&mut window, Modifiers::NONE, Key::F5);
-    window.get_by_label_contains("Speedy Entry: ");
+fn a_text_links_to_its_pictures() {
+    let (mut window, disk) = with_a_tune();
+    export(&mut window, "Markdown");
+    click(&mut window, "OK");
+    let text = String::from_utf8(file(&disk, "Untitled.md")).expect("text");
+    assert!(text.contains("(Untitled-music-1.svg)"), "{text}");
+    assert!(file(&disk, "Untitled-music-1.svg").starts_with(b"<"));
+
+    for (kind, name) in [("TIFF", "Untitled.tif"), ("JPEG", "Untitled.jpg")] {
+        export(&mut window, "Pictures");
+        window.get_by_role(egui::Role::ComboBox).click();
+        window.run();
+        window.get_by_label_contains(kind).click();
+        window.run();
+        click(&mut window, "OK");
+        file(&disk, name);
+    }
 }
 
 /// The marks on the notes of the first measure, one text for each note.
@@ -936,4 +913,129 @@ fn expressions_come_from_keys_and_the_dialog() {
     );
     let now = document(&mut window, &disk);
     assert_eq!(shown(&now), ["0 1/4 F", "0 1/2 Allegro 120000"]);
+}
+
+fn right_click(window: &mut Window, at: egui::Pos2) {
+    window.hover_at(at);
+    window.run();
+    for pressed in [true, false] {
+        window.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    window.run();
+}
+
+#[test]
+fn the_right_button_offers_what_suits_the_place() {
+    let (mut window, disk) = with_a_tune();
+    let score = document(&mut window, &disk);
+    let choose = |window: &mut Window, name: &str| {
+        window.get_by_label_contains(name).click();
+        window.run();
+    };
+    let tune = music(&score);
+    // The measure under the mouse is selected.
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    let at = on_staff(&window, &score, 0, 0.7, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Up an octave");
+    let higher = music(&document(&mut window, &disk));
+    assert_ne!(higher, tune);
+    let at = on_staff(&window, &score, 0, 0.7, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Down an octave");
+    let at = on_staff(&window, &score, 1, 0.5, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Insert a measure before");
+    let count = |document: &Document| document.pieces[0].measures.len();
+    assert_eq!(count(&document(&mut window, &disk)), count(&score) + 1);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+
+    // The keyboard opens the same menu, and goes on in it.
+    press(&mut window, Modifiers::SHIFT, Key::F10);
+    window.get_by_label("Change clef…");
+    let focused = window.query_all_by_label_contains("Cut").next();
+    assert!(focused.expect("the first item").is_focused());
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(window.query_by_label("Change clef…").is_none());
+
+    // A note has a menu of its own.
+    click(&mut window, "Simple Entry");
+    let note = over_note(&window, &score, 0, 5);
+    right_click(&mut window, note);
+    choose(&mut window, "Delete note");
+    assert_ne!(music(&document(&mut window, &disk)), tune);
+
+    // Beside the paper, there is the view.
+    let corner = window.get_by_label("Page 1 of 1").rect().left_top();
+    right_click(&mut window, corner - egui::vec2(30.0, -60.0));
+    choose(&mut window, "Fit width");
+}
+
+#[test]
+fn keys_can_be_changed_and_shared() {
+    let (mut window, disk) = with_a_tune();
+    click(&mut window, "Simple Entry");
+    let open_editor = |window: &mut Window| {
+        click(window, "Edit");
+        click(window, "Keyboard Shortcuts…");
+    };
+    open_editor(&mut window);
+    let search = window.get_by_label("Search names or keys");
+    search.focus();
+    search.type_text("sharp");
+    window.run();
+    assert!(window.query_by_label("Tuplet").is_none());
+    // C now makes a note sharp, and = does nothing.
+    click(&mut window, "Add keys: Sharp");
+    press(&mut window, Modifiers::NONE, Key::C);
+    window.get_by_label("C did this until now: Enter C");
+    click(&mut window, "Take = away: Sharp");
+    // Escape only stops the wait.
+    click(&mut window, "Add keys: Sharp");
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(window.query_all_by_value("My shortcuts").next().is_some());
+    click(&mut window, "Export…");
+    click(&mut window, "OK");
+    assert!(window.query_by_label("Keyboard Shortcuts").is_none());
+    let shared = disk.0.borrow().last().expect("a file").clone();
+    assert_eq!(shared.0, "My shortcuts.melodia-keys");
+
+    click(&mut window, "Simple Entry");
+    let score = document(&mut window, &disk);
+    let note = over_note(&window, &score, 0, 5);
+    click_at(&mut window, note, Modifiers::COMMAND);
+    keys(&mut window, &[Key::Equals]);
+    assert_eq!(saved(&mut window, &disk), TUNE);
+    keys(&mut window, &[Key::C]);
+    let sharp = saved(&mut window, &disk);
+    assert!(sharp.starts_with("C#5:q"), "{sharp}");
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+
+    // Another window opens the file, after a wrong one.
+    open_editor(&mut window);
+    click(&mut window, "Import…");
+    window.get_by_label_contains("holds no keyboard shortcuts");
+    disk.0.borrow_mut().push(shared);
+    click(&mut window, "Import…");
+    window.get_by_label("Take C away: Sharp");
+    click(&mut window, "Remove");
+    window.get_by_label("Take C away: Enter C");
+    click(&mut window, "Cancel");
+}
+
+#[test]
+fn a_tool_goes_on_a_function_key() {
+    let (mut window, _) = with_a_tune();
+    click(&mut window, "Speedy Entry");
+    press(&mut window, Modifiers::SHIFT, Key::F5);
+    window.get_by_label("Assigned: Speedy Entry (F5)");
+    click(&mut window, "Selection");
+    press(&mut window, Modifiers::NONE, Key::F5);
+    window.get_by_label_contains("Speedy Entry: ");
 }

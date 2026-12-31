@@ -363,7 +363,7 @@ impl App {
             Some(Wish::Reset) => draft.shortcuts.reset(),
             Some(Wish::Import) => {
                 let mut inbox = self.inbox.clone();
-                inbox.takes_shortcuts = true;
+                inbox.of_shortcuts = true;
                 let kind = self.text.get("shortcuts-file");
                 self.files.choose(&kind, &[ENDING], inbox);
             }
@@ -380,7 +380,7 @@ impl App {
                     };
                     let write = Box::new(move |_: &str| Ok(Written::new(contents)));
                     let mut inbox = self.inbox.clone();
-                    inbox.exports = true;
+                    inbox.of_shortcuts = true;
                     self.files.save_as(&name, vec![kind], write, inbox);
                 }
             }

@@ -159,6 +159,31 @@ fn measures_share_a_line_by_their_set_widths() {
 }
 
 #[test]
+fn a_line_with_too_many_measures_stays_on_the_page() {
+    let mut document = piano(20, &[NoteValue::Eighth; 8]);
+    let ids: Vec<_> = (document.pieces[0].measures.iter())
+        .map(|measure| measure.id)
+        .collect();
+    let widths = ids.iter().map(|&id| (id, Length::from_evpu(200)));
+    let mut own = PieceLayout {
+        measure_widths: widths.collect(),
+        ..PieceLayout::default()
+    };
+    let settings = SystemSettings {
+        locked: true,
+        ..SystemSettings::default()
+    };
+    own.systems.insert(ids[0], settings);
+    let piece = document.pieces[0].id;
+    document.layouts[0].pieces.insert(piece, own);
+    let pages = layout(&document);
+    let last = pages[0].measures.last().unwrap();
+    assert_eq!((pages.len(), last.measure), (1, ids[19]));
+    let page = document.layouts[0].page;
+    assert!(last.bottom_right.x <= page.width - page.margins.right);
+}
+
+#[test]
 fn pages_can_be_left_empty() {
     let mut document = piano(6, &[NoteValue::Quarter; 4]);
     document.add_usual_texts();
@@ -1044,6 +1069,22 @@ fn measure_numbers_stand_on_the_staves_that_show_them() {
     assert_eq!(numbers(&document), 1);
     document.pieces[0].staves[1].attributes.measure_numbers = true;
     assert_eq!(numbers(&document), 2);
+    // A hidden staff before it changes nothing.
+    let upper = document.pieces[0].staves[0].id;
+    let mut own = PieceLayout::default();
+    let first = document.pieces[0].measures[0].id;
+    let mut settings = SystemSettings::default();
+    let hidden = SystemStaff {
+        visible: Some(false),
+        ..SystemStaff::default()
+    };
+    settings.staves.insert(upper, hidden);
+    own.systems.insert(first, settings);
+    let piece = document.pieces[0].id;
+    let mut without = document.clone();
+    without.layouts[0].pieces.insert(piece, own);
+    without.pieces[0].numbering[0].staves = NumberedStaves::None;
+    assert_eq!(numbers(&without), 1);
     document.pieces[0].numbering[0].staves = NumberedStaves::None;
     assert_eq!(numbers(&document), 1);
     document.pieces[0].numbering[0].show = ShowNumbers::Every(3);
