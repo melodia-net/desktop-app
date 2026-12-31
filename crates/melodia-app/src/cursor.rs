@@ -1,7 +1,7 @@
 //! Finds where on the pages the music that is heard is written.
 
-use melodia_engrave::{MeasureArea, Page};
-use melodia_model::{Fraction, PieceId};
+use melodia_engrave::{MeasureArea, Page, Point};
+use melodia_model::{Fraction, Length, PieceId};
 use melodia_play::Place;
 
 /// A place in the music, with what it takes to find it on a page.
@@ -23,6 +23,18 @@ pub(crate) struct Line {
     pub(crate) x: f64,
     pub(crate) top: f64,
     pub(crate) bottom: f64,
+}
+
+impl Line {
+    /// A line down a page between two points.
+    pub(crate) fn new(page: usize, from: Point, to: Length) -> Self {
+        Self {
+            page,
+            x: from.x.to_inches(),
+            top: from.y.to_inches(),
+            bottom: to.to_inches(),
+        }
+    }
 }
 
 /// Nothing if the measure is on no page.

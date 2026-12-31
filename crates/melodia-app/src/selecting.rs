@@ -163,6 +163,10 @@ pub(crate) fn meaning(
         (Key::Escape, false, false) => return Some(Press::Escape),
         (Key::Backspace, false, false) => return Some(Press::Run(Action::Clear)),
         (Key::Delete, false, false) => return Some(Press::Run(Action::DeleteMeasures)),
+        (Key::ArrowUp, false, false) => return Some(Press::Run(Action::MeasuresUp)),
+        (Key::ArrowDown, false, false) => return Some(Press::Run(Action::MeasuresDown)),
+        (Key::L, false, false) => return Some(Press::Run(Action::LockSystems)),
+        (Key::U, false, false) => return Some(Press::Run(Action::UnlockSystems)),
         (Key::ArrowLeft, false, true) => Extend::Left,
         (Key::ArrowRight, false, true) => Extend::Right,
         (Key::ArrowLeft, true, true) => Extend::MeasureLeft,
@@ -196,6 +200,13 @@ impl App {
             Press::Run(Action::Clear | Action::DeleteMeasures) if self.is_signing() => {
                 self.unsign();
             }
+            // These keys mean something else there.
+            Press::Run(
+                Action::MeasuresUp
+                | Action::MeasuresDown
+                | Action::LockSystems
+                | Action::UnlockSystems,
+            ) if self.is_signing() => {}
             Press::Run(action) => self.run(ctx, action),
             Press::Extend(how) => {
                 let Some(selection) = self.selecting.selection else {
@@ -541,7 +552,8 @@ mod tests {
         assert_eq!(meaning(Key::Num8, Some(Key::Num8), none), down);
         assert_eq!(meaning(Key::Minus, Some(Key::Num8), none), down);
         // Without Num Lock, the keypad's 8 is an arrow.
-        assert_eq!(meaning(Key::ArrowUp, Some(Key::Num8), none), None);
+        let up = Some(Press::Run(Action::MeasuresUp));
+        assert_eq!(meaning(Key::ArrowUp, Some(Key::Num8), none), up);
         // Zooming keeps its keys.
         assert_eq!(
             meaning(Key::Num1, Some(Key::Num1), Modifiers::COMMAND),

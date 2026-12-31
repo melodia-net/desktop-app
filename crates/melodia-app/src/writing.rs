@@ -380,6 +380,15 @@ impl App {
 
     /// Lays out what is about to be shown, if it was edited. The other view waits
     /// until someone looks at it.
+    /// Lays out what changed since the last time.
+    pub(crate) fn update_pages(&mut self) {
+        if let Some(edited) = self.edited.take() {
+            let document = self.editor.document();
+            let changed = self.pages.update(document, self.layout, &edited);
+            self.page_view.show_edited(&changed, self.pages.all().len());
+        }
+    }
+
     pub(crate) fn lay_out(&mut self) {
         self.keep_to_layout();
         let document = self.editor.document();
@@ -396,9 +405,8 @@ impl App {
             self.scroll_view.show_edited(&changed, count);
             self.strips = new;
             self.strips_are_old = false;
-        } else if !scroll && let Some(edited) = self.edited.take() {
-            let changed = self.pages.update(document, self.layout, &edited);
-            self.page_view.show_edited(&changed, self.pages.all().len());
+        } else if !scroll {
+            self.update_pages();
         }
         if std::mem::take(&mut self.reveals) {
             let (document, pages) = (self.editor.document(), self.shown());

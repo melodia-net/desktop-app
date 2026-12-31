@@ -188,6 +188,10 @@ impl Does for selecting::Press {
             Action::StepUp,
             Action::OctaveDown,
             Action::OctaveUp,
+            Action::MeasuresUp,
+            Action::MeasuresDown,
+            Action::LockSystems,
+            Action::UnlockSystems,
         ];
         let actions = actions.map(|action| one(action.name(), Self::Run(action)));
         let extends = [

@@ -11,12 +11,13 @@ use melodia_engrave::Page;
 use melodia_model::Length;
 use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_PRINT_CANCELLED, HWND, POINT};
 use windows::Win32::Graphics::Gdi::{
-    BLACK_BRUSH, BeginPath, CloseFigure, CreateDCW, DEVMODEW, DM_COLLATE, DM_COPIES, DM_IN_BUFFER,
-    DM_IN_PROMPT, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH,
-    DMCOLLATE_TRUE, DeleteDC, EndPath, FillPath, GET_DEVICE_CAPS_INDEX, GM_ADVANCED, GetDeviceCaps,
-    GetStockObject, HDC, LOGPIXELSX, LOGPIXELSY, LineTo, MoveToEx, PHYSICALHEIGHT, PHYSICALOFFSETX,
-    PHYSICALOFFSETY, PHYSICALWIDTH, PolyBezierTo, SelectObject, SetGraphicsMode, SetPolyFillMode,
-    SetWorldTransform, WINDING, XFORM,
+    BLACK_BRUSH, BeginPath, CloseFigure, CreateDCW, DEVMODEW, DM_COLLATE, DM_COPIES, DM_DUPLEX,
+    DM_IN_BUFFER, DM_IN_PROMPT, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE,
+    DM_PAPERWIDTH, DMCOLLATE_TRUE, DMDUP_HORIZONTAL, DeleteDC, EndPath, FillPath,
+    GET_DEVICE_CAPS_INDEX, GM_ADVANCED, GetDeviceCaps, GetStockObject, HDC, LOGPIXELSX, LOGPIXELSY,
+    LineTo, MoveToEx, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
+    PolyBezierTo, SelectObject, SetGraphicsMode, SetPolyFillMode, SetWorldTransform, WINDING,
+    XFORM,
 };
 use windows::Win32::Graphics::Printing::{
     ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW,
@@ -85,6 +86,11 @@ pub struct PrintOptions<'a> {
     pub copies: u16,
     /// Makes pages larger or smaller to fill the paper.
     pub fit: bool,
+    /// The paper to print on, if it is not as large as the pages.
+    pub paper: Option<PageSize>,
+    /// Prints on both sides of the paper, which is turned over at a short edge,
+    /// if the printer can do that.
+    pub both_sides: bool,
 }
 
 /// The computer's printers, with what someone set up in their own dialogs.
@@ -169,13 +175,16 @@ impl Printers {
         let Some(first) = pages.first() else {
             return Ok(());
         };
-        let size = (first.width, first.height);
+        let size = options.paper.unwrap_or((first.width, first.height));
         let mut settings = self.settings(options.printer, &handle, size)?;
         let name = HSTRING::from(options.printer);
         // SAFETY: the name outlives the call, and no buffer is passed.
         let most = unsafe { DeviceCapabilitiesW(&name, PCWSTR::null(), DC_COPIES, None, None) };
         // A printer that cannot count gets the pages several times.
         let by_printer = i32::from(options.copies) <= most;
+        if options.both_sides {
+            settings.set_both_sides();
+        }
         settings.set_copies(if by_printer { options.copies } else { 1 });
         let settings = handle.settings(Some(&settings)).unwrap_or(settings);
         let times = if by_printer { 1 } else { options.copies };
@@ -298,6 +307,13 @@ impl Settings {
             known.dmFields &= !(DM_PAPERWIDTH | DM_PAPERLENGTH);
             known.Anonymous1.Anonymous1.dmPaperSize = *number;
         }
+    }
+
+    fn set_both_sides(&mut self) {
+        let known = self.known();
+        known.dmFields |= DM_DUPLEX;
+        // The sheets lie sideways, so this turns them at a short edge.
+        known.dmDuplex = DMDUP_HORIZONTAL;
     }
 
     fn set_copies(&mut self, copies: u16) {
@@ -645,6 +661,8 @@ mod tests {
             title: "Étude",
             copies: 2,
             fit: true,
+            paper: None,
+            both_sides: true,
         };
         let pages: Vec<&Page> = pages.iter().collect();
         printers.print_to(&pages, &options, file.to_str()).unwrap();
@@ -687,6 +705,8 @@ mod tests {
             title: "",
             copies: 1,
             fit: false,
+            paper: None,
+            both_sides: false,
         };
         let result = Printers::default().print(&[], &options);
         assert_eq!(result, Err(PrintError::NoPrinter));

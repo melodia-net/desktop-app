@@ -75,6 +75,8 @@ impl melodia_app::Printers for WindowsPrinters {
                     title: &job.title,
                     copies: job.copies,
                     fit: job.fit,
+                    paper: job.paper,
+                    both_sides: job.both_sides,
                 };
                 result = printers.print(&pages, &options);
                 if result.is_err() {
