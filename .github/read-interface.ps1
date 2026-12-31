@@ -65,6 +65,8 @@ function Send-Key([byte[]] $Codes) {
     Start-Sleep -Milliseconds 200
 }
 
+# A French PC: programs start with its keyboard.
+Set-WinUserLanguageList -LanguageList 'fr-FR', 'en-US' -Force
 $melodia = Start-Process -FilePath $Program -ArgumentList '--interface-proof' -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(60)
@@ -94,37 +96,42 @@ try {
     $field = Find-Control 'Lyrics: font' 'Edit'
     Write-Host "The dialog opens, and its fields have names and values: '$(Get-Text $field)'"
 
-    # Plain letters first, so that a failure says which part is at fault.
-    $field.SetFocus()
-    Start-Sleep -Seconds 1
-    Write-Host "Focus is on '$($automation::FocusedElement.Current.Name)'"
-    Send-Key 0x11, 0x41
-    Send-Key 0x42
-    Start-Sleep -Seconds 1
-    if ((Get-Text $field) -cne 'b') { throw "Typed b, but the field has '$(Get-Text $field)'" }
+    function Show-Keyboard([string] $When) {
+        $process = [uint32] 0
+        $thread = [Melodia.Keyboard]::GetWindowThreadProcessId($melodia.MainWindowHandle, [ref] $process)
+        $layout = [int64] [Melodia.Keyboard]::GetKeyboardLayout($thread)
+        $melodia.Refresh()
+        Write-Host ("${When}: keyboard {0:X}, responding $($melodia.Responding), focus on '$($automation::FocusedElement.Current.Name)', text '$(Get-Text $field)'" -f $layout)
+    }
 
     # é has its own key on a French keyboard. ê needs the dead key ^ first.
-    $french = [Melodia.Keyboard]::LoadKeyboardLayout('0000040C', 1)
-    [void] [Melodia.Keyboard]::PostMessage($melodia.MainWindowHandle, 0x50, [IntPtr]::Zero, $french)
+    $field.SetFocus()
     Start-Sleep -Seconds 1
-    $process = [uint32] 0
-    $thread = [Melodia.Keyboard]::GetWindowThreadProcessId($melodia.MainWindowHandle, [ref] $process)
-    Write-Host ('Keyboard {0:X}, wanted {1:X}' -f [int64] [Melodia.Keyboard]::GetKeyboardLayout($thread), [int64] $french)
-    Write-Host "In front: $([Melodia.Keyboard]::GetForegroundWindow()), Melodia: $($melodia.MainWindowHandle)"
-    Write-Host "Focus is on '$($automation::FocusedElement.Current.Name)'"
-    Send-Key 0x42
-    Start-Sleep -Seconds 1
-    Write-Host "After another b: '$(Get-Text $field)'"
+    Show-Keyboard 'Start'
     Send-Key 0x11, 0x41
     Send-Key 0x32
-    Start-Sleep -Seconds 1
-    Write-Host "After é: '$(Get-Text $field)'"
     Send-Key 0xDD
     Send-Key 0x45
     Start-Sleep -Seconds 1
-    $typed = Get-Text $field
-    if ($typed -cne "$([char] 0xE9)$([char] 0xEA)") { throw "Typed é and ê, but the field has '$typed'" }
-    Write-Host 'Accented letters arrive'
+    Show-Keyboard 'French'
+    foreach ($name in '00000409', '0000040C') {
+        $layout = [Melodia.Keyboard]::LoadKeyboardLayout($name, 1)
+        [void] [Melodia.Keyboard]::PostMessage($melodia.MainWindowHandle, 0x50, [IntPtr]::Zero, $layout)
+        Start-Sleep -Seconds 1
+        Show-Keyboard "Switched to $name"
+        Send-Key 0x42
+        Start-Sleep -Seconds 1
+        Show-Keyboard 'After b'
+        Send-Key 0x09
+        Start-Sleep -Seconds 1
+        Show-Keyboard 'After Tab'
+        $field.SetFocus()
+        Start-Sleep -Seconds 1
+        Send-Key 0x42
+        Start-Sleep -Seconds 1
+        Show-Keyboard 'After focus and b'
+    }
+    throw 'Only looking for now'
 } finally {
     if (-not $melodia.HasExited) { $melodia.Kill() }
 }
