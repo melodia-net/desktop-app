@@ -1,0 +1,72 @@
+//! Turns the texts of a document into text in fonts.
+
+use melodia_model::{Insert, Length, Text, TextContent, TextLook};
+use melodia_text::FontId;
+
+use crate::ink::{Run, sp};
+
+/// The lines of a text, each in its fonts.
+pub(crate) fn lines(
+    text: &Text,
+    look: &TextLook,
+    fill_in: impl Fn(Insert) -> String,
+) -> Vec<Vec<Run>> {
+    let mut lines = vec![Vec::new()];
+    for run in &text.runs {
+        let size = run.style.size.unwrap_or(look.size);
+        let (font, content) = match &run.content {
+            TextContent::Music(symbols) => (FontId::Bravura, symbols.clone()),
+            content => {
+                let bold = run.style.bold.unwrap_or(look.bold);
+                let italic = run.style.italic.unwrap_or(look.italic);
+                let content = match content {
+                    TextContent::Insert(insert) => fill_in(*insert),
+                    TextContent::Plain(text) | TextContent::Music(text) => text.clone(),
+                };
+                (FontId::serif(bold, italic), content)
+            }
+        };
+        for (number, part) in content.split('\n').enumerate() {
+            if number > 0 {
+                lines.push(Vec::new());
+            }
+            if let Some(line) = lines.last_mut()
+                && !part.is_empty()
+            {
+                line.push(Run {
+                    font,
+                    size,
+                    text: part.to_owned(),
+                });
+            }
+        }
+    }
+    lines
+}
+
+/// A text on one line, for marks in the music.
+pub(crate) fn line(text: &Text, look: &TextLook) -> Vec<Run> {
+    let mut runs = Vec::new();
+    for line in lines(text, look, |_| String::new()) {
+        if !runs.is_empty() && !line.is_empty() {
+            runs.push(plain(" ", look));
+        }
+        runs.extend(line);
+    }
+    runs
+}
+
+/// Plain words in the look of a kind of text.
+pub(crate) fn plain(text: &str, look: &TextLook) -> Run {
+    Run {
+        font: FontId::serif(look.bold, look.italic),
+        size: look.size,
+        text: text.to_owned(),
+    }
+}
+
+/// The height of a line of text.
+pub(crate) fn line_height(line: &[Run]) -> Length {
+    let size = line.iter().map(|run| run.size).max();
+    size.unwrap_or(sp(200)).scale(5, 4)
+}

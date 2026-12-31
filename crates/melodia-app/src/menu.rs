@@ -78,10 +78,20 @@ impl App {
             ui.menu_button(self.text.get("menu-help"), |ui| {
                 self.items(ui, &[&[Action::About]], &mut chosen);
             });
+            if let Some(name) = self.test_build_name() {
+                let end = egui::Layout::right_to_left(egui::Align::Center);
+                ui.with_layout(end, |ui| ui.weak(name));
+            }
         });
         if let Some(action) = chosen {
             self.run(ui.ctx(), action);
         }
+    }
+
+    pub(crate) fn test_build_name(&self) -> Option<String> {
+        let mut values = FluentArgs::new();
+        values.set("number", self.test_build?);
+        Some(self.text.get_with("test-build", &values))
     }
 
     /// Shows menu items in groups, with their shortcuts.

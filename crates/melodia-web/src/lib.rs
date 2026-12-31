@@ -111,6 +111,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
                         // The page would have to load 40 MB for them first.
                         sounds: None,
                         interface_proof: false,
+                        test_build: None,
                     },
                 ))))
             }),

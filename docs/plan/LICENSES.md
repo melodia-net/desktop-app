@@ -18,7 +18,10 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | vello_cpu | 0.5.0 | Apache-2.0 or MIT | Yes |
 | wgpu | 31.0.1 | MIT or Apache-2.0 | Yes |
 | kurbo | 0.13.2 | Apache-2.0 or MIT | Yes |
-| krilla (PDF) | 0.8.2 | MIT or Apache-2.0 | Yes |
+| krilla (PDF) | 0.8.2 | MIT or Apache-2.0 | Yes. Two of its parts are BSD-2-Clause and BSD-3-Clause |
+| skrifa (reads fonts) | 0.50.0 | MIT or Apache-2.0 | Yes |
+| lyon_tessellation (shapes on screen) | 1.0.23 | MIT or Apache-2.0 | Yes |
+| png | 0.18.1 | MIT or Apache-2.0 | Yes |
 | arboard (clipboard) | 3.7.0 | MIT or Apache-2.0 | Yes. On Windows it uses clipboard-win, under the permissive BSL-1.0 |
 | AccessKit | 0.25.2 | MIT or Apache-2.0 | Yes |
 | rfd (file dialogs) | 0.18.0 | MIT | Yes |
@@ -35,7 +38,8 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | image, image-webp | 0.25.10, 0.2.5 | MIT or Apache-2.0 | Yes |
 | hyphenation | 0.8.4 | Apache-2.0/MIT | Yes. Last released in 2021. Check the licence of each language's patterns |
 | fluent-bundle (translations) | 0.16.0 | Apache-2.0 or MIT | Yes |
-| velopack (installer, updates) | 1.2.161 | MIT | Yes |
+| velopack (installer, updates) | 1.2.161 | MIT | Yes, but not used yet: it depends on a vulnerable `zip` |
+| Inno Setup (Windows installer) | 6.7 | Inno Setup License | Yes. Free for this use; its author asks commercial users to buy a licence |
 | musxdom, finale-mus-reader, smufl-mapping | pinned commits | MIT | Yes. They are in the Finale helper program |
 | pugixml, zlib, blast | 1.15, pinned, 1.3 | MIT, zlib, zlib | Yes. In the same helper |
 | flate2, serde, serde_json | 1.2, 1.0, 1.0 | MIT or Apache-2.0 | Yes |
@@ -48,6 +52,7 @@ A test project with a dozen of the core libraries type-checked for the web targe
 | --- | --- | --- |
 | Bravura | OFL 1.1 | Reserved name: a modified copy needs another name |
 | Leland | OFL 1.1 | Reserved name |
+| Libertinus Serif | OFL 1.1 | Its own name is not reserved. "Linux Libertine", "Biolinum" and "STIX Fonts" are |
 | Inter | OFL 1.1 | The interface's own text. In `crates/melodia-app/fonts` |
 | Finale Maestro, Jazz, Broadway, Engraver, Ash, Legacy | OFL 1.1 | Reserved names for most. Source: Fedora's licence review |
 

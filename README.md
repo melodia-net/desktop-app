@@ -2,9 +2,13 @@
 
 A free, open-source music notation program that feels familiar to people who know Finale. It is written in Rust for Windows first, then Linux, macOS and the web.
 
-**Melodia is at its very beginning.** It opens a window with an empty staff, and there is nothing to install yet. The [roadmap](docs/plan/ROADMAP.md) shows what comes next.
+**Melodia is at its very beginning.** It opens a window with an empty staff. The [roadmap](docs/plan/ROADMAP.md) shows what comes next.
 
-## Run it
+## Try it on Windows
+
+Download the installer from the [test build](https://github.com/melodia-net/desktop-app/releases/tag/test-build). It is made anew from every change and is not for real work yet.
+
+## Run it from the source
 
 Install [Rust](https://rustup.rs), then:
 

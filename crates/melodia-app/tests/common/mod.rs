@@ -58,6 +58,7 @@ pub fn setup(language: &str, interface_proof: bool) -> Setup {
         readers: Vec::new(),
         sounds: None,
         interface_proof,
+        test_build: None,
     }
 }
 

@@ -28,7 +28,7 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-edit` | Commands, undo and redo, selection, clipboard, filters, transposition |
 | `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions |
 | `melodia-text` | Fonts, shaping and lyric hyphenation (Parley, HarfRust) |
-| `melodia-render` | Draws to screen, PDF (krilla), SVG, PNG, TIFF and printers |
+| `melodia-render` | Draws to PDF (krilla), SVG, PNG, TIFF and printers. The app draws the same instructions on screen, as triangles that egui can show |
 | `melodia-play` | Turns a score into a performance: tempo, dynamics, swing, repeats, human feel |
 | `melodia-audio` | Sound output, synthesizer, mixer, plug-in host connection |
 | `melodia-midi` | MIDI devices, recording and quantising, MIDI files |
@@ -60,7 +60,7 @@ Internal positions use 1/64 EVPU, the same unit that Finale uses for its finest 
 
 ### Music fonts
 
-Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, Leland and **Finale Maestro**. MakeMusic released its Finale fonts under the Open Font License, so scores can keep the look Finale users know. The handwritten Finale Jazz and Broadway are available under the same licence.
+Everything uses SMuFL, the standard layout for music fonts. We bundle Bravura, Leland and **Finale Maestro**. MakeMusic released its Finale fonts under the Open Font License, so scores can keep the look Finale users know. The handwritten Finale Jazz and Broadway are available under the same licence. Titles, tempo marks and other words are in Libertinus Serif until a score names its own text font.
 
 ### Interface: egui
 
@@ -183,6 +183,8 @@ Pages accepts SHA-256 repositories, so the website is published straight from `w
 | Scrolling | 60 frames per second |
 
 **CI.** Required before merging: formatting, Clippy, tests on Windows and Linux, the web build, and licence checks with cargo-deny. macOS builds and tests run on every change in a separate, non-required workflow. A failure on `main` opens or updates one issue, which we fix afterwards. Standard GitHub runners are free for public repositories.
+
+**Windows test build.** Every change on `main` becomes an unsigned installer, tried on a Windows machine and published as the `test-build` pre-release, always at the same address. It is made with Inno Setup from `packaging/windows`, which needs nothing inside the program. Velopack adds automatic updates, but version 1.2.161 depends on a `zip` release with published vulnerabilities, so it is to be looked at again for 1.0.
 
 **Installers.** A signed Windows installer with automatic updates. Unsigned apps get a strong Windows warning. The options are the Microsoft Store (free, no warning) and SignPath Foundation (free for open-source projects, by application). Microsoft's own signing service accepts individuals only in the USA and Canada. New signatures outside the Store still see warnings until they build a reputation. macOS will need a paid Apple developer account.
 

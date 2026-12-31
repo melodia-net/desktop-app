@@ -19,6 +19,8 @@ melodia-finale = { path = "crates/melodia-finale" }
 melodia-formats = { path = "crates/melodia-formats" }
 melodia-model = { path = "crates/melodia-model" }
 melodia-play = { path = "crates/melodia-play" }
+melodia-render = { path = "crates/melodia-render" }
+melodia-text = { path = "crates/melodia-text" }
 
 console_error_panic_hook = "0.1"
 cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
@@ -27,16 +29,23 @@ egui = { version = "0.38.1", features = ["default_fonts"] }
 egui_kittest = "0.38.1"
 flate2 = "1.2"
 fluent-bundle = "0.16"
+harfrust = "0.16.2"
+krilla = { version = "0.8.2", default-features = false }
+kurbo = "0.13.2"
 lewton = "0.10.2"
+lyon_tessellation = "1.0.23"
 midir = "0.11.2"
+png = "0.18.1"
 pollster = "0.4"
 rfd = { version = "0.18.0", default-features = false, features = ["wayland", "xdg-portal"] }
 rtrb = "0.4.1"
 roxmltree = "0.21.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.158"
+skrifa = "0.50.0"
 sys-locale = "0.3"
 unic-langid = "0.9"
+vello_cpu = "0.5.0"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = "0.3"

@@ -1,0 +1,72 @@
+# Builds an installer for Windows from main and publishes it as the
+# "test-build" pre-release, always at the same address. Pull requests that
+# change the packaging build and try the installer without publishing it.
+name: Windows test build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - packaging/**
+      - .github/try-installer.ps1
+      - .github/open-window.ps1
+      - .github/workflows/windows-test-build.yml
+
+permissions:
+  contents: read
+
+# On main, a build that has started finishes, and only the newest one waits.
+concurrency:
+  group: windows-test-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and try the installer
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@2e53f2042a857e0917426871cbe3f2a9280eba17 # v2.91.14
+        with:
+          tool: cargo-about@0.9.3
+      - run: ./packaging/windows/build.ps1 -Build ${{ github.run_number }}
+      - run: ./.github/try-installer.ps1 -Installer (Get-ChildItem target/installer/*.exe).FullName
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-installer
+          path: target/installer/*.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish the test build
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-installer
+      - run: |
+          installer=$(ls ./*-Test-Setup.exe)
+          name=$(basename "$installer" -Test-Setup.exe)
+          title="$name test build $BUILD"
+          sed "s/NAME/$name/g; s/COMMIT/$GITHUB_SHA/g" packaging/windows/release-notes.md > notes.md
+          if gh release view test-build > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/test-build" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit test-build --prerelease --title "$title" --notes-file notes.md
+          else
+            gh release create test-build --prerelease --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
+          fi
+          gh release upload test-build "$installer" --clobber

@@ -333,6 +333,15 @@ fn a_late_save_leaves_the_next_score_alone() {
     assert_eq!(slow.saves.borrow()[0].0, "second.melodia");
 }
 
+#[test]
+fn a_test_build_shows_its_number() {
+    let window = open_with(Setup {
+        test_build: Some("42"),
+        ..setup("en", false)
+    });
+    window.get_by_label("Test build 42");
+}
+
 fn open_with_sounds(language: &str, measures: usize) -> Window {
     static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
     let disk = Disk::default();

@@ -1,6 +1,6 @@
 //! A made-up score that stands in for real music, to try the interface with.
 
-use melodia_engrave::{Instruction, Page, Point};
+use melodia_engrave::{Instruction, Page, Point, Shape};
 use melodia_model::Length;
 
 const SPACE: i32 = 24;
@@ -25,6 +25,7 @@ pub(crate) fn orchestral_strips(count: i32) -> Vec<Page> {
                 width: Length::from_evpu(width),
                 height: Length::from_evpu(260 + (STAVES - 1) * STAFF_DISTANCE + 4 * SPACE),
                 instructions: pen.0,
+                measures: Vec::new(),
             }
         })
         .collect()
@@ -46,6 +47,7 @@ fn page(number: i32) -> Page {
         width: paper_width,
         height: paper_height,
         instructions: pen.0,
+        measures: Vec::new(),
     }
 }
 
@@ -88,10 +90,14 @@ impl Pen {
             x: Length::from_evpu(x),
             y: Length::from_evpu(y),
         };
-        self.0.push(Instruction::Line {
+        let shape = Shape::Line {
             from: point(x1, y1),
             to: point(x2, y2),
             thickness: Length::from_evpu(thickness),
+        };
+        self.0.push(Instruction {
+            element: None,
+            shape,
         });
     }
 }
