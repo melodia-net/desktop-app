@@ -2,8 +2,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::{
-    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, PartEdit, Place,
-    Region, WordEdit,
+    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, NewLine,
+    PartEdit, Place, Region, WordEdit,
 };
 use melodia_model::{
     AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
@@ -177,14 +177,17 @@ pub enum Command {
         /// What to write.
         expression: NewExpression,
     },
-    /// Changes articulations or expressions.
+    /// Writes slurs, hairpins and other lines. Notes that come under an octave
+    /// line stay on their lines and spaces, and sound in the other octave.
+    Draw(Vec<NewLine>),
+    /// Changes articulations, expressions or lines.
     EditMarks {
         /// Which ones.
         marks: Vec<MarkId>,
         /// What to change.
         edit: MarkEdit,
     },
-    /// Takes articulations and expressions out.
+    /// Takes articulations, expressions and lines out.
     DeleteMarks(Vec<MarkId>),
     /// Mixes an instrument in another way with the others. Nothing looks
     /// different after that.

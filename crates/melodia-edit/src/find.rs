@@ -187,6 +187,7 @@ pub(crate) fn next_entry(document: &Document, slot: Slot, index: usize) -> Optio
 }
 
 /// An octave line with the places of its ends.
+#[derive(PartialEq)]
 pub(crate) struct Octave {
     octaves: i8,
     staff: StaffId,
@@ -194,6 +195,19 @@ pub(crate) struct Octave {
     end: (usize, Fraction),
     /// Whether it covers the note at its end.
     holds_end: bool,
+}
+
+impl Octave {
+    /// How many octaves lower the notes are written than they sound.
+    pub(crate) fn octaves(&self) -> i8 {
+        self.octaves
+    }
+
+    pub(crate) fn covers(&self, staff: StaffId, at: (usize, Fraction)) -> bool {
+        self.staff == staff
+            && self.start <= at
+            && (at < self.end || (at == self.end && self.holds_end))
+    }
 }
 
 pub(crate) fn octaves(piece: &Piece) -> Vec<Octave> {
@@ -238,10 +252,7 @@ pub(crate) fn written_under(
     };
     let now = (index, place.at);
     for line in octaves {
-        let is_under = line.staff == place.staff
-            && line.start <= now
-            && (now < line.end || (now == line.end && line.holds_end));
-        if is_under {
+        if line.covers(place.staff, now) {
             interval.steps -= i32::from(line.octaves) * 7;
             interval.semitones -= i32::from(line.octaves) * 12;
         }

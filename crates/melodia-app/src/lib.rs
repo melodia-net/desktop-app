@@ -35,6 +35,7 @@ mod print;
 mod prompt;
 mod save;
 mod selecting;
+mod shape;
 mod sheet;
 mod signing;
 mod speedy;
@@ -78,7 +79,7 @@ use selecting::Selecting;
 use sheet::Arrangement;
 use signing::Signing;
 use text::Text;
-use tool::Tool;
+use tool::{Shape, Tool};
 use typing::Typing;
 use wizard::Wizard;
 use writing::{Leaving, Next};
@@ -182,6 +183,8 @@ pub struct App {
     /// The open dialog for a clef, key or time signature.
     signing: Option<Signing>,
     marking: Marking,
+    /// What the Smart Shape tool draws while no key is held.
+    shape: Shape,
     /// The tool that the next key in Simple Entry belongs to.
     waits: Option<Tool>,
     /// The letter or digit that is held down in a tool that knows such keys.
@@ -352,6 +355,7 @@ impl App {
             lyric_line: LyricLine::Verse(1),
             signing: None,
             marking: Marking::default(),
+            shape: Shape::Slur,
             waits: None,
             held: None,
             erases: false,
@@ -469,6 +473,7 @@ impl App {
             _ => Pointer::Look,
         };
         let is_marking = self.is_marking();
+        let drags = self.drags();
         let (canvas, pages) = if self.in_scroll_view() {
             (&mut self.scroll_view, self.strips.as_slice())
         } else {
@@ -493,7 +498,8 @@ impl App {
             ink::of_selection(document, pages, region.as_ref(), target.as_ref())
         };
         let marking = &self.marking;
-        let draw_marks = |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages);
+        let draw_marks =
+            |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages, &drags);
         let draw: Option<&canvas::Draw<'_>> = match pointer {
             Pointer::Write if is_writing => Some(&draw),
             Pointer::Write => Some(&draw_frame),

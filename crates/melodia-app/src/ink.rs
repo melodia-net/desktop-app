@@ -1,5 +1,6 @@
 //! What the writing tools draw over the pages, and what is under the mouse.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use egui::Color32;
@@ -309,38 +310,66 @@ pub(crate) struct Drawn {
     pub(crate) page: usize,
     from: Point,
     to: Point,
+    /// The ends of a line that are here. Other marks have none.
+    ends: Option<[Option<Point>; 2]>,
 }
 
 /// Half the side of a handle.
 const HANDLE: Length = Length::from_mm(1).scale(3, 5);
 
 impl Drawn {
-    /// The middle of its handle, at its left end.
-    fn handle(&self) -> Point {
-        Point {
-            x: self.from.x - HANDLE,
-            y: (self.from.y + self.to.y).scale(1, 2),
+    /// The middle of its handle, at its left end. The part of a line in the
+    /// middle has none.
+    fn handle(&self) -> Option<Point> {
+        match self.ends {
+            Some([start, end]) => start.or(end),
+            None => Some(Point {
+                x: self.from.x - HANDLE,
+                y: (self.from.y + self.to.y).scale(1, 2),
+            }),
         }
+    }
+
+    /// Whether it is so flat that a click in the box around it means it, and not
+    /// the notes under it.
+    fn is_flat(&self) -> bool {
+        self.ends.is_none() || self.to.y - self.from.y <= HANDLE * 4
+    }
+
+    /// Whether an arc or line is above where it starts and ends.
+    fn is_above(&self) -> bool {
+        let ends = self.ends.into_iter().flatten().flatten().map(|end| end.y);
+        let lowest = ends.clone().max().unwrap_or(self.to.y);
+        let highest = ends.min().unwrap_or(self.to.y);
+        self.from.y + self.to.y < highest + lowest
     }
 
     /// How far a point is from it, unless it is too far for a click.
     fn distance(&self, spot: Spot) -> Option<Length> {
-        let handle = self.handle();
-        let across = away(spot.at.x, handle.x - HANDLE, self.to.x);
-        let up = away(
-            spot.at.y,
-            self.from.y.min(handle.y - HANDLE),
-            self.to.y.max(handle.y + HANDLE),
-        );
-        let is_near = spot.page == self.page && across.max(up) <= HANDLE;
-        is_near.then_some(across + up)
+        if spot.page != self.page {
+            return None;
+        }
+        let to_handle = self.handle().map(|handle| {
+            let across = away(spot.at.x, handle.x - HANDLE, handle.x + HANDLE);
+            (
+                across,
+                away(spot.at.y, handle.y - HANDLE, handle.y + HANDLE),
+            )
+        });
+        let to_box = self.is_flat().then(|| {
+            let across = away(spot.at.x, self.from.x, self.to.x);
+            (across, away(spot.at.y, self.from.y, self.to.y))
+        });
+        let all = [to_handle, to_box].into_iter().flatten();
+        let near = all.filter(|(across, up)| *across.max(up) <= HANDLE);
+        near.map(|(across, up)| across + up).min()
     }
 
     fn is_in(&self, page: usize, (from, to): (Point, Point)) -> bool {
-        let handle = self.handle();
         self.page == page
-            && (from.x..=to.x).contains(&handle.x)
-            && (from.y..=to.y).contains(&handle.y)
+            && self.handle().is_some_and(|handle| {
+                (from.x..=to.x).contains(&handle.x) && (from.y..=to.y).contains(&handle.y)
+            })
     }
 }
 
@@ -362,6 +391,7 @@ pub(crate) fn drawn_marks(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Draw
                 page,
                 from,
                 to,
+                ends: None,
             };
             match all[start..].iter_mut().find(|own| own.mark == mark) {
                 Some(own) => {
@@ -372,6 +402,111 @@ pub(crate) fn drawn_marks(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Draw
                 }
                 None => all.push(new),
             }
+        }
+    }
+    all
+}
+
+/// The left and right ends of something that is drawn.
+fn tips(shape: &Shape) -> Option<[Point; 2]> {
+    if let Shape::Fill(steps) = shape {
+        let points = steps.iter().map(|step| match step {
+            PathStep::Move(to) | PathStep::Line(to) | PathStep::Curve(.., to) => *to,
+        });
+        let left = points.clone().min_by_key(|point| point.x)?;
+        return Some([left, points.max_by_key(|point| point.x)?]);
+    }
+    let (from, to) = extent(shape)?;
+    let y = (from.y + to.y).scale(1, 2);
+    Some([Point { x: from.x, y }, Point { x: to.x, y }])
+}
+
+/// Where lines are drawn. One that goes over several systems is there for each.
+pub(crate) fn drawn_lines(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Drawn> {
+    /// Parts of one line in a system are never further apart than this.
+    const APART: Length = Length::from_mm(4);
+    let mut all: Vec<(Drawn, [Point; 2])> = Vec::new();
+    for (page, content) in pages.iter().enumerate() {
+        for instruction in &content.instructions {
+            let Some(Element::Line(mark, _)) = instruction.element else {
+                continue;
+            };
+            if !wanted.contains(&mark) {
+                continue;
+            }
+            let Some(((from, to), tips)) = extent(&instruction.shape).zip(tips(&instruction.shape))
+            else {
+                continue;
+            };
+            let same = all.iter_mut().rev().find(|(own, _)| {
+                let gap = (from.y - own.to.y).max(own.from.y - to.y);
+                own.mark == mark && own.page == page && gap <= APART
+            });
+            if let Some((own, ends)) = same {
+                own.from.x = own.from.x.min(from.x);
+                own.from.y = own.from.y.min(from.y);
+                own.to.x = own.to.x.max(to.x);
+                own.to.y = own.to.y.max(to.y);
+                if tips[0].x < ends[0].x {
+                    ends[0] = tips[0];
+                }
+                if tips[1].x > ends[1].x {
+                    ends[1] = tips[1];
+                }
+            } else {
+                let new = Drawn {
+                    mark,
+                    page,
+                    from,
+                    to,
+                    ends: None,
+                };
+                all.push((new, tips));
+            }
+        }
+    }
+    let marks: Vec<_> = all.iter().map(|(own, _)| own.mark).collect();
+    let all = all
+        .into_iter()
+        .enumerate()
+        .map(|(index, (own, [left, right]))| {
+            let is_first = !marks[..index].contains(&own.mark);
+            let is_last = !marks[index + 1..].contains(&own.mark);
+            let ends = [is_first.then_some(left), is_last.then_some(right)];
+            Drawn {
+                ends: Some(ends),
+                ..own
+            }
+        });
+    all.collect()
+}
+
+/// The end of a selected line at a point, and whether it is the last one.
+pub(crate) fn end_at(
+    marks: &[Drawn],
+    chosen: &BTreeSet<MarkId>,
+    spot: Spot,
+) -> Option<(MarkId, bool)> {
+    let own = marks
+        .iter()
+        .filter(|own| own.page == spot.page && chosen.contains(&own.mark));
+    let ends = own.flat_map(|own| {
+        let ends = own.ends.into_iter().flatten().zip([false, true]);
+        ends.filter_map(|(at, is_end)| {
+            let (x, y) = ((at?.x - spot.at.x).abs(), (at?.y - spot.at.y).abs());
+            (x.max(y) <= HANDLE * 2).then_some((x + y, (own.mark, is_end)))
+        })
+    });
+    ends.min_by_key(|(distance, _)| *distance)
+        .map(|(_, end)| end)
+}
+
+/// The selected lines, each with whether it is above the notes.
+pub(crate) fn sides(marks: &[Drawn], chosen: &BTreeSet<MarkId>) -> Vec<(MarkId, bool)> {
+    let mut all: Vec<(MarkId, bool)> = Vec::new();
+    for own in marks.iter().filter(|own| chosen.contains(&own.mark)) {
+        if all.iter().all(|(mark, _)| *mark != own.mark) {
+            all.push((own.mark, own.is_above()));
         }
     }
     all
@@ -454,11 +589,53 @@ pub(crate) fn nearest(document: &Document, pages: &[Page], spot: Spot) -> Option
     })
 }
 
+/// The moment that is nearest to a point, on its staff, with the end of the
+/// measure among them.
+pub(crate) fn nearest_end(document: &Document, pages: &[Page], spot: Spot) -> Option<Corner> {
+    let room = Room::at(document, pages, spot)?;
+    let mut at = Corner {
+        staff: room.staff,
+        measure: room.area.measure,
+        at: Fraction::ZERO,
+    };
+    let end = end_of_measure(document, at)?;
+    let moments = room.area.moments.iter().copied();
+    let moments = moments.chain([(end.at, room.area.bottom_right.x)]);
+    at.at = moments.min_by_key(|(_, x)| (*x - spot.at.x).abs())?.0;
+    Some(at)
+}
+
+/// The end of the measure that a place is in.
+pub(crate) fn end_of_measure(document: &Document, at: Corner) -> Option<Corner> {
+    let mut found = document.pieces.iter();
+    let length = found.find_map(|piece| {
+        let index = piece.measure_index(at.measure)?;
+        Some(piece.measure_length(index))
+    });
+    Some(Corner { at: length?, ..at })
+}
+
+/// Whether a point is above its staff, on it or below it.
+pub(crate) fn side(document: &Document, pages: &[Page], spot: Spot) -> Ordering {
+    let Some(room) = Room::at(document, pages, spot) else {
+        return Ordering::Equal;
+    };
+    if spot.at.y < room.top {
+        Ordering::Less
+    } else if spot.at.y > room.bottom() {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    }
+}
+
 /// What someone does with the mouse in a tool with marks.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum MarkDrag {
     /// A box from one point to another.
     Box(Spot, Spot),
+    /// A line that is being drawn.
+    Stroke(Spot, Spot),
     /// Marks go to a note or rest.
     ToEntry(EntryId),
     /// Marks go to a moment.
@@ -472,7 +649,7 @@ pub(crate) fn of_marks(
     pages: &[Page],
     marks: &[Drawn],
     chosen: &BTreeSet<MarkId>,
-    drag: Option<MarkDrag>,
+    drags: &[MarkDrag],
 ) -> Vec<Ink> {
     let mut all = Vec::new();
     for (page, content) in pages.iter().enumerate() {
@@ -487,24 +664,34 @@ pub(crate) fn of_marks(
                 instructions: Vec::new(),
             };
             for own in own {
-                let at = own.handle();
-                let (left, right) = (at.x - HANDLE, at.x + HANDLE);
-                let (top, bottom) = (at.y - HANDLE, at.y + HANDLE);
                 if is_chosen {
-                    let from = Point { x: left, y: top };
-                    ink.areas.push((
-                        from,
-                        Point {
-                            x: right,
-                            y: bottom,
-                        },
-                    ));
-                    let element = Some(Element::Mark(own.mark));
-                    let drawn = content.instructions.iter();
-                    let drawn = drawn.filter(|instruction| instruction.element == element);
+                    let handles = match own.ends {
+                        Some(ends) => ends,
+                        None => [own.handle(), None],
+                    };
+                    ink.areas.extend(handles.into_iter().flatten().map(|at| {
+                        let (x, y) = (at.x - HANDLE, at.y - HANDLE);
+                        let (right, bottom) = (at.x + HANDLE, at.y + HANDLE);
+                        (
+                            Point { x, y },
+                            Point {
+                                x: right,
+                                y: bottom,
+                            },
+                        )
+                    }));
+                    let drawn = content.instructions.iter().filter(|own_part| {
+                        let element = own_part.element;
+                        matches!(element, Some(Element::Mark(id) | Element::Line(id, _)) if id == own.mark)
+                    });
                     ink.instructions.extend(drawn.cloned());
                     continue;
                 }
+                let Some(at) = own.handle() else {
+                    continue;
+                };
+                let (left, right) = (at.x - HANDLE, at.x + HANDLE);
+                let (top, bottom) = (at.y - HANDLE, at.y + HANDLE);
                 let thickness = HANDLE.scale(1, 4);
                 for (from, to) in [
                     ((left, top), (right, top)),
@@ -520,37 +707,49 @@ pub(crate) fn of_marks(
             }
         }
     }
+    for drag in drags {
+        all.extend(of_drag(document, pages, *drag));
+    }
+    all
+}
+
+fn of_drag(document: &Document, pages: &[Page], drag: MarkDrag) -> Option<Ink> {
     match drag {
-        Some(MarkDrag::Box(one, other)) => all.extend(corners(one, other).map(|corners| Ink {
+        MarkDrag::Box(one, other) => corners(one, other).map(|corners| Ink {
             page: one.page,
             color: CHOSEN,
             areas: vec![corners],
             instructions: Vec::new(),
-        })),
-        Some(MarkDrag::ToEntry(entry)) => {
-            all.extend(selected(
-                document,
-                pages,
-                Hit { entry, note: None },
-                SELECTED,
-            ));
-        }
-        Some(MarkDrag::ToMoment(at)) => {
+        }),
+        MarkDrag::Stroke(from, to) => (from.page == to.page).then(|| Ink {
+            page: from.page,
+            color: SELECTED,
+            areas: Vec::new(),
+            instructions: vec![line(
+                (from.at.x, from.at.y),
+                (to.at.x, to.at.y),
+                HANDLE.scale(1, 3),
+            )],
+        }),
+        MarkDrag::ToEntry(entry) => selected(document, pages, Hit { entry, note: None }, SELECTED),
+        MarkDrag::ToMoment(at) => {
             let place = Place::new(at.staff, at.measure, at.at);
-            all.extend(Room::of(document, pages, place).map(|room| {
-                let x = room.x_at(document, pages, at.at) + room.space.scale(59, 100);
-                let (top, bottom) = (room.top - room.space, room.bottom() + room.space);
-                Ink {
-                    page: room.page,
-                    color: SELECTED,
-                    areas: Vec::new(),
-                    instructions: vec![room.stroke((x, top), (x, bottom))],
-                }
-            }));
+            let room = Room::of(document, pages, place)?;
+            // Moments are at the left of the notes, and people aim at the middle.
+            let beside = match end_of_measure(document, at) {
+                Some(end) if end.at == at.at => Length::ZERO,
+                _ => room.space.scale(59, 100),
+            };
+            let x = room.x_at(document, pages, at.at) + beside;
+            let (top, bottom) = (room.top - room.space, room.bottom() + room.space);
+            Some(Ink {
+                page: room.page,
+                color: SELECTED,
+                areas: Vec::new(),
+                instructions: vec![room.stroke((x, top), (x, bottom))],
+            })
         }
-        None => {}
     }
-    all
 }
 
 /// A note or rest that is drawn on a page.
