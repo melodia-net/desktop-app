@@ -2,6 +2,7 @@
 # closes it.
 param(
     [Parameter(Mandatory)] [string] $Program,
+    [Parameter(Mandatory)] [string] $Title,
     [Parameter(Mandatory)] [string] $Screenshot
 )
 $ErrorActionPreference = 'Stop'
@@ -27,9 +28,9 @@ function Get-WhiteShare {
 $before = Get-WhiteShare
 $melodia = Start-Process -FilePath $Program -PassThru
 $deadline = (Get-Date).AddSeconds(60)
-while ($melodia.MainWindowTitle -ne 'Melodia') {
+while ($melodia.MainWindowTitle -ne $Title) {
     if ($melodia.HasExited) { throw "Melodia stopped with code $($melodia.ExitCode)" }
-    if ((Get-Date) -gt $deadline) { throw 'No Melodia window after 60 seconds' }
+    if ((Get-Date) -gt $deadline) { throw "No $Title window after 60 seconds" }
     Start-Sleep -Milliseconds 500
     $melodia.Refresh()
 }

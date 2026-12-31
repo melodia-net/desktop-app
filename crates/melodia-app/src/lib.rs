@@ -17,6 +17,9 @@ const ZOOM_IN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key:
 const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Minus);
 const FIT_PAGE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::OpenBracket);
 
+/// The name of the product, as people see it.
+pub const NAME: &str = "Melodia";
+
 /// The whole Melodia window.
 pub struct App {
     text: Text,
@@ -90,7 +93,10 @@ impl App {
                 }
             });
             ui.menu_button(self.text.get("menu-help"), |ui| {
-                if ui.button(self.text.get("help-about")).clicked() {
+                let mut values = FluentArgs::new();
+                values.set("app", NAME);
+                let about = self.text.get_with("help-about", &values);
+                if ui.button(about).clicked() {
                     self.about_open = true;
                 }
             });
@@ -99,7 +105,7 @@ impl App {
 
     fn about(&mut self, ctx: &egui::Context) {
         let dialog = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
-            ui.heading("Melodia");
+            ui.heading(NAME);
             let mut values = FluentArgs::new();
             values.set("version", env!("CARGO_PKG_VERSION"));
             ui.label(self.text.get_with("about-version", &values));
