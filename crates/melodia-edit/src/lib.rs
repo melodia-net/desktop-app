@@ -32,6 +32,7 @@ mod command;
 mod editor;
 mod enter;
 mod find;
+mod layers;
 mod lines;
 mod marks;
 mod measures;
@@ -47,11 +48,12 @@ mod simple;
 mod speedy;
 #[cfg(test)]
 mod tests;
+mod transpose;
 mod typing;
 mod words;
 
 pub use clip::Clip;
-pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};
+pub use command::{Command, Done, EntryEdit, MeasureEdit, NewEntry, NoteEdit, Refusal};
 pub use editor::{Changed, Editor, State};
 pub use find::{entry_of, look_up};
 pub use lines::{NewLine, end_of, entry_at, joins_notes, next_note};
@@ -63,5 +65,6 @@ pub use region::{Corner, Extend, Region, Selection, Stretch};
 pub use signatures::{Extent, KeyNotes};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};
 pub use speedy::{Frame, SpeedyEntry, SpeedyStroke};
+pub use transpose::{Shift, Spelling};
 pub use typing::{ChordTyping, Go, LyricTyping};
 pub use words::{ChordName, ChordSpot, LyricEdit, WordEdit};

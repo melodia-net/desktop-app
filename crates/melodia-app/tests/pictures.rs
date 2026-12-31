@@ -357,6 +357,49 @@ fn pictures() {
         }
         window.key_press(Key::Tab);
     });
+    let transpose = Picture {
+        name: "transpose-dialog-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&transpose, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.run();
+        window.get_by_label("Utilitaires").click();
+        window.run();
+        window.get_by_label_contains("Transposer").click();
+    });
+    let measure = Picture {
+        name: "measure-dialog",
+        language: "en",
+        ..quartet
+    };
+    take(&measure, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.run();
+        window.get_by_label("Edit").click();
+        window.run();
+        window.get_by_label_contains("Measure Attributes").click();
+        window.run();
+        window.get_by_label("A repeat ends here").click();
+    });
+    let layers = Picture {
+        name: "layers-dialog-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&layers, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.run();
+        window.get_by_label("Édition").click();
+        window.run();
+        window.get_by_label_contains("Copier les couches").click();
+        window.run();
+        window.get_by_label("Couche 1 vers :").click();
+    });
     let signature = Picture {
         name: "time-dialog-dark",
         language: "en",

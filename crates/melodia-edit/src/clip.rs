@@ -483,7 +483,7 @@ fn fill_with_rests(change: &mut Change<'_>, span: &Span) -> Result<(), Refusal> 
     Ok(())
 }
 
-fn renew(entry: &mut Entry, ids: &mut Ids) {
+pub(crate) fn renew(entry: &mut Entry, ids: &mut Ids) {
     entry.id = ids.next();
     for note in &mut entry.notes {
         note.id = ids.next();

@@ -13,6 +13,10 @@ pub(crate) enum Question {
     Zoom,
     /// A page, counted from 1.
     Page,
+    /// How many measures to add at the end.
+    AddMeasures,
+    /// How many measures to put before what is selected.
+    InsertMeasures,
     /// How many measures go on each line, everywhere or where measures are
     /// selected.
     Measures,
@@ -52,6 +56,8 @@ impl Prompt {
         let name = match self.question {
             Question::Zoom => "ask-zoom",
             Question::Page => "ask-page",
+            Question::AddMeasures => "ask-add-measures",
+            Question::InsertMeasures => "ask-insert-measures",
             Question::Measures => "ask-measures",
             Question::MeasuresChosen => "ask-measures-chosen",
             Question::BlankPagesBefore => "ask-blank-before",

@@ -12,7 +12,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
 | Milestone 1: Open and look | 34 | 26 | 0 |
-| Milestone 2: Write a piece | 5 | 15 | 23 |
+| Milestone 2: Write a piece | 12 | 16 | 15 |
 | Milestone 3: Everyday work | 8 | 3 | 27 |
 | Milestone 4: Book | 4 | 1 | 23 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
@@ -97,7 +97,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | UI-04 | A menu that changes with the chosen tool | T1 | M | |
 | UI-05 | Simple Entry, rests, Smart Shape, Special Tools, file, edit, view and layout palettes | T1 | M | started |
 | UI-07 | Status bar that tells you what the current tool expects | T1 | S | started |
-| UI-08 | Handles on every object for selecting, dragging, nudging and double-clicking to edit | T1 | L | |
+| UI-08 | Handles on every object for selecting, dragging, nudging and double-clicking to edit | T1 | L | started |
 | UI-09 | Right-click menus suited to the object | T1 | M | |
 | UI-16 | Colours per layer and object type, on screen only | T1 | S | |
 | UI-17 | Show or hide hidden notes, margins, rulers, layout icons and the measure-number bar | T1 | S | |
@@ -115,22 +115,22 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | ENT-05 | Speedy with MIDI: hold notes and press a number; Caps Lock for a fixed length | T1 | M | |
 | ENT-06 | Speedy options: jump to next measure, create measures, check beaming, check extra notes, insert mode | T1 | S | |
 | ENT-14 | Layer rules: stem and tie direction, rest position, hide when inactive, playback, effect on spacing | T1 | M | |
-| ENT-15 | Move or copy music between layers | T1 | S | |
+| ENT-15 | Move or copy music between layers | T1 | S | working |
 | ENT-21 | Fill measures with rests; warn about too many or too few beats | T1 | S | started |
 | ENT-22 | Play notes as they are entered, and send MIDI through to a sound | T1 | M | working |
 | EDT-01 | Selection tool: any object or region, partial or full measures, across staves and pages | T1 | L | started |
 | EDT-02 | Copy, cut, paste (replace), insert, clear, delete measures | T1 | M | working |
-| EDT-07 | Transpose: chromatic, diatonic, by interval, by octave, up or down, keeping the original if wanted | T1 | M | started |
-| EDT-08 | Respell notes, with spelling preferences | T1 | M | |
+| EDT-07 | Transpose: chromatic, diatonic, by interval, by octave, up or down, keeping the original if wanted | T1 | M | working |
+| EDT-08 | Respell notes, with spelling preferences | T1 | M | working |
 | EDT-13 | Stem direction for a region: up, down, automatic | T1 | S | |
 | SCO-01 | **ScoreManager:** add, delete, reorder and rename instruments, with sound, transposition, clef and notation style in one window | T1 | L | |
 | SCO-02 | Instrument library with names, clefs, ranges, transpositions and sounds | T1 | M | |
-| MEA-01 | Add, insert, delete measures | T1 | S | started |
-| MEA-03 | Pickup measures, at the start and mid-piece | T1 | M | |
-| MRK-01 | Articulations placed by click, by metatool, or on a region | T1 | M | |
-| MRK-04 | **Expressions by category:** dynamics, tempo marks, tempo alterations, expressive text, technique text, rehearsal marks, miscellaneous | T1 | L | |
-| MRK-07 | Assign an expression to one staff, many staves or a saved staff list | T1 | S | |
-| MRK-08 | Rehearsal marks that number themselves | T1 | S | |
+| MEA-01 | Add, insert, delete measures | T1 | S | working |
+| MEA-03 | Pickup measures, at the start and mid-piece | T1 | M | started |
+| MRK-01 | Articulations placed by click, by metatool, or on a region | T1 | M | working |
+| MRK-04 | **Expressions by category:** dynamics, tempo marks, tempo alterations, expressive text, technique text, rehearsal marks, miscellaneous | T1 | L | working |
+| MRK-07 | Assign an expression to one staff, many staves or a saved staff list | T1 | S | started |
+| MRK-08 | Rehearsal marks that number themselves | T1 | S | working |
 
 ## Milestone 3: Everyday work (38)
 

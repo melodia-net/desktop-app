@@ -1,14 +1,16 @@
 use std::fmt;
 use std::sync::Arc;
 
+use melodia_model::{
+    AccidentalDisplay, Alteration, ArticulationKind, Barline, Beam, Clef, Duration, EntryId,
+    Fraction, Grace, InstrumentId, Interval, KeySignature, LAYERS, LayoutId, MarkId, MeasureId,
+    Mix, NoteId, PageFormat, Pitch, Placement, StaffId, StemDirection, Tie, TimeSignature, Tremolo,
+    Tuplet,
+};
+
 use crate::{
     Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, MarkEdit, NewExpression, NewLine,
-    PartEdit, Place, Region, WordEdit,
-};
-use melodia_model::{
-    AccidentalDisplay, Alteration, ArticulationKind, Beam, Clef, Duration, EntryId, Fraction,
-    Grace, InstrumentId, KeySignature, LayoutId, MarkId, MeasureId, Mix, NoteId, PageFormat, Pitch,
-    Placement, StaffId, StemDirection, Tie, TimeSignature, Tremolo, Tuplet,
+    PartEdit, Place, Region, Shift, Spelling, WordEdit,
 };
 
 /// A change to a score.
@@ -109,6 +111,43 @@ pub enum Command {
         clip: Arc<Clip>,
         /// Where it starts, on the upper of its staves.
         at: Corner,
+    },
+    /// Moves notes and chord symbols up or down.
+    Transpose {
+        /// The music.
+        region: Region,
+        /// How far.
+        by: Shift,
+        /// The notes that were there stay too.
+        keep: bool,
+    },
+    /// Spells notes again. They sound the same.
+    Respell(Region, Spelling),
+    /// Puts the music of each layer into another one, for whole measures. It
+    /// replaces what is there.
+    SendLayers {
+        /// The measures and staves.
+        region: Region,
+        /// Where each layer goes. Nothing leaves it alone.
+        to: [Option<usize>; LAYERS],
+        /// Whether the music also stays where it was.
+        copies: bool,
+    },
+    /// Makes a measure a pickup with this length, which does not count when
+    /// measures are numbered, or an ordinary one again. When its music does not
+    /// fit, the pickup is a new measure before it.
+    SetPickup {
+        /// The measure.
+        measure: MeasureId,
+        /// How long.
+        length: Option<Fraction>,
+    },
+    /// Changes measures as a whole.
+    EditMeasures {
+        /// Which ones.
+        measures: Vec<MeasureId>,
+        /// What to change.
+        edit: MeasureEdit,
     },
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
@@ -254,6 +293,19 @@ pub enum EntryEdit {
     Tremolo(Option<Tremolo>),
 }
 
+/// A change to a measure as a whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeasureEdit {
+    /// The barline at its end.
+    Barline(Barline),
+    /// Whether it counts when measures are numbered.
+    Numbered(bool),
+    /// Whether a repeat starts here.
+    RepeatStart(bool),
+    /// How many times a repeat that ends here is played in all.
+    RepeatEnd(Option<u8>),
+}
+
 /// A change to a single note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteEdit {
@@ -268,8 +320,12 @@ pub enum NoteEdit {
     Alteration(Alteration),
     /// Raises or lowers it by semitones, on the same line or space.
     Semitones(i8),
+    /// Raises or lowers it by an interval.
+    Interval(Interval),
     /// Spells it as the other note with the same sound.
     Respell,
+    /// Spells it again. It sounds the same.
+    Spell(Spelling),
     /// A tie to the next note.
     Tie(Option<Tie>),
     /// Whether the accidental is printed.

@@ -874,7 +874,7 @@ impl App {
         self.sign(&signature, &target);
     }
 
-    fn piece_with(&self, measure: MeasureId) -> Option<&Piece> {
+    pub(crate) fn piece_with(&self, measure: MeasureId) -> Option<&Piece> {
         let mut pieces = self.editor.document().pieces.iter();
         pieces.find(|piece| piece.measure_index(measure).is_some())
     }

@@ -24,6 +24,7 @@ mod measure;
 mod menu;
 mod metatool;
 mod mixer;
+mod moving;
 mod on_note;
 mod options;
 mod page;
@@ -47,6 +48,7 @@ mod text;
 mod theme;
 mod tool;
 mod typing;
+mod utilities;
 mod wizard;
 mod words;
 mod writing;
@@ -92,6 +94,7 @@ use signing::Signing;
 use text::Text;
 use tool::{Shape, Tool};
 use typing::Typing;
+use utilities::{Transposing, Utility};
 use wizard::Wizard;
 use writing::{Leaving, Next};
 
@@ -198,6 +201,9 @@ pub struct App {
     signing: Option<Signing>,
     placing: Placing,
     marking: Marking,
+    /// The dialog of the Utilities menu that is open.
+    utility: Option<Utility>,
+    transposing: Transposing,
     /// What the Smart Shape tool draws while no key is held.
     shape: Shape,
     /// The tool that the next key in Simple Entry belongs to.
@@ -381,6 +387,8 @@ impl App {
             signing: None,
             placing: Placing::default(),
             marking: Marking::default(),
+            utility: None,
+            transposing: Transposing::default(),
             shape: Shape::Slur,
             waits: None,
             held: None,
@@ -473,8 +481,14 @@ impl App {
         if has_score && self.is_signing() {
             self.press_signature(ui.ctx());
         }
+        if has_score && self.is_measuring() {
+            self.press_measures(ui.ctx());
+        }
         if has_score && self.is_marking() {
             self.press_marks(ui.ctx());
+        }
+        if has_score && self.tool == Tool::Selection && self.has_marks() {
+            self.press_items(ui.ctx());
         }
         if has_score && self.is_selecting() {
             for press in selecting::pressed(ui.ctx()) {
@@ -501,11 +515,13 @@ impl App {
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
             // Without handles, Tab goes on to the buttons as everywhere.
+            Tool::Selection if self.marking.has_chosen() => Pointer::Handles,
             _ if self.is_marking() && self.marking.has_handles() => Pointer::Handles,
             _ if self.is_selecting() || self.is_marking() || self.is_placing() => Pointer::Choose,
             _ => Pointer::Look,
         };
         let is_marking = self.is_marking();
+        let has_items = self.tool == Tool::Selection && self.marking.has_chosen();
         let drags = self.drags();
         let is_placing = self.is_placing();
         // What a part has in another place than the score.
@@ -549,6 +565,7 @@ impl App {
             Pointer::Write => Some(&draw_frame),
             Pointer::Choose if is_placing => Some(&place),
             Pointer::Choose | Pointer::Handles if is_marking => Some(&draw_marks),
+            _ if has_items => Some(&draw_marks),
             Pointer::Choose => Some(&choose),
             // The field for the words is no drawing.
             Pointer::Type => Some(&|_: &[Page], _| Vec::new()),
@@ -576,9 +593,11 @@ impl App {
                 self.touch_system(touch);
             } else if self.is_signing() {
                 self.touch_signature(touch);
+            } else if self.is_measuring() {
+                self.touch_measures(touch);
             } else if self.is_marking() {
                 self.touch_marks(touch);
-            } else {
+            } else if !self.has_marks() || !self.touch_items(touch) {
                 self.touch_selection(touch);
             }
             // The score is laid out again before it is shown.
@@ -671,6 +690,15 @@ impl App {
             | Action::Clear
             | Action::DeleteMeasures
             | Action::SelectAll => self.edit_selected(ctx, action),
+            Action::AddMeasures
+            | Action::InsertMeasures
+            | Action::Pickup
+            | Action::MeasureAttributes
+            | Action::SendLayers
+            | Action::Transpose
+            | Action::RespellInKey
+            | Action::RespellSharps
+            | Action::RespellFlats => self.use_utility(action),
             Action::Open => {
                 let extensions = self.inbox.extensions();
                 let kind = self.text.get("open-scores");
@@ -869,6 +897,7 @@ impl App {
         self.speedy.forget();
         self.selecting.forget();
         self.marking.forget();
+        self.utility = None;
         self.typing = None;
         self.refusal = None;
         self.exported.clear();
@@ -1045,6 +1074,8 @@ impl App {
                     self.canvas().zoom_to(from_percent(percent));
                     self.reveals = true;
                 }
+                Some((Question::AddMeasures, count)) => self.add_measures(count as usize),
+                Some((Question::InsertMeasures, count)) => self.insert_measures(count as usize),
                 Some((Question::Page, number)) => {
                     self.preferences.scroll_view = false;
                     self.page_view.go(Move::Page(number as usize - 1));
@@ -1056,6 +1087,7 @@ impl App {
         self.show_wizard(ctx);
         self.show_signing(ctx);
         self.show_marking(ctx);
+        self.show_utility(ctx);
         self.export_dialogs(ctx);
         self.show_parts_dialog(ctx);
         self.show_page_dialog(ctx);

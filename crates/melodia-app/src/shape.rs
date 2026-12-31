@@ -107,7 +107,7 @@ fn staff_of(document: &Document, anchor: Anchor) -> Option<StaffId> {
 }
 
 /// What shows where an end of a line will be.
-fn mark_of(anchor: Anchor) -> MarkDrag {
+pub(crate) fn mark_of(anchor: Anchor) -> MarkDrag {
     match anchor {
         Anchor::Entry(entry) => MarkDrag::ToEntry(entry),
         Anchor::Position(at) => MarkDrag::ToMoment(Corner {
@@ -216,7 +216,7 @@ impl App {
     }
 
     /// Where an end of a line would go.
-    fn end_of_line(&self, id: MarkId, is_end: bool, to: Spot) -> Option<Anchor> {
+    pub(crate) fn end_of_line(&self, id: MarkId, is_end: bool, to: Spot) -> Option<Anchor> {
         let Some(Mark::Line(line)) = self.mark(id) else {
             return None;
         };
@@ -229,23 +229,6 @@ impl App {
                 Anchor::Position(at) => Anchor::Position(Position { staff, ..at }),
                 entry @ Anchor::Entry(_) => entry,
             })
-        }
-    }
-
-    pub(crate) fn preview_end(&self, id: MarkId, is_end: bool, to: Spot) -> Vec<MarkDrag> {
-        let end = self.end_of_line(id, is_end, to);
-        end.map(mark_of).into_iter().collect()
-    }
-
-    pub(crate) fn move_end(&mut self, id: MarkId, is_end: bool, to: Spot) {
-        if let Some(anchor) = self.end_of_line(id, is_end, to) {
-            let edit = if is_end {
-                MarkEdit::Ends(None, Some(anchor))
-            } else {
-                MarkEdit::Ends(Some(anchor), None)
-            };
-            let marks = vec![id];
-            self.edit(&Command::EditMarks { marks, edit });
         }
     }
 

@@ -9,8 +9,8 @@ use melodia_engrave::{
     GlyphRun, Instruction, MeasureArea, Page, PathStep, PlacedGlyph, Point, Shape,
 };
 use melodia_model::{
-    Document, Element, EntryId, Fraction, Length, MarkId, MeasureId, NoteId, NoteValue, PieceId,
-    StaffId,
+    Document, Element, EntryId, Fraction, Length, MarkId, MeasureId, NoteId, NoteValue, Offset,
+    PieceId, StaffId,
 };
 use melodia_text::{Font, FontId, smufl};
 
@@ -308,10 +308,68 @@ fn extent(shape: &Shape) -> Option<(Point, Point)> {
 pub(crate) struct Drawn {
     pub(crate) mark: MarkId,
     pub(crate) page: usize,
-    from: Point,
+    pub(crate) from: Point,
     to: Point,
     /// The ends of a line that are here. Other marks have none.
-    ends: Option<[Option<Point>; 2]>,
+    pub(crate) ends: Option<[Option<Point>; 2]>,
+    /// The curve of a slur that is on one system: its ends with its two
+    /// controls between them.
+    pub(crate) bow: Option<[Point; 4]>,
+}
+
+/// What someone can pull at to shape a slur.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Grip {
+    /// The control that belongs to the start.
+    First,
+    /// The control that belongs to the end.
+    Second,
+    /// The middle of the curve.
+    Middle,
+}
+
+fn mix(one: Point, other: Point) -> Point {
+    Point {
+        x: (one.x + other.x).scale(1, 2),
+        y: (one.y + other.y).scale(1, 2),
+    }
+}
+
+/// A point on a curve, `part` eighths along.
+fn on_curve([start, first, second, end]: [Point; 4], part: i32) -> Point {
+    let (t, s) = (part, 8 - part);
+    let shares = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
+    let sum = |lengths: [Length; 4]| {
+        let all = lengths.into_iter().zip(shares);
+        all.fold(Length::ZERO, |sum, (own, share)| {
+            sum + own.scale(share, 512)
+        })
+    };
+    Point {
+        x: sum([start.x, first.x, second.x, end.x]),
+        y: sum([start.y, first.y, second.y, end.y]),
+    }
+}
+
+/// The curve in the middle of the outline of a slur.
+fn bow(shape: &Shape) -> Option<[Point; 4]> {
+    let Shape::Fill(steps) = shape else {
+        return None;
+    };
+    let curves = steps.iter().filter_map(|step| match step {
+        PathStep::Curve(first, second, to) => Some([*first, *second, *to]),
+        _ => None,
+    });
+    let curves: Vec<_> = curves.collect();
+    let (Some(PathStep::Move(start)), [there, back]) = (steps.first(), curves.as_slice()) else {
+        return None;
+    };
+    Some([
+        mix(*start, back[2]),
+        mix(there[0], back[1]),
+        mix(there[1], back[0]),
+        there[2],
+    ])
 }
 
 /// Half the side of a handle.
@@ -333,7 +391,19 @@ impl Drawn {
     /// Whether it is so flat that a click in the box around it means it, and not
     /// the notes under it.
     fn is_flat(&self) -> bool {
-        self.ends.is_none() || self.to.y - self.from.y <= HANDLE * 4
+        self.ends.is_none() || (self.bow.is_none() && self.to.y - self.from.y <= HANDLE * 4)
+    }
+
+    /// Where the grips of a slur are.
+    fn grips(&self) -> impl Iterator<Item = (Grip, Point)> {
+        let all = self.bow.map(|bow| {
+            [
+                (Grip::Middle, on_curve(bow, 4)),
+                (Grip::First, bow[1]),
+                (Grip::Second, bow[2]),
+            ]
+        });
+        all.into_iter().flatten()
     }
 
     /// Whether an arc or line is above where it starts and ends.
@@ -360,7 +430,20 @@ impl Drawn {
             let across = away(spot.at.x, self.from.x, self.to.x);
             (across, away(spot.at.y, self.from.y, self.to.y))
         });
-        let all = [to_handle, to_box].into_iter().flatten();
+        let to_bow = self.bow.into_iter().flat_map(|bow| {
+            (0..8).map(move |part| {
+                let (one, other) = (on_curve(bow, part), on_curve(bow, part + 1));
+                // Between two points the curve is as good as straight.
+                let width = (other.x - one.x).units().max(1);
+                let share = (spot.at.x - one.x).units().clamp(0, width);
+                let y = one.y + (other.y - one.y).scale(share, width);
+                (
+                    away(spot.at.x, one.x.min(other.x), one.x.max(other.x)),
+                    away(spot.at.y, y, y),
+                )
+            })
+        });
+        let all = [to_handle, to_box].into_iter().flatten().chain(to_bow);
         let near = all.filter(|(across, up)| *across.max(up) <= HANDLE);
         near.map(|(across, up)| across + up).min()
     }
@@ -392,6 +475,7 @@ pub(crate) fn drawn_marks(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Draw
                 from,
                 to,
                 ends: None,
+                bow: None,
             };
             match all[start..].iter_mut().find(|own| own.mark == mark) {
                 Some(own) => {
@@ -407,8 +491,22 @@ pub(crate) fn drawn_marks(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Draw
     all
 }
 
+/// Where all these marks are.
+pub(crate) fn all_drawn(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Drawn> {
+    let mut all = drawn_marks(pages, wanted);
+    all.extend(drawn_lines(pages, wanted));
+    all
+}
+
 /// The left and right ends of something that is drawn.
 fn tips(shape: &Shape) -> Option<[Point; 2]> {
+    if let Shape::Line { from, to, .. } = shape {
+        return Some(if from.x <= to.x {
+            [*from, *to]
+        } else {
+            [*to, *from]
+        });
+    }
     if let Shape::Fill(steps) = shape {
         let points = steps.iter().map(|step| match step {
             PathStep::Move(to) | PathStep::Line(to) | PathStep::Curve(.., to) => *to,
@@ -438,9 +536,11 @@ pub(crate) fn drawn_lines(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Draw
             else {
                 continue;
             };
-            let same = all.iter_mut().rev().find(|(own, _)| {
+            let here = all.iter_mut().rev();
+            let mut here = here.take_while(|(own, _)| own.page == page);
+            let same = here.find(|(own, _)| {
                 let gap = (from.y - own.to.y).max(own.from.y - to.y);
-                own.mark == mark && own.page == page && gap <= APART
+                own.mark == mark && gap <= APART
             });
             if let Some((own, ends)) = same {
                 own.from.x = own.from.x.min(from.x);
@@ -460,6 +560,7 @@ pub(crate) fn drawn_lines(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Draw
                     from,
                     to,
                     ends: None,
+                    bow: bow(&instruction.shape),
                 };
                 all.push((new, tips));
             }
@@ -475,6 +576,7 @@ pub(crate) fn drawn_lines(pages: &[Page], wanted: &BTreeSet<MarkId>) -> Vec<Draw
             let ends = [is_first.then_some(left), is_last.then_some(right)];
             Drawn {
                 ends: Some(ends),
+                bow: own.bow.filter(|_| is_first && is_last),
                 ..own
             }
         });
@@ -499,6 +601,35 @@ pub(crate) fn end_at(
     });
     ends.min_by_key(|(distance, _)| *distance)
         .map(|(_, end)| end)
+}
+
+/// The grip of a selected slur at a point.
+pub(crate) fn grip_at(
+    marks: &[Drawn],
+    chosen: &BTreeSet<MarkId>,
+    spot: Spot,
+) -> Option<(MarkId, Grip)> {
+    let own = marks
+        .iter()
+        .filter(|own| own.page == spot.page && chosen.contains(&own.mark));
+    let grips = own.flat_map(|own| own.grips().map(|(grip, at)| (own.mark, grip, at)));
+    let near = grips.filter_map(|(mark, grip, at)| {
+        let (x, y) = ((at.x - spot.at.x).abs(), (at.y - spot.at.y).abs());
+        (x.max(y) <= HANDLE * 2).then_some((x + y, (mark, grip)))
+    });
+    near.min_by_key(|(distance, _)| *distance)
+        .map(|(_, grip)| grip)
+}
+
+/// Where the staff and the moment of a place are, and how high a space is there.
+pub(crate) fn home(document: &Document, pages: &[Page], at: Corner) -> Option<(Spot, Length)> {
+    let room = Room::of(document, pages, Place::new(at.staff, at.measure, at.at))?;
+    let at = Point {
+        x: room.x_at(document, pages, at.at),
+        y: room.top,
+    };
+    let page = room.page;
+    Some((Spot { page, at }, room.space))
 }
 
 /// The selected lines, each with whether it is above the notes.
@@ -589,6 +720,44 @@ pub(crate) fn nearest(document: &Document, pages: &[Page], spot: Spot) -> Option
     })
 }
 
+/// The moment that is nearest to a point. Between two staves, that is on the
+/// upper one for something below its staff, and otherwise on the lower one.
+pub(crate) fn nearest_beside(pages: &[Page], spot: Spot, is_below: bool) -> Option<Corner> {
+    let areas = pages.get(spot.page)?.measures.iter();
+    let areas = areas.filter(|area| (area.top_left.x..area.bottom_right.x).contains(&spot.at.x));
+    let staves = areas.flat_map(|area| area.staves.iter().map(move |staff| (area, staff)));
+    let mut above = None;
+    let mut below = None;
+    let mut on = None;
+    for own in staves {
+        let (top, bottom) = (own.1.top, own.1.top + own.1.space * 4);
+        if bottom < spot.at.y {
+            if above.is_none_or(|(at, _)| bottom > at) {
+                above = Some((bottom, own));
+            }
+        } else if top > spot.at.y {
+            if below.is_none_or(|(at, _)| top < at) {
+                below = Some((top, own));
+            }
+        } else {
+            on = Some((top, own));
+        }
+    }
+    let beside = if is_below {
+        above.or(below)
+    } else {
+        below.or(above)
+    };
+    let (_, (area, staff)) = on.or(beside)?;
+    let moments = area.moments.iter();
+    let near = moments.min_by_key(|(_, at)| (*at - spot.at.x).abs());
+    Some(Corner {
+        staff: staff.staff,
+        measure: area.measure,
+        at: near.map_or(Fraction::ZERO, |(at, _)| *at),
+    })
+}
+
 /// The moment that is nearest to a point, on its staff, with the end of the
 /// measure among them.
 pub(crate) fn nearest_end(document: &Document, pages: &[Page], spot: Spot) -> Option<Corner> {
@@ -640,6 +809,10 @@ pub(crate) enum MarkDrag {
     ToEntry(EntryId),
     /// Marks go to a moment.
     ToMoment(Corner),
+    /// The selected marks go so far.
+    Shifted(Offset),
+    /// A slur gets another shape.
+    Bow(usize, [Point; 4]),
 }
 
 /// What the tools with marks draw: handles, those that are selected, and what
@@ -669,7 +842,9 @@ pub(crate) fn of_marks(
                         Some(ends) => ends,
                         None => [own.handle(), None],
                     };
-                    ink.areas.extend(handles.into_iter().flatten().map(|at| {
+                    let handles = handles.into_iter().flatten();
+                    let grips = own.grips().map(|(_, at)| at);
+                    ink.areas.extend(handles.chain(grips).map(|at| {
                         let (x, y) = (at.x - HANDLE, at.y - HANDLE);
                         let (right, bottom) = (at.x + HANDLE, at.y + HANDLE);
                         (
@@ -708,9 +883,55 @@ pub(crate) fn of_marks(
         }
     }
     for drag in drags {
+        if let MarkDrag::Shifted(by) = drag {
+            let moved = all
+                .iter()
+                .filter(|ink| ink.color == SELECTED)
+                .map(|ink| Ink {
+                    page: ink.page,
+                    color: SELECTED,
+                    areas: Vec::new(),
+                    instructions: ink
+                        .instructions
+                        .iter()
+                        .map(|own| shifted(own, *by))
+                        .collect(),
+                });
+            let moved: Vec<_> = moved.collect();
+            all.extend(moved);
+        }
         all.extend(of_drag(document, pages, *drag));
     }
     all
+}
+
+/// The same at another place.
+fn shifted(own: &Instruction, by: Offset) -> Instruction {
+    let to = |at: Point| Point {
+        x: at.x + by.x,
+        y: at.y + by.y,
+    };
+    let mut own = own.clone();
+    match &mut own.shape {
+        Shape::Line { from, to: end, .. } => (*from, *end) = (to(*from), to(*end)),
+        Shape::Fill(steps) => {
+            for step in steps {
+                *step = match *step {
+                    PathStep::Move(at) => PathStep::Move(to(at)),
+                    PathStep::Line(at) => PathStep::Line(to(at)),
+                    PathStep::Curve(first, second, at) => {
+                        PathStep::Curve(to(first), to(second), to(at))
+                    }
+                };
+            }
+        }
+        Shape::Glyphs(run) => {
+            for glyph in &mut run.glyphs {
+                glyph.at = to(glyph.at);
+            }
+        }
+    }
+    own
 }
 
 fn of_drag(document: &Document, pages: &[Page], drag: MarkDrag) -> Option<Ink> {
@@ -731,6 +952,19 @@ fn of_drag(document: &Document, pages: &[Page], drag: MarkDrag) -> Option<Ink> {
                 HANDLE.scale(1, 3),
             )],
         }),
+        MarkDrag::Shifted(_) => None,
+        MarkDrag::Bow(page, bow) => {
+            let parts = (0..8).map(|part| {
+                let (from, to) = (on_curve(bow, part), on_curve(bow, part + 1));
+                line((from.x, from.y), (to.x, to.y), HANDLE.scale(1, 3))
+            });
+            Some(Ink {
+                page,
+                color: SELECTED,
+                areas: Vec::new(),
+                instructions: parts.collect(),
+            })
+        }
         MarkDrag::ToEntry(entry) => selected(document, pages, Hit { entry, note: None }, SELECTED),
         MarkDrag::ToMoment(at) => {
             let place = Place::new(at.staff, at.measure, at.at);

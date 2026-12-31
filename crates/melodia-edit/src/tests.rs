@@ -15,6 +15,7 @@ mod pages;
 mod signatures;
 mod simple;
 mod speedy;
+mod utilities;
 mod words;
 
 /// A score of one staff with four measures, which starts with some music.
@@ -56,6 +57,11 @@ fn write(editor: &mut Editor, measure: usize, music: &str) {
         at += length;
     }
 }
+
+const MAJOR_THIRD: Interval = Interval {
+    steps: 2,
+    semitones: 4,
+};
 
 fn triplet(unit: NoteValue) -> Tuplet {
     Tuplet::new(3, 2, unit)
@@ -635,7 +641,7 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
         .map(std::sync::Arc::new);
     let marks: Vec<_> = crate::marks(editor.document()).map(|(id, _)| id).collect();
     let mark = dice.pick(&marks);
-    Some(match dice.roll(32) {
+    Some(match dice.roll(39) {
         23 | 24 => Command::Articulate {
             entries: vec![chosen?],
             marks: vec![
@@ -658,6 +664,29 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
             end: Anchor::Entry(dice.pick(&entries)?),
             placement: Placement::Auto,
         }]),
+        32 | 33 => Command::Transpose {
+            region,
+            by: [Shift::Steps(2), Shift::Interval(MAJOR_THIRD)][dice.roll(2)],
+            keep: dice.roll(3) == 0,
+        },
+        37 | 38 => Command::SendLayers {
+            region,
+            to: dice.pick(&[
+                [Some(1), Some(0), None, None],
+                [Some(1), None, None, None],
+                [None, Some(0), None, None],
+            ])?,
+            copies: dice.roll(2) == 0,
+        },
+        34 => Command::Respell(region, dice.pick(&[Spelling::Key, Spelling::Flats])?),
+        35 => Command::SetPickup {
+            measure,
+            length: dice.pick(&[None, Some(Fraction::new(1, 4))])?,
+        },
+        36 => Command::EditMeasures {
+            measures: vec![measure],
+            edit: MeasureEdit::Numbered(dice.roll(2) == 0),
+        },
         31 => Command::EditMarks {
             marks: vec![mark?],
             edit: MarkEdit::Ends(None, chosen.map(Anchor::Entry)),
