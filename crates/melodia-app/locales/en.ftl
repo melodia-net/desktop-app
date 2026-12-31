@@ -7,6 +7,9 @@ menu-help = Help
 
 file-open = Open…
 file-recent = Open recent
+file-save = Save
+file-save-as = Save As…
+file-export-musicxml = Export as MusicXML…
 file-exit = Exit
 
 edit-preferences = Preferences…
@@ -65,11 +68,49 @@ open-unknown = This kind of file cannot be opened yet.
 open-damaged = The file is damaged.
 open-too-large = The file is too large to be a score.
 open-not-a-score = The file holds no score in a form that can be read.
+open-newer = A newer version of { $app } saved this file.
 open-report-title = Please check this score
 open-report = The score is open, but not everything came across:
 open-left-out = { $count ->
     [one] One item was left out.
    *[other] { $count } items were left out.
+}
+
+save-own = { $app } scores
+save-mxl = Compressed MusicXML
+save-musicxml = MusicXML
+save-failed-title = This file was not saved
+save-denied = { $app } may not write here. Choose another folder.
+save-full = The disk is full.
+save-unwritable = The file could not be written to the disk.
+save-exists = A file with this name is there already. Choose another name.
+save-nothing = The score holds no music.
+save-report-title = Please check the exported file
+save-report = The file is saved, but MusicXML could not hold everything:
+untitled = Untitled
+left-out-line = { $count ->
+    [one] One line with unclear ends was left out.
+   *[other] { $count } lines with unclear ends were left out.
+}
+left-out-note = { $count ->
+    [one] One note without a length was left out.
+   *[other] { $count } notes without a length were left out.
+}
+left-out-hidden-mark = { $count ->
+    [one] One hidden playback mark was left out.
+   *[other] { $count } hidden playback marks were left out.
+}
+left-out-symbol = { $count ->
+    [one] One special symbol on a note was left out.
+   *[other] { $count } special symbols on notes were left out.
+}
+left-out-text-symbol = { $count ->
+    [one] One music symbol in a text was left out.
+   *[other] { $count } music symbols in texts were left out.
+}
+left-out-staff-style = { $count ->
+    [one] One staff style was left out.
+   *[other] { $count } staff styles were left out.
 }
 
 preferences-title = Preferences

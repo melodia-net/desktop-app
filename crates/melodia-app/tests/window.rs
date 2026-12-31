@@ -55,7 +55,10 @@ fn score(measures: usize) -> String {
 
 fn open_disk(language: &str, files: &[(&'static str, String)]) -> (Window, Disk) {
     let disk = Disk::default();
-    disk.0.borrow_mut().extend_from_slice(files);
+    for (name, contents) in files {
+        let contents = contents.clone().into_bytes();
+        disk.0.borrow_mut().push(((*name).to_owned(), contents));
+    }
     let window = open_with(Setup {
         files: Box::new(disk.clone()),
         ..setup(language, false)
@@ -233,4 +236,37 @@ fn asks_for_a_zoom() {
     type_over(&mut window, "50");
     press(&mut window, Modifiers::NONE, Key::Escape);
     window.get_by_label("130%");
+}
+
+#[test]
+fn saves_in_its_own_format_and_exports() {
+    let (mut window, disk) = open_disk("en", &[("song.musicxml", score(4))]);
+    let names = |disk: &Disk| -> Vec<String> {
+        let files = disk.0.borrow();
+        files.iter().map(|(name, _)| name.clone()).collect()
+    };
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    // The original is left alone, because it may hold more than was read.
+    let original = disk.0.borrow()[0].1.clone();
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert_eq!(names(&disk), ["song.musicxml", "song.melodia"]);
+    assert_eq!(disk.0.borrow()[0].1, original);
+
+    // From now on, saving goes to the new file.
+    let saved = disk.0.borrow_mut().pop().expect("the saved file").1;
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert_eq!(names(&disk), ["song.musicxml", "song.melodia"]);
+    assert_eq!(disk.0.borrow()[1].1, saved, "the same score, the same file");
+
+    // It opens again, and holds the music.
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    assert!(window.query_by_label("This file did not open").is_none());
+    click(&mut window, "File");
+    window.get_by_label_contains("Export as MusicXML").click();
+    window.run();
+    assert_eq!(names(&disk)[2], "song.mxl");
+    let exported = disk.0.borrow()[2].1.clone();
+    let options = melodia_formats::MusicXmlOptions::default();
+    let import = melodia_formats::read_musicxml(&exported, options).expect("a score");
+    assert_eq!(import.document.pieces[0].measures.len(), 4);
 }

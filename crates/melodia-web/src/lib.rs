@@ -4,7 +4,7 @@
 use std::io::ErrorKind;
 
 use eframe::egui;
-use melodia_app::{Files, Inbox};
+use melodia_app::{Files, Inbox, Kind, Message, Write};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
@@ -52,6 +52,33 @@ impl Files for WebFiles {
             let contents = file.bytes_async().await.map_err(std::io::Error::other);
             inbox.deliver(&file.path().to_string_lossy(), None, contents);
         });
+    }
+
+    /// Downloads the file, as the first of the kinds, because the browser does
+    /// not say which one was chosen.
+    fn save_as(&self, name: &str, kinds: Vec<Kind>, write: Write, inbox: Inbox) {
+        let Some(kind) = kinds.first() else {
+            return;
+        };
+        let name = format!("{name}.{}", kind.extension);
+        let written = match write(kind.extension) {
+            Ok(written) => written,
+            Err(reason) => return inbox.saved(&name, None, Err(reason)),
+        };
+        let dialog = rfd::AsyncFileDialog::new().set_file_name(&name);
+        let chosen = dialog.save_file();
+        spawn_local(async move {
+            if let Some(file) = chosen.await {
+                let result = file.write(&written.contents).await;
+                let result = result.map_err(|_| Message::new("save-unwritable"));
+                inbox.saved(&name, None, result.map(|()| written.warnings));
+            }
+        });
+    }
+
+    fn save(&self, path: &str, _write: Write, inbox: Inbox) {
+        // Nothing has a path here, so every file is saved as a new one.
+        inbox.saved(path, None, Err(Message::new("save-unwritable")));
     }
 }
 

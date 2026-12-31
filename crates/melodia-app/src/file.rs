@@ -1,5 +1,5 @@
-//! Opening scores. Choosing and reading files differs between the desktop and
-//! the web, so those programs do it and deliver the contents here.
+//! Opening and saving scores. Getting at files differs between the desktop and
+//! the web, so those programs do it, and exchange the contents with this one.
 
 use std::sync::{
     Arc,
@@ -46,6 +46,28 @@ pub struct Reader {
     pub read: Box<Read>,
 }
 
+/// A kind of file to save.
+#[derive(Clone, Debug)]
+pub struct Kind {
+    /// What to call such files.
+    pub name: String,
+    /// The ending of their names, without the dot.
+    pub extension: &'static str,
+}
+
+/// The contents of a file to save.
+#[derive(Debug)]
+pub struct Written {
+    /// Everything that goes into the file.
+    pub contents: Vec<u8>,
+    /// What this kind of file cannot hold.
+    pub warnings: Vec<Message>,
+}
+
+/// Makes the contents of a file with an ending. It may take its time, so the
+/// desktop program calls it on a thread of its own.
+pub type Write = Box<dyn FnOnce(&str) -> Result<Written, Message> + Send>;
+
 /// How the program that Melodia runs in gets at files.
 pub trait Files {
     /// Asks for a file with one of the endings, and delivers its contents. Does
@@ -58,6 +80,20 @@ pub trait Files {
 
     /// Delivers the contents of a file that was dropped on the window.
     fn take_dropped(&self, file: egui::DroppedFileHandle, inbox: Inbox);
+
+    /// Asks where to save, suggests a name without its ending, saves there and
+    /// tells the inbox. Does nothing if nobody chooses. It must not wait.
+    fn save_as(&self, name: &str, kinds: Vec<Kind>, write: Write, inbox: Inbox);
+
+    /// Replaces the file at a path from an earlier delivery, and tells the
+    /// inbox. The old file must survive if this fails.
+    fn save(&self, path: &str, write: Write, inbox: Inbox);
+}
+
+/// The ending of a file's name, without the dot and in lower case.
+pub(crate) fn ending(name: &str) -> String {
+    name.rsplit_once('.')
+        .map_or(String::new(), |(_, ending)| ending.to_lowercase())
 }
 
 /// What an [`Inbox`] sends to the app.
@@ -69,6 +105,12 @@ pub(crate) enum Delivery {
         name: String,
         path: Option<String>,
         result: Result<Box<Opened>, Message>,
+    },
+    Saved {
+        name: String,
+        path: Option<String>,
+        /// What did not go into the file.
+        result: Result<Vec<Message>, Message>,
     },
 }
 
@@ -121,9 +163,18 @@ impl Inbox {
         });
     }
 
+    /// Tells the app that a file was saved, with the warnings from [`Written`],
+    /// or why it was not.
+    pub fn saved(&self, name: &str, path: Option<String>, result: Result<Vec<Message>, Message>) {
+        self.send(Delivery::Saved {
+            name: name.to_owned(),
+            path,
+            result,
+        });
+    }
+
     fn read(&self, name: &str, contents: &[u8]) -> Result<Opened, Message> {
-        let ending = name.rsplit_once('.').map_or("", |(_, ending)| ending);
-        let ending = ending.to_lowercase();
+        let ending = ending(name);
         let reader = self
             .readers
             .iter()

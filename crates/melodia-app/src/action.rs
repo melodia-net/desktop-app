@@ -5,6 +5,9 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Open,
+    Save,
+    SaveAs,
+    ExportMusicXml,
     Exit,
     Preferences,
     SwitchView,
@@ -34,6 +37,8 @@ pub(crate) enum Action {
 const CTRL: Modifiers = Modifiers::COMMAND;
 const CTRL_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
 
+const CTRL_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
+
 const fn keys(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(modifiers, key)
 }
@@ -42,7 +47,9 @@ const fn keys(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
 /// with more modifiers come first, because Ctrl also matches Ctrl+Alt.
 const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL_ALT, Key::A), Action::DocumentOptions),
+    (keys(CTRL_SHIFT, Key::S), Action::SaveAs),
     (keys(CTRL, Key::O), Action::Open),
+    (keys(CTRL, Key::S), Action::Save),
     (keys(CTRL, Key::E), Action::SwitchView),
     (keys(CTRL, Key::Equals), Action::ZoomIn),
     (keys(CTRL, Key::Plus), Action::ZoomIn),
@@ -68,6 +75,9 @@ impl Action {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Open => "file-open",
+            Self::Save => "file-save",
+            Self::SaveAs => "file-save-as",
+            Self::ExportMusicXml => "file-export-musicxml",
             Self::Exit => "file-exit",
             Self::Preferences => "edit-preferences",
             Self::SwitchView => "view-scroll",

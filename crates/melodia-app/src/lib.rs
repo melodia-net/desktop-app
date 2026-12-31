@@ -16,12 +16,13 @@ mod palette;
 mod placeholder;
 mod preferences;
 mod prompt;
+mod save;
 mod sheet;
 mod text;
 mod theme;
 mod tool;
 
-use std::sync::mpsc::Receiver;
+use std::sync::{Arc, mpsc::Receiver};
 
 use action::Action;
 use canvas::{Canvas, Move, Pointer};
@@ -29,7 +30,7 @@ use egui::Ui;
 use file::Delivery;
 use fluent_bundle::FluentArgs;
 use melodia_engrave::Page;
-use melodia_formats::{MusicXmlError, MusicXmlOptions, read_musicxml};
+use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_model::Document;
 use options::OptionsDialog;
 use palette::Palettes;
@@ -39,7 +40,7 @@ use sheet::Arrangement;
 use text::Text;
 use tool::{Selected, Tool};
 
-pub use file::{Files, Inbox, Message, Opened, Read, Reader};
+pub use file::{Files, Inbox, Kind, Message, Opened, Read, Reader, Write, Written};
 
 /// The name of the product, as people see it.
 pub const NAME: &str = "Melodia";
@@ -69,6 +70,11 @@ pub struct App {
     deliveries: Receiver<Delivery>,
     /// The file being read now.
     opening: Option<String>,
+    document: Arc<Document>,
+    /// The name of the open file.
+    file_name: Option<String>,
+    /// Where the open file is, if the program can find it again.
+    path: Option<String>,
     pages: Vec<Page>,
     page_view: Canvas,
     /// The score as one long system, if it can be shown that way.
@@ -83,10 +89,19 @@ pub struct App {
     proof: Option<OptionsDialog>,
 }
 
-/// What a dialog says after opening a file.
+/// What a dialog says after opening or saving a file.
 enum Notice {
-    Failed { name: String, reason: Message },
+    Failed {
+        name: String,
+        reason: Message,
+    },
+    NotSaved {
+        name: String,
+        reason: Message,
+    },
     Warnings(Vec<Message>),
+    /// What did not go into an exported file.
+    LeftOut(Vec<Message>),
 }
 
 impl App {
@@ -105,10 +120,16 @@ impl App {
         let preferences = Preferences::read(setup.saved.as_deref());
         preferences.apply(ctx);
 
-        let mut readers = vec![Reader {
-            extensions: &["musicxml", "mxl", "xml"],
-            read: Box::new(open_musicxml),
-        }];
+        let mut readers = vec![
+            Reader {
+                extensions: &[save::OWN],
+                read: Box::new(open_melodia),
+            },
+            Reader {
+                extensions: &["musicxml", "mxl", "xml"],
+                read: Box::new(open_musicxml),
+            },
+        ];
         readers.extend(setup.readers);
         let (inbox, deliveries) = Inbox::new(ctx, readers);
         let proof = setup.interface_proof;
@@ -119,6 +140,9 @@ impl App {
             inbox,
             deliveries,
             opening: None,
+            document: Arc::default(),
+            file_name: None,
+            path: None,
             pages: if proof {
                 placeholder::orchestral_score(100)
             } else {
@@ -202,6 +226,9 @@ impl App {
                 let kind = self.text.get("open-scores");
                 self.files.choose(&kind, &extensions, self.inbox.clone());
             }
+            Action::Save => self.save_score(),
+            Action::SaveAs => self.save_score_as(),
+            Action::ExportMusicXml => self.export_musicxml(),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Preferences => self.preferences_dialog.open(&self.preferences),
             Action::SwitchView => {
@@ -259,7 +286,7 @@ impl App {
         self.page_view.arrange(arrangement);
     }
 
-    /// Takes scores that were read since the last frame.
+    /// Takes scores that were read or saved since the last frame.
     fn receive(&mut self, ctx: &egui::Context) {
         while let Ok(delivery) = self.deliveries.try_recv() {
             match delivery {
@@ -271,6 +298,18 @@ impl App {
                         Err(reason) => self.notice = Some(Notice::Failed { name, reason }),
                     }
                 }
+                Delivery::Saved { name, path, result } => match result {
+                    Ok(warnings) => {
+                        // An exported score still belongs to its own file.
+                        if file::ending(&name) == save::OWN {
+                            self.belongs_to(ctx, &name, path);
+                        }
+                        if !warnings.is_empty() {
+                            self.notice = Some(Notice::LeftOut(warnings));
+                        }
+                    }
+                    Err(reason) => self.notice = Some(Notice::NotSaved { name, reason }),
+                },
             }
         }
     }
@@ -286,12 +325,20 @@ impl App {
         self.strips.clear();
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
-        if let Some(path) = path {
-            self.preferences.add_recent(&path);
-        }
+        self.document = Arc::new(opened.document);
+        self.belongs_to(ctx, name, path);
         if !opened.warnings.is_empty() {
             self.notice = Some(Notice::Warnings(opened.warnings));
         }
+    }
+
+    /// Remembers the file that the score is in, and names the window after it.
+    fn belongs_to(&mut self, ctx: &egui::Context, name: &str, path: Option<String>) {
+        if let Some(path) = &path {
+            self.preferences.add_recent(path);
+        }
+        self.path = path;
+        self.file_name = Some(name.to_owned());
         let title = format!("{name} - {NAME}");
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
     }
@@ -378,21 +425,37 @@ impl App {
 
 fn show_notice(ctx: &egui::Context, text: &Text, notice: &Notice) -> bool {
     match notice {
-        Notice::Failed { name, reason } => dialog::inform(ctx, text, "open-failed", 380.0, |ui| {
-            ui.strong(name);
-            ui.label(text.message(reason));
-        }),
-        Notice::Warnings(warnings) => dialog::inform(ctx, text, "open-report", 440.0, |ui| {
-            ui.label(text.get("open-report"));
-            egui::ScrollArea::vertical()
-                .max_height(260.0)
-                .show(ui, |ui| {
-                    for warning in warnings {
-                        ui.label(format!("•  {}", text.message(warning)));
-                    }
-                });
-        }),
+        Notice::Failed { name, reason } => show_failure(ctx, text, "open-failed", name, reason),
+        Notice::NotSaved { name, reason } => show_failure(ctx, text, "save-failed", name, reason),
+        Notice::Warnings(warnings) => show_list(ctx, text, "open-report", warnings),
+        Notice::LeftOut(warnings) => show_list(ctx, text, "save-report", warnings),
     }
+}
+
+fn show_failure(
+    ctx: &egui::Context,
+    text: &Text,
+    dialog: &'static str,
+    file: &str,
+    reason: &Message,
+) -> bool {
+    dialog::inform(ctx, text, dialog, 380.0, |ui| {
+        ui.strong(file);
+        ui.label(text.message(reason));
+    })
+}
+
+fn show_list(ctx: &egui::Context, text: &Text, dialog: &'static str, list: &[Message]) -> bool {
+    dialog::inform(ctx, text, dialog, 440.0, |ui| {
+        ui.label(text.get(dialog));
+        egui::ScrollArea::vertical()
+            .max_height(260.0)
+            .show(ui, |ui| {
+                for message in list {
+                    ui.label(format!("•  {}", text.message(message)));
+                }
+            });
+    })
 }
 
 fn language(preferences: &Preferences, system: &[String]) -> Text {
@@ -400,6 +463,20 @@ fn language(preferences: &Preferences, system: &[String]) -> Text {
         Some(language) => Text::new(std::slice::from_ref(language)),
         None => Text::new(system),
     }
+}
+
+fn open_melodia(contents: &[u8]) -> Result<Opened, Message> {
+    let document = read_melodia(contents).map_err(|error| {
+        Message::new(match error {
+            MelodiaError::Archive(_) | MelodiaError::Score(_) => "open-damaged",
+            MelodiaError::TooLarge => "open-too-large",
+            MelodiaError::Newer => "open-newer",
+        })
+    })?;
+    Ok(Opened {
+        document,
+        warnings: Vec::new(),
+    })
 }
 
 fn open_musicxml(contents: &[u8]) -> Result<Opened, Message> {
