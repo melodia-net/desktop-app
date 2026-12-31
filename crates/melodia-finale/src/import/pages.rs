@@ -6,7 +6,7 @@ use melodia_model::{
 };
 
 use super::{Importer, evpu, offset, small, units};
-use crate::exchange::{Page, Part};
+use crate::exchange::{self, Page, Part};
 
 impl Importer<'_> {
     /// The score and the linked parts.
