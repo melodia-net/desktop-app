@@ -4,7 +4,9 @@
 use egui::{Context, ViewportCommand};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{Changed, Editor, Reaction, Refusal, SimpleEntry, Stroke, look_up};
+use melodia_midi::Chords;
 use melodia_model::{Alteration, Document, Grace};
+use web_time::Instant;
 
 use crate::{
     App, NAME,
@@ -13,6 +15,7 @@ use crate::{
     file::LaidOut,
     ink,
     keys::Press,
+    player::Player,
     tool::{Choice, Modifier, Tool},
 };
 
@@ -62,6 +65,7 @@ impl App {
     }
 
     pub(crate) fn pick(&mut self, choice: Choice) {
+        self.finish_chord();
         let is_on = self.has(choice);
         let extras = &mut self.simple.extras;
         match choice {
@@ -107,6 +111,7 @@ impl App {
 
     /// Does what keys ask for.
     pub(crate) fn press(&mut self, press: Press) {
+        self.finish_chord();
         match press {
             Press::Stroke(stroke) => self.write(|simple, editor| simple.press(editor, stroke)),
             Press::Layer(layer) => self.simple.choose_layer(layer),
@@ -123,6 +128,7 @@ impl App {
         let Some(spot) = click.spot.filter(|_| clicks) else {
             return;
         };
+        self.finish_chord();
         let pages = self.shown();
         let document = self.editor.document();
         let hit = ink::hit(document, pages, spot);
@@ -146,6 +152,47 @@ impl App {
                 simple.click(editor, target.staff, target.measure, entry, target.line)
             });
         }
+    }
+
+    /// Writes what was played on a MIDI keyboard since the last time.
+    pub(crate) fn write_played(&mut self, ctx: &Context, is_in_front: bool) {
+        let Some(keyboards) = &mut self.keyboards else {
+            return;
+        };
+        let played = keyboards.take();
+        let has_dialog = ctx.memory(|memory| memory.top_modal_layer().is_some());
+        // Whoever plays along with the music does not want to change it.
+        let is_playing = self.player.as_ref().is_some_and(Player::is_playing);
+        if !is_in_front || has_dialog || is_playing || !self.is_writing() {
+            self.chords = Chords::default();
+            return;
+        }
+        let now = Instant::now();
+        for keys in self.chords.add(&played, now) {
+            self.write_keys(&keys);
+        }
+        if let Some(wait) = self.chords.wait(now) {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
+    /// Writes the chord that could still grow, before something else happens.
+    pub(crate) fn finish_chord(&mut self) {
+        if let Some(keys) = self.chords.end() {
+            self.write_keys(&keys);
+        }
+    }
+
+    fn write_keys(&mut self, keys: &[u8]) {
+        self.stay();
+        self.write(|simple, editor| {
+            let reaction = simple.play(editor, keys)?;
+            // The keyboard was heard already.
+            Ok(Reaction {
+                heard: None,
+                ..reaction
+            })
+        });
     }
 
     fn write(

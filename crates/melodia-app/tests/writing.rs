@@ -2,11 +2,14 @@
 
 mod common;
 
+use std::{cell::RefCell, rc::Rc, thread::sleep, time::Duration};
+
 use common::{Disk, setup};
 use egui::{Key, Modifiers};
 use egui_kittest::{Harness, kittest::Queryable as _};
 use melodia_app::{App, KEYPAD, Setup};
 use melodia_formats::read_melodia;
+use melodia_midi::Keyboards;
 use melodia_model::{Alteration, Document, NoteValue, Pitch};
 
 type Window = Harness<'static, Option<App>>;
@@ -257,6 +260,56 @@ fn asks_before_work_is_lost() {
         .map(|(_, file)| music(&read_melodia(file).unwrap()))
         .collect();
     assert_eq!(all, ["D5:q"]);
+}
+
+#[test]
+fn a_midi_keyboard_writes_notes_and_chords() {
+    let keyboard = Rc::new(RefCell::new(None));
+    let kept = keyboard.clone();
+    let disk = Disk::default();
+    let setup = Setup {
+        files: Box::new(disk.clone()),
+        keyboards: Some(Box::new(move |listener| {
+            let (keyboards, keys) = Keyboards::by_hand(listener);
+            *kept.borrow_mut() = Some(keys);
+            keyboards
+        })),
+        ..setup("en", false)
+    };
+    let mut window = common::open(Harness::builder().with_size([1200.0, 800.0]), setup);
+    let play = |window: &mut Window, keys: &[u8]| {
+        for (status, velocity) in [(0x90, 80), (0x80, 0)] {
+            for key in keys {
+                let mut keyboard = keyboard.borrow_mut();
+                keyboard
+                    .as_mut()
+                    .expect("keys")
+                    .send(&[status, *key, velocity]);
+            }
+        }
+        window.run();
+        // Another key could still have joined them.
+        sleep(Duration::from_millis(60));
+        window.run();
+    };
+    // Without an entry tool the keys only sound.
+    play(&mut window, &[72]);
+    click(&mut window, "Simple Entry");
+    play(&mut window, &[60, 64, 67]);
+    // What is typed next does not change a note that was just played.
+    keyboard
+        .borrow_mut()
+        .as_mut()
+        .expect("keys")
+        .send(&[0x90, 62, 80]);
+    window.step();
+    keys(&mut window, &[KEYPAD[6]]);
+    play(&mut window, &[70]);
+    // Keys belong to a question while there is one.
+    press(&mut window, Modifiers::COMMAND, Key::N);
+    play(&mut window, &[72]);
+    click(&mut window, "Cancel");
+    assert_eq!(saved(&mut window, &disk), "C4+E4+G4:q D4:q Bb4:h | ");
 }
 
 /// Drags with the main button held.

@@ -40,10 +40,10 @@ use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Changed, Editor, Refusal, SimpleEntry};
+use melodia_edit::{Changed, Editor, Refusal, SimpleEntry, look_up};
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
-use melodia_midi::{KeyEvent, Keyboards};
+use melodia_midi::{Chords, KeyEvent, Keyboards};
 use melodia_model::Document;
 use options::OptionsDialog;
 use palette::Palettes;
@@ -126,6 +126,7 @@ pub struct App {
     /// Plays the score, where there are sounds.
     player: Option<Player>,
     keyboards: Option<Keyboards>,
+    chords: Chords,
     /// Keys sound only while the window has the focus. Someone may be playing
     /// for another program.
     is_in_front: Arc<AtomicBool>,
@@ -244,6 +245,7 @@ impl App {
             scroll_view: Canvas::new(Arrangement::Strips),
             player,
             keyboards,
+            chords: Chords::default(),
             is_in_front,
             palettes: Palettes::new(proof, &preferences.palettes),
             preferences,
@@ -281,12 +283,17 @@ impl App {
         let is_in_front = ctx.input(|input| input.viewport().focused);
         self.is_in_front
             .store(is_in_front.unwrap_or(true), Ordering::Relaxed);
-        if let Some(keyboards) = &mut self.keyboards {
-            // The keys are heard already. Writing them comes with the tools.
-            keyboards.take();
-        }
+        self.write_played(ctx, is_in_front != Some(false));
         if let Some(player) = &mut self.player {
-            player.update_live(ctx);
+            let document = self.editor.document();
+            let staff = if self.tool == Tool::SimpleEntry {
+                let caret = self.simple.caret().map(|caret| caret.place);
+                let entry = || Some(look_up(document, self.simple.entry()?)?.0);
+                caret.or_else(entry).map(|place| place.staff)
+            } else {
+                None
+            };
+            player.update_live(ctx, document, staff);
         }
     }
 
@@ -414,6 +421,7 @@ impl App {
     }
 
     fn run(&mut self, ctx: &egui::Context, action: Action) {
+        self.finish_chord();
         self.stay();
         // Whoever writes does not want to look for the caret after zooming.
         self.reveals |= matches!(
@@ -577,6 +585,7 @@ impl App {
         self.editor = Editor::new(opened.document);
         self.inbox.score += 1;
         self.simple.forget();
+        self.chords = Chords::default();
         self.selecting.forget();
         self.refusal = None;
         if self.is_writing() {
