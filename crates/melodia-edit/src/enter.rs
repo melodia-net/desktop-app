@@ -8,7 +8,7 @@ use crate::change::Change;
 use crate::command::{Command, NewEntry, Refusal};
 use crate::find::{self, Slot};
 use crate::nodes::{Group, Node, Room};
-use crate::{Place, measures, modify};
+use crate::{Place, clip, measures, modify};
 
 /// The entry and the note that a command was about.
 pub(crate) type Written = (Option<EntryId>, Option<NoteId>);
@@ -42,6 +42,9 @@ impl Command {
             Self::FillWithRests(places) => fill_with_rests(change, places),
             Self::AddMeasures { piece_of, count } => measures::add(change, *piece_of, *count),
             Self::InsertMeasures { before, count } => measures::insert(change, *before, *count),
+            Self::Clear(region) => clip::clear(change, region),
+            Self::Paste { clip, at } => clip.paste(change, *at),
+            Self::InsertClip { clip, at } => clip.insert(change, *at),
             Self::DeleteMeasures(which) => measures::delete(change, which),
         }
     }
@@ -107,20 +110,35 @@ fn passage_at(document: &Document, slot: Slot, at: Fraction) -> Option<Slot> {
 }
 
 fn put(change: &mut Change<'_>, place: Place, node: Node) -> Result<Written, Refusal> {
-    let is_grace = matches!(&node, Node::Entry(entry) if entry.grace.is_some());
-    if let (true, Node::Entry(entry)) = (is_grace, &node) {
-        return insert(change, place, (**entry).clone());
-    }
-    let (slot, at) = slot(change, place)?;
-    let id = change.entries(slot, |group, room, ids| {
-        group.at_moment(at, room, ids, |group, at, room, ids| {
-            group.put(node, at, room, ids)
-        })
-    })?;
+    let id = put_node(change, place, node)?;
     written(change, id)
 }
 
+/// Puts an entry or a tuplet over what is there, and returns its first entry.
+pub(crate) fn put_node(
+    change: &mut Change<'_>,
+    place: Place,
+    node: Node,
+) -> Result<EntryId, Refusal> {
+    if let Node::Entry(entry) = &node
+        && entry.grace.is_some()
+    {
+        return insert_entry(change, place, (**entry).clone());
+    }
+    let (slot, at) = slot(change, place)?;
+    change.entries(slot, |group, room, ids| {
+        group.at_moment(at, room, ids, |group, at, room, ids| {
+            group.put(node, at, room, ids)
+        })
+    })
+}
+
 fn insert(change: &mut Change<'_>, place: Place, entry: Entry) -> Result<Written, Refusal> {
+    let id = insert_entry(change, place, entry)?;
+    written(change, id)
+}
+
+fn insert_entry(change: &mut Change<'_>, place: Place, entry: Entry) -> Result<EntryId, Refusal> {
     let id = entry.id;
     let (slot, at) = slot(change, place)?;
     change.entries(slot, |group, room, ids| {
@@ -131,7 +149,7 @@ fn insert(change: &mut Change<'_>, place: Place, entry: Entry) -> Result<Written
             group.insert(Node::Entry(Box::new(entry)), at, room, ids)
         })
     })?;
-    written(change, id)
+    Ok(id)
 }
 
 /// An entry with its last note.
@@ -219,7 +237,10 @@ fn delete_notes(change: &mut Change<'_>, notes: &[NoteId]) -> Result<Written, Re
     left.map_or(Ok((None, None)), |entry| written(change, entry))
 }
 
-fn fill_with_rests(change: &mut Change<'_>, places: &[Place]) -> Result<Written, Refusal> {
+pub(crate) fn fill_with_rests(
+    change: &mut Change<'_>,
+    places: &[Place],
+) -> Result<Written, Refusal> {
     for place in places {
         let document = change.document();
         let (piece, measure) = find::measure(document, place.measure)?;

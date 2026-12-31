@@ -72,9 +72,31 @@ pub(crate) fn all_slots(document: &Document) -> impl Iterator<Item = (Slot, &[En
     })
 }
 
+/// Every row of entries, those from a measure of a piece on first. Commands on
+/// many notes go through the score in order, and would take very long if they
+/// looked for each one from the start.
+fn slots_from(
+    document: &Document,
+    (number, first): (usize, usize),
+) -> impl Iterator<Item = (Slot, &[Entry])> {
+    let measures = document.pieces.get(number).map(|piece| &piece.measures);
+    let measures = measures.into_iter().flatten().enumerate().skip(first);
+    let near = measures.flat_map(move |(index, measure)| slots(number, index, measure));
+    near.chain(all_slots(document))
+}
+
 /// The row that an entry is in, and its index there.
 pub(crate) fn entry(document: &Document, id: EntryId) -> Result<(Slot, usize), Refusal> {
-    all_slots(document)
+    entry_from(document, (0, 0), id)
+}
+
+/// The same, for an entry that is probably in a measure of a piece or later.
+pub(crate) fn entry_from(
+    document: &Document,
+    near: (usize, usize),
+    id: EntryId,
+) -> Result<(Slot, usize), Refusal> {
+    slots_from(document, near)
         .find_map(|(slot, entries)| {
             let index = entries.iter().position(|entry| entry.id == id)?;
             Some((slot, index))
@@ -84,7 +106,16 @@ pub(crate) fn entry(document: &Document, id: EntryId) -> Result<(Slot, usize), R
 
 /// The row and entry that a note is in.
 pub(crate) fn note(document: &Document, id: NoteId) -> Result<(Slot, EntryId, &Note), Refusal> {
-    all_slots(document)
+    note_from(document, (0, 0), id)
+}
+
+/// The same, for a note that is probably in a measure of a piece or later.
+pub(crate) fn note_from(
+    document: &Document,
+    near: (usize, usize),
+    id: NoteId,
+) -> Result<(Slot, EntryId, &Note), Refusal> {
+    slots_from(document, near)
         .find_map(|(slot, entries)| {
             entries.iter().find_map(|entry| {
                 let note = entry.notes.iter().find(|note| note.id == id)?;
@@ -114,14 +145,19 @@ pub fn entry_of(document: &Document, id: NoteId) -> Option<EntryId> {
 /// The place of an entry in the music.
 pub(crate) fn place_of(document: &Document, id: EntryId) -> Result<Place, Refusal> {
     let (slot, index) = entry(document, id)?;
+    Ok(place_in(document, slot, index))
+}
+
+/// The place of an entry in a row.
+pub(crate) fn place_in(document: &Document, slot: Slot, index: usize) -> Place {
     let (start, entries) = slot.entries(document);
-    Ok(Place {
+    Place {
         staff: slot.staff,
         measure: document.pieces[slot.piece].measures[slot.measure].id,
         at: timed(start, entries)[index].at,
         layer: slot.layer,
         second: slot.passage.is_some(),
-    })
+    }
 }
 
 /// The entry after another one in the same voice, also in the next measure.
@@ -139,10 +175,49 @@ pub(crate) fn next_entry(document: &Document, slot: Slot, index: usize) -> Optio
     Some((slot, next.layers[slot.layer].first.first()?))
 }
 
+/// An octave line with the places of its ends.
+pub(crate) struct Octave {
+    octaves: i8,
+    staff: StaffId,
+    start: (usize, Fraction),
+    end: (usize, Fraction),
+    /// Whether it covers the note at its end.
+    holds_end: bool,
+}
+
+pub(crate) fn octaves(piece: &Piece) -> Vec<Octave> {
+    let lines = piece.lines.iter().filter_map(|line| {
+        let LineKind::Octave(octaves) = line.kind else {
+            return None;
+        };
+        let (staff, start) = anchor(piece, &line.start)?;
+        let (_, end) = anchor(piece, &line.end)?;
+        Some(Octave {
+            octaves,
+            staff,
+            start,
+            end,
+            holds_end: matches!(line.end, Anchor::Entry(_)),
+        })
+    });
+    lines.collect()
+}
+
 /// How far notes at a moment are written from where they sound: the
 /// transposition of the instrument, unless the score is in concert pitch, and
 /// octave lines.
 pub(crate) fn written(document: &Document, piece: &Piece, index: usize, place: Place) -> Interval {
+    written_under(document, piece, index, place, &octaves(piece))
+}
+
+/// The same, with the octave lines of the piece.
+pub(crate) fn written_under(
+    document: &Document,
+    piece: &Piece,
+    index: usize,
+    place: Place,
+    octaves: &[Octave],
+) -> Interval {
     let is_concert = document.score().is_some_and(|score| score.concert_pitch);
     let mut interval = if is_concert {
         Interval::UNISON
@@ -151,18 +226,13 @@ pub(crate) fn written(document: &Document, piece: &Piece, index: usize, place: P
         piece.transposition_at(&document.styles, place.staff, index, Fraction::ZERO)
     };
     let now = (index, place.at);
-    for line in &piece.lines {
-        let LineKind::Octave(octaves) = line.kind else {
-            continue;
-        };
-        let ends = anchor(piece, &line.start).zip(anchor(piece, &line.end));
-        if let Some(((staff, start), (_, end))) = ends
-            && staff == place.staff
-            && start <= now
-            && (now < end || (now == end && matches!(line.end, Anchor::Entry(_))))
-        {
-            interval.steps -= i32::from(octaves) * 7;
-            interval.semitones -= i32::from(octaves) * 12;
+    for line in octaves {
+        let is_under = line.staff == place.staff
+            && line.start <= now
+            && (now < line.end || (now == line.end && line.holds_end));
+        if is_under {
+            interval.steps -= i32::from(line.octaves) * 7;
+            interval.semitones -= i32::from(line.octaves) * 12;
         }
     }
     interval

@@ -103,6 +103,7 @@ impl Tool {
     /// The key of the text that says what the tool does, or its name.
     pub(crate) fn hint(self) -> &'static str {
         match self {
+            Self::Selection => "hint-selection",
             Self::SimpleEntry => "hint-simple-entry",
             Self::HandGrabber => "hint-hand-grabber",
             Self::Zoom => "hint-zoom",

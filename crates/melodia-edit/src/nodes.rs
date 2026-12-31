@@ -35,7 +35,7 @@ impl Node {
         }
     }
 
-    fn is_plain_rest(&self) -> bool {
+    pub(crate) fn is_plain_rest(&self) -> bool {
         match self {
             Self::Entry(entry) => {
                 entry.is_rest() && entry.grace.is_none() && entry.articulations.is_empty()
@@ -72,7 +72,12 @@ impl Room<'_> {
     }
 
     /// Rests between two moments.
-    fn rests(&self, from: Fraction, to: Fraction, ids: &mut Ids) -> Result<Vec<Node>, Refusal> {
+    pub(crate) fn rests(
+        &self,
+        from: Fraction,
+        to: Fraction,
+        ids: &mut Ids,
+    ) -> Result<Vec<Node>, Refusal> {
         let durations = rests::fill(self.start + from, self.start + to, self.beats)
             .ok_or(Refusal::NotPossible)?;
         let rest = |duration| Node::Entry(Box::new(Entry::rest(ids.next(), duration)));
@@ -162,7 +167,7 @@ impl Group {
     }
 
     /// The nodes with the moments at which they start.
-    fn starts(&self) -> impl Iterator<Item = (Fraction, &Node)> {
+    pub(crate) fn starts(&self) -> impl Iterator<Item = (Fraction, &Node)> {
         let mut at = Fraction::ZERO;
         self.nodes.iter().map(move |node| {
             let start = at;
@@ -364,6 +369,14 @@ impl Group {
 }
 
 impl Node {
+    /// Does something to each entry in it.
+    pub(crate) fn each(&mut self, act: &mut impl FnMut(&mut Entry)) {
+        match self {
+            Self::Entry(entry) => act(entry),
+            Self::Tuplet(_, group) => group.nodes.iter_mut().for_each(|node| node.each(act)),
+        }
+    }
+
     pub(crate) fn holds(&self, id: EntryId) -> bool {
         match self {
             Self::Entry(entry) => entry.id == id,

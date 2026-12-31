@@ -9,6 +9,7 @@ use melodia_model::{
 use crate::change::Change;
 use crate::command::{EntryEdit, NoteEdit, Refusal};
 use crate::enter::{Written, written};
+use crate::find::Octave;
 use crate::nodes::Node;
 use crate::{find, place};
 
@@ -18,7 +19,7 @@ pub(crate) fn entry<T>(
     id: EntryId,
     act: impl FnOnce(&mut Entry) -> T,
 ) -> Result<T, Refusal> {
-    let (slot, index) = find::entry(change.document(), id)?;
+    let (slot, index) = change.find_entry(id)?;
     let (measure, _) = change.measure(slot.piece, slot.measure);
     let layer = &mut measure.staff_mut(slot.staff).layers[slot.layer];
     Ok(act(match slot.passage {
@@ -56,6 +57,8 @@ pub(crate) fn entries(
     edit: EntryEdit,
 ) -> Result<Written, Refusal> {
     for &id in ids {
+        let (slot, _) = change.find_entry(id)?;
+        change.go_on_from(slot);
         match edit {
             EntryEdit::Duration(duration) => resize(change, id, |entry| entry.duration = duration),
             EntryEdit::Grace(grace) => resize(change, id, |entry| entry.grace = grace),
@@ -76,7 +79,7 @@ fn resize(
     id: EntryId,
     act: impl FnOnce(&mut Entry),
 ) -> Result<(), Refusal> {
-    let (slot, _) = find::entry(change.document(), id)?;
+    let (slot, _) = change.find_entry(id)?;
     change.entries(slot, |group, room, ids| {
         group.at_entry(id, room, ids, |group, index, room, ids| {
             if let Node::Entry(entry) = &mut group.nodes[index] {
@@ -107,15 +110,18 @@ pub(crate) fn notes(
 ) -> Result<Written, Refusal> {
     let mut last = None;
     let mut moved = BTreeSet::new();
+    let pieces = change.document().pieces.iter();
+    let octaves: Vec<_> = pieces.map(find::octaves).collect();
     for &id in ids {
-        let (_, entry, _) = find::note(change.document(), id)?;
+        let (slot, entry, _) = change.find_note(id)?;
+        change.go_on_from(slot);
         last = Some(entry);
         match edit {
             NoteEdit::Tie(tie) => note(change, id, |note| note.tie = tie)?,
             NoteEdit::Accidental(shown) => note(change, id, |note| note.accidental = shown)?,
             // A note that is tied to it may have been moved already.
             _ if moved.contains(&id) => {}
-            _ => move_note(change, id, edit, &mut moved)?,
+            _ => move_note(change, id, edit, &octaves[slot.piece], &mut moved)?,
         }
     }
     match (ids, last) {
@@ -125,7 +131,7 @@ pub(crate) fn notes(
 }
 
 fn note(change: &mut Change<'_>, id: NoteId, act: impl FnOnce(&mut Note)) -> Result<(), Refusal> {
-    let (_, owner, _) = find::note(change.document(), id)?;
+    let (_, owner, _) = change.find_note(id)?;
     entry(change, owner, |entry| {
         if let Some(note) = entry.notes.iter_mut().find(|note| note.id == id) {
             act(note);
@@ -139,20 +145,22 @@ fn move_note(
     change: &mut Change<'_>,
     id: NoteId,
     edit: NoteEdit,
+    octaves: &[Octave],
     moved: &mut BTreeSet<NoteId>,
 ) -> Result<(), Refusal> {
     let document = change.document();
-    let (slot, owner, found) = find::note(document, id)?;
+    let (slot, owner, found) = change.find_note(id)?;
     let old = found.pitch;
-    let place = find::place_of(document, owner)?;
+    let (_, index) = change.find_entry(owner)?;
+    let place = find::place_in(document, slot, index);
     let piece = &document.pieces[slot.piece];
-    let interval = find::written(document, piece, slot.measure, place);
+    let interval = find::written_under(document, piece, slot.measure, place, octaves);
     let as_written = old.transposed(interval);
     let new = match edit {
         NoteEdit::Pitch(pitch) => pitch,
         NoteEdit::Steps(steps) => {
             let line = as_written.diatonic() + steps;
-            place::pitch_at(document, place, line).ok_or(Refusal::Gone)?
+            place::pitch_in(piece, slot.measure, place, line, interval).ok_or(Refusal::Gone)?
         }
         NoteEdit::Octaves(octaves) => Pitch {
             octave: old.octave.saturating_add(octaves),
@@ -188,11 +196,12 @@ fn move_note(
 fn tied(change: &Change<'_>, first: NoteId) -> Vec<NoteId> {
     let document = change.document();
     let mut chain = vec![first];
-    let Ok((_, mut owner, mut note)) = find::note(document, first) else {
+    let Ok((_, mut owner, mut note)) = change.find_note(first) else {
         return chain;
     };
     while note.tie.is_some_and(|tie| !tie.let_ring) {
-        let next = find::entry(document, owner)
+        let next = change
+            .find_entry(owner)
             .ok()
             .and_then(|(slot, index)| find::next_entry(document, slot, index));
         let Some((_, next)) = next else {
