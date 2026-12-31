@@ -9,6 +9,7 @@ mod pdf;
 #[cfg(windows)]
 mod printer;
 mod svg;
+mod word;
 
 use std::fmt;
 
@@ -18,6 +19,7 @@ pub use pdf::pdf;
 #[cfg(windows)]
 pub use printer::{PageSize, PrintError, PrintOptions, Printers};
 pub use svg::svg;
+pub use word::word;
 
 /// Why a page could not be drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +55,7 @@ mod tests {
         assert!(file.starts_with(b"%PDF-"));
 
         let drawing = svg(&pages[0]);
-        assert!(drawing.contains("width=\"210.0mm\""), "{drawing}");
+        assert!(drawing.contains("width=\"210mm\""), "{drawing}");
         assert_eq!(drawing.matches("<line").count(), 7, "staff and barlines");
 
         let options = ImageOptions {

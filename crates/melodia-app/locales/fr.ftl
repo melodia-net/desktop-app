@@ -289,6 +289,8 @@ dialog-discard = Ne pas enregistrer
 dialog-cancel = Annuler
 dialog-apply = Appliquer
 dialog-close = Fermer
+dialog-open = Ouvrir la copie
+dialog-delete = Supprimer la copie
 
 document-options = Options du document…
 document-options-title = Options du document
@@ -388,3 +390,8 @@ play-failed-title = Il n’y a pas de son
 play-no-output = { $app } n’a pas pu ouvrir la carte son. Vérifiez que des haut-parleurs ou un casque sont branchés et qu’aucun autre programme ne les occupe.
 play-output-lost = Les haut-parleurs ou le casque ont été débranchés. Appuyez sur Lecture pour continuer.
 play-damaged-sounds = Les sons des instruments sont endommagés. Réinstaller { $app } les répare.
+
+recover-title = Travail non enregistré de la dernière fois
+recover-question = { $app } s’est arrêté avant l’enregistrement de cette partition. Il en a gardé une copie, sans peut-être vos toutes dernières secondes de travail.
+backup-failed-title = Aucune copie de secours de votre travail
+backup-advice = Enregistrez souvent, car un arrêt imprévu ferait perdre ce que vous avez fait depuis.

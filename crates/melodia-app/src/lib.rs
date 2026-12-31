@@ -4,6 +4,7 @@
 //! This is the only crate that builds interface elements.
 
 mod action;
+mod backup;
 mod canvas;
 mod choice;
 mod cursor;
@@ -40,6 +41,7 @@ use std::sync::{
 };
 
 use action::Action;
+use backup::Safety;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
 use export::PictureDialog;
@@ -64,6 +66,7 @@ use text::Text;
 use tool::Tool;
 use writing::{Leaving, Next};
 
+pub use backup::{Backup, Backups};
 pub use file::{Files, Inbox, Kind, Message, More, Opened, Read, Reader, Write, Written};
 pub use keys::{KEYPAD, KEYPAD_CHARACTERS};
 pub use print::{PrintJob, Printers};
@@ -85,6 +88,8 @@ pub struct Setup {
     pub saved: Option<String>,
     /// How to get at files.
     pub files: Box<dyn Files>,
+    /// Where to keep copies of unsaved work, if there is a place for them.
+    pub backups: Option<Box<dyn Backups>>,
     /// The computer's printers. Without them there is no Print in the menu.
     pub printers: Option<Box<dyn Printers>>,
     /// Readers for more kinds of files than `MusicXML`.
@@ -118,6 +123,7 @@ pub struct App {
     save_again: bool,
     /// Unsaved work that something else waits for.
     leaving: Option<Leaving>,
+    safety: Safety,
     /// Whether someone decided to close the window without saving.
     may_close: bool,
     /// The name of the open file.
@@ -206,6 +212,8 @@ enum Notice {
     /// What did not go into an exported file.
     LeftOut(Vec<Message>),
     NoSound(Message),
+    /// There are no copies of unsaved work.
+    NotKept(Message),
 }
 
 impl App {
@@ -265,6 +273,7 @@ impl App {
             text: language(&preferences, &setup.languages),
             system_languages: setup.languages,
             files: setup.files,
+            safety: Safety::new(setup.backups, &inbox),
             inbox,
             deliveries,
             opening: None,
@@ -441,6 +450,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         self.dialogs(ui.ctx());
+        self.guard(ui.ctx());
     }
 
     fn show_palettes(&mut self, ui: &mut Ui) {
@@ -599,6 +609,8 @@ impl App {
     fn receive(&mut self, ctx: &egui::Context) {
         while let Ok(delivery) = self.deliveries.try_recv() {
             match delivery {
+                Delivery::Recovered(found) => self.safety.found(found),
+                Delivery::NotKept(reason) => self.copy_failed(reason),
                 Delivery::Started { name } => self.opening = Some(name),
                 Delivery::Done { name, path, result } => {
                     self.opening = None;
@@ -825,6 +837,7 @@ impl App {
         self.picture_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
+        self.ask_about_recovery(ctx);
         if let Some(notice) = &self.notice
             && show_notice(ctx, &self.text, notice)
         {
@@ -856,6 +869,10 @@ fn show_notice(ctx: &egui::Context, text: &Text, notice: &Notice) -> bool {
         }
         Notice::Warnings(warnings) => show_list(ctx, text, "open-report", warnings),
         Notice::LeftOut(warnings) => show_list(ctx, text, "save-report", warnings),
+        Notice::NotKept(reason) => dialog::inform(ctx, text, "backup-failed", 380.0, |ui| {
+            ui.label(text.message(reason));
+            ui.label(text.get("backup-advice"));
+        }),
         Notice::NoSound(reason) => dialog::inform(ctx, text, "play-failed", 380.0, |ui| {
             ui.label(text.message(reason));
         }),
