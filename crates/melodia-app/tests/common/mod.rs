@@ -38,6 +38,7 @@ pub fn setup(language: &str, interface_proof: bool) -> Setup {
         saved: None,
         files: Box::new(Disk::default()),
         readers: Vec::new(),
+        sounds: None,
         interface_proof,
         test_build: None,
     }

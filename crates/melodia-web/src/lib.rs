@@ -81,6 +81,8 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> Result<(), JsValue> {
                         saved,
                         files: Box::new(WebFiles),
                         readers: Vec::new(),
+                        // The page would have to load 40 MB for them first.
+                        sounds: None,
                         interface_proof: false,
                         test_build: None,
                     },
