@@ -130,10 +130,11 @@ impl Importer<'_> {
             Content::Expression(ExpressionKind::RehearsalMark(_))
         );
         // The highest and lowest note there, from the top line.
-        let notes = match scope {
-            Scope::Staff(staff) => heights(piece, staff, index, at),
-            Scope::Piece => None,
+        let beside = match scope {
+            Scope::Staff(staff) => Some(staff),
+            Scope::Piece => source.on_staff.and_then(|staff| self.staff(staff)),
         };
+        let notes = beside.and_then(|staff| heights(piece, staff, index, at));
         let place = |moved| expression_place(source, moved, notes, is_rehearsal);
         let ([x, y], height) = place(in_score);
         let placement = match height {

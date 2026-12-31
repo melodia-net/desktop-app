@@ -332,6 +332,32 @@ impl Stretch {
     }
 }
 
+/// How the ends of a line were moved by hand in a system. Where it breaks, it
+/// stays level with the nearer of its two ends.
+fn ends_by_hand(score: &Score<'_>, line: &Line, stretch: &Stretch) -> [Offset; 2] {
+    let of = |segment| ByHand::new(&score.context, Element::Line(line.id, segment), true);
+    let whole = of(Segment(0));
+    let level = |by: Option<Offset>| {
+        by.map(|by| Offset {
+            x: Length::ZERO,
+            ..by
+        })
+    };
+    let own = (!stretch.starts_here).then(|| of(stretch.segment()));
+    let (own_start, own_end) = own.map_or((None, None), |own| (own.start, own.end));
+    let start = if stretch.starts_here {
+        whole.start
+    } else {
+        own_start.or(level(whole.end))
+    };
+    let end = if stretch.ends_here {
+        own_end.or(whole.end)
+    } else {
+        own_end.or(level(whole.start))
+    };
+    [start, end].map(Option::unwrap_or_default)
+}
+
 fn stretch(score: &Score<'_>, system: &System<'_>, placed: &PlacedLine<'_>) -> Option<Stretch> {
     let (from, to) = score.time_range(&system.measures);
     let &PlacedLine {
@@ -424,7 +450,6 @@ fn hairpin(
         (false, _) => system.width - sp(30),
     };
     let element = Element::Line(line.id, stretch.segment());
-    let by_hand = ByHand::new(&score.context, element, true);
     for item in words.iter().filter(|item| item.by_hand.is_none()) {
         // A dynamic at either end stands at the tip, not on it.
         if stretch.starts_here && item.start <= stretch.start && item.to + gap > left {
@@ -433,7 +458,7 @@ fn hairpin(
             right = right.min(item.from - gap);
         }
     }
-    let ends = [by_hand.start, by_hand.end].map(Option::unwrap_or_default);
+    let ends = ends_by_hand(score, line, stretch);
     left += ends[0].x;
     right += ends[1].x;
     let right = right.max(left + sp(120));
@@ -691,6 +716,8 @@ fn draw_octave_lines(score: &Score<'_>, system: &mut System<'_>, index: usize, i
             (..=-2, true) => smufl::QUINDICESIMA_BASSA,
             _ => smufl::OTTAVA,
         };
+        let ends = ends_by_hand(score, line, &stretch);
+        let is_moved = ends.iter().any(|end| end.y != Length::ZERO);
         let left = if stretch.starts_here {
             system.x_of(stretch.start)
         } else {
@@ -700,6 +727,8 @@ fn draw_octave_lines(score: &Score<'_>, system: &mut System<'_>, index: usize, i
             system.width - sp(20)
         } else if stretch.with_note {
             system.right_of(id, stretch.end) + sp(20)
+        } else if is_moved {
+            system.x_of(stretch.end)
         } else {
             let before = system
                 .columns
@@ -708,6 +737,7 @@ fn draw_octave_lines(score: &Score<'_>, system: &mut System<'_>, index: usize, i
                 .find(|(at, _)| *at < stretch.end);
             before.map_or(left, |&(at, _)| system.right_of(id, at) + sp(20))
         };
+        let (left, right) = (left + ends[0].x, right + ends[1].x);
         let symbol_area = symbol_box(symbol, 100);
         let hook = sp(110);
         let own = Rect::new(
@@ -717,14 +747,19 @@ fn draw_octave_lines(score: &Score<'_>, system: &mut System<'_>, index: usize, i
             symbol_area.bottom.max(Length::ZERO),
         );
         let staff = &mut system.staves[index];
-        let y = rest_on(staff, own, above, sp(70), sp(100));
+        let y = if is_moved {
+            let is_above = match line.placement {
+                Placement::Above => true,
+                Placement::Below => false,
+                Placement::Auto => above,
+            };
+            line_by_hand(is_above) + ends[0].y
+        } else {
+            rest_on(staff, own, above, sp(70), sp(100))
+        };
         let element = Some(Element::Line(line.id, stretch.segment()));
         staff.ink.symbol(element, symbol, Point { x: left, y }, 100);
-        let level = if above {
-            y + symbol_area.top + engraving.octave_line / 2
-        } else {
-            y
-        };
+        let level = if above { y + symbol_area.top / 2 } else { y };
         let ends = (left + symbol_area.right + sp(40), right);
         dashes(&mut staff.ink, element, ends, level, engraving.octave_line);
         if stretch.ends_here {
@@ -778,12 +813,7 @@ fn draw_long_marks(
             (true, false) => system.x_before(score, stretch.end),
             (false, _) => system.width - sp(20),
         };
-        let by_hand = ByHand::new(
-            &score.context,
-            Element::Line(line.id, stretch.segment()),
-            true,
-        );
-        let ends = [by_hand.start, by_hand.end].map(Option::unwrap_or_default);
+        let ends = ends_by_hand(score, line, &stretch);
         let (left, right) = (left + ends[0].x, right + ends[1].x);
         let is_moved = ends.iter().any(|end| end.y != Length::ZERO);
         // First drawn at height zero, to see how much room it takes.

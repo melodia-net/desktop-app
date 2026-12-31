@@ -919,6 +919,60 @@ fn following_changes_gives_the_same_pages_as_starting_again() {
 }
 
 #[test]
+fn an_octave_line_placed_by_hand_stays_level_over_a_break() {
+    let mut document = piano(2, &[NoteValue::Quarter; 4]);
+    let line = document.ids.next();
+    let piece = &mut document.pieces[0];
+    let staff = piece.staves[0].id;
+    let ids = [0, 1].map(|index| piece.measures[index].id);
+    let place = |measure, beat| {
+        Anchor::Position(Position {
+            staff,
+            measure,
+            at: Fraction::new(beat, 4),
+        })
+    };
+    piece.lines.push(Line {
+        id: line,
+        kind: LineKind::Octave(1),
+        start: place(ids[0], 1),
+        end: place(ids[1], 2),
+        placement: Placement::Above,
+    });
+    let mut own = PieceLayout::default();
+    own.systems.insert(
+        ids[1],
+        SystemSettings {
+            start: SystemStart::System,
+            ..SystemSettings::default()
+        },
+    );
+    let piece = piece.id;
+    document.layouts[0].pieces.insert(piece, own);
+    let up = Offset {
+        x: Length::ZERO,
+        y: Length::from_evpu(-200),
+    };
+    // Where the figure stands in each system, above the measure.
+    let heights = |document: &Document| {
+        let pages = layout(document);
+        [(0, Segment(0)), (1, Segment(1))].map(|(measure, segment)| {
+            let area = &pages[0].measures[measure];
+            let own = of(&pages, Element::Line(line, segment));
+            own[0].area().unwrap().bottom - area.top_left.y
+        })
+    };
+    let before = heights(&document);
+    let moves = &mut document.layouts[0].adjustments;
+    for handle in [Handle::Start, Handle::End] {
+        moves.set(Element::Line(line, Segment(0)), handle, up);
+    }
+    let after = heights(&document);
+    assert_eq!(after[0], after[1]);
+    assert!(after[0] < before[0] - Length::from_evpu(100));
+}
+
+#[test]
 fn marks_placed_by_hand_keep_their_distance_from_the_staff() {
     // Low notes would push the marks down.
     let mut document = piano(1, &[NoteValue::Quarter; 4]);

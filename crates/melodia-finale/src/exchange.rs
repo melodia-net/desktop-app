@@ -408,6 +408,8 @@ exchange! {
         measure: i64,
         /// Zero or less for the top or bottom staff of the system.
         staff: i64,
+        /// Which staff that was when Finale saved the file.
+        on_staff: Option<i64>,
         at: Time,
         offset: Option<Offset>,
         hidden: bool,
