@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use melodia_audio::{Renderer, SoundBank};
 use melodia_finale::{Import, Reader};
-use melodia_formats::{MusicXmlOptions, read_musicxml};
+use melodia_formats::{MusicXmlOptions, compress_musicxml, read_musicxml, write_musicxml};
 use melodia_model::Document;
 
 const HELP: &str = "\
 Usage:
   melodia-cli sound SCORE FILE.wav   Play a score into a sound file
+  melodia-cli convert SCORE RESULT   Turn a score into MusicXML: .musicxml or .mxl
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
 A score is a MusicXML or Finale file.";
@@ -35,6 +36,7 @@ fn main() -> ExitCode {
             let failed = files.iter().filter(|file| !inspect(file)).count();
             return ExitCode::from(u8::from(failed > 0));
         }
+        ["convert", score, file] => convert(score.as_ref(), file.as_ref()),
         ["sound", score, file] => sound(score.as_ref(), file.as_ref()),
         _ => {
             println!("Melodia {}\n\n{HELP}", env!("CARGO_PKG_VERSION"));
@@ -66,6 +68,28 @@ fn read(score: &Path) -> Result<Document, Box<dyn Error>> {
 fn read_finale(file: &Path) -> Result<Import, Box<dyn Error>> {
     let reader = Reader::find()?;
     Ok(melodia_finale::import(&std::fs::read(file)?, &reader)?)
+}
+
+/// Writes the first piece of a score as MusicXML.
+fn convert(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
+    const SOFTWARE: &str = concat!("melodia-cli ", env!("CARGO_PKG_VERSION"));
+    let extension = file.extension().unwrap_or_default();
+    let compressed = extension.eq_ignore_ascii_case("mxl");
+    if !compressed && !extension.eq_ignore_ascii_case("musicxml") {
+        return Err("The result has to end in .musicxml or .mxl".into());
+    }
+    let document = read(score)?;
+    let piece = document.pieces.first().ok_or("The score is empty")?;
+    let export = write_musicxml(&document, piece, SOFTWARE);
+    for (what, count) in &export.left_out {
+        eprintln!("Left out: {what:?} ({count})");
+    }
+    if compressed {
+        std::fs::write(file, compress_musicxml(&export.xml)?)?;
+    } else {
+        std::fs::write(file, export.xml)?;
+    }
+    Ok(())
 }
 
 /// Plays the first piece of a score into a sound file.

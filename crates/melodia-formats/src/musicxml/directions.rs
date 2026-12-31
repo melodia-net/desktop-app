@@ -3,13 +3,14 @@ use std::collections::HashMap;
 use melodia_model::{
     Anchor, ChordNote, ChordSymbol, Duration, Dynamic, EntryId, Expression, ExpressionKind,
     Fraction, Line, LineKind, LineStyle, Metronome, Navigation, NavigationKind, NoteValue,
-    PedalStyle, Placement, Position, Scope, Step, Tempo, Text, TextContent, TextRun, TextStyle,
-    Until,
+    PedalStyle, Pitch, Placement, Position, Scope, Step, Tempo, Text, TextContent, TextRun,
+    TextStyle, Until,
 };
 use roxmltree::Node;
 
 use super::measure::Part;
 use super::note::{line_style, placement, read_alteration};
+use super::symbols::symbol;
 use super::{Reader, child, child_text};
 
 /// Lines that have started and not ended, by their kind and number.
@@ -44,6 +45,12 @@ impl OpenLines {
             Some("stop") => {
                 if let Some(mut line) = self.0.remove(&(name, number)) {
                     line.end = anchor;
+                    // A bracket says at each end whether it has a hook there.
+                    if let LineKind::Text { hook, .. } = &mut line.kind
+                        && node.attribute("line-end") == Some("none")
+                    {
+                        *hook = false;
+                    }
                     reader.piece.lines.push(line);
                 }
             }
@@ -102,7 +109,7 @@ pub(super) fn read(
     for item in types.flat_map(|node| node.children().filter(Node::is_element)) {
         let lines = &mut part.lines;
         match item.tag_name().name() {
-            "words" => words.runs.extend(read_words(item)),
+            "words" | "symbol" => words.runs.extend(read_words(item)),
             "dynamics" => dynamic = item.children().find_map(read_dynamic),
             "metronome" => metronome = read_metronome(item),
             "rehearsal" => rehearsal = item.text().map(|text| Text::plain(text.trim())),
@@ -322,8 +329,13 @@ fn read_words(node: Node<'_, '_>) -> Option<TextRun> {
         return None;
     }
     let is = |name, value| node.attribute(name).map(|found| found == value);
+    let content = if node.has_tag_name("symbol") {
+        TextContent::Music(symbol(text)?.to_string())
+    } else {
+        TextContent::Plain(text.to_owned())
+    };
     Some(TextRun {
-        content: TextContent::Plain(text.to_owned()),
+        content,
         style: TextStyle {
             bold: is("font-weight", "bold"),
             italic: is("font-style", "italic"),
@@ -415,9 +427,12 @@ pub(super) fn read_chord(
             _ => return None,
         };
         let alteration = child_text(node, &format!("{name}-alter")).unwrap_or("0");
+        // Like the notes, chord symbols are written for the instrument.
+        let written = Pitch::new(step, read_alteration(alteration), 4);
+        let sounding = written.transposed(part.to_sounding);
         Some(ChordNote {
-            step,
-            alteration: read_alteration(alteration),
+            step: sounding.step,
+            alteration: sounding.alteration,
         })
     };
     let kind = child(node, "kind");
@@ -443,7 +458,7 @@ pub(super) fn read_chord(
         id: reader.document.ids.next(),
         staff: part.staff_of(node),
         at,
-        root: note("root"),
+        root: note("root").filter(|_| kind.and_then(|kind| kind.text()) != Some("none")),
         suffix,
         bass: note("bass"),
     };
