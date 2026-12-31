@@ -12,6 +12,6 @@ mod route;
 mod tempo;
 mod timeline;
 
-pub use perform::{Rendition, perform};
+pub use perform::{Rendition, perform, try_notes};
 pub use performance::{Event, Note, Part, Performance, Sound, TimedEvent, Volume};
 pub use timeline::{Place, Timeline};

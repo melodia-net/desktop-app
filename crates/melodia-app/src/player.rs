@@ -7,8 +7,8 @@ use std::time::Duration;
 use egui::{DragValue, Role, Sense, StrokeKind, Ui, Vec2, WidgetInfo};
 use fluent_bundle::FluentArgs;
 use melodia_audio::{Playback, PlaybackError, SoundBank, State};
-use melodia_model::{Document, Fraction, InstrumentId, Piece};
-use melodia_play::{Place, Timeline, perform};
+use melodia_model::{Document, Fraction, InstrumentId, MeasureId, Note, Piece, StaffId};
+use melodia_play::{Place, Timeline, perform, try_notes};
 
 use crate::{
     Message,
@@ -24,11 +24,26 @@ const ICON_MARGIN: f32 = 4.0;
 /// More than the time between two frames of sound.
 const FRAME: Duration = Duration::from_millis(1);
 
+/// A place that waits for the performance to be ready.
+#[derive(Clone, Copy)]
+struct Kept {
+    place: Place,
+    /// See [`Timeline::pass`].
+    pass: usize,
+    /// Whether the music was over, so that it starts again next time.
+    is_over: bool,
+}
+
+/// Plays the first piece of a score. The score comes along with each call, so
+/// that nothing here has to keep a copy while someone edits it.
 pub(crate) struct Player {
     playback: Playback,
-    piece: Option<Piece>,
+    /// Plays notes while someone writes them.
+    trial: Playback,
     /// The number of each measure. An upbeat has 0.
     numbers: Vec<i32>,
+    /// Tells after an edit where each measure went.
+    measures: Vec<MeasureId>,
     timeline: Timeline,
     /// The instruments that someone switched off.
     muted: BTreeSet<InstrumentId>,
@@ -36,6 +51,8 @@ pub(crate) struct Player {
     edited: Option<i32>,
     /// Whether the performance fits the score and the instruments.
     is_ready: bool,
+    /// Where the music was before an edit, until it is ready again.
+    place: Option<Kept>,
     /// How often someone chose where to play from.
     starts: usize,
 }
@@ -45,34 +62,100 @@ impl Player {
     pub(crate) fn new(sounds: &'static [u8]) -> Option<Self> {
         Some(Self {
             playback: Playback::new(SoundBank::new(sounds).ok()?),
-            piece: None,
+            trial: Playback::new(SoundBank::new(sounds).ok()?),
             numbers: Vec::new(),
+            measures: Vec::new(),
             timeline: Timeline::default(),
             muted: BTreeSet::new(),
             edited: None,
             is_ready: false,
+            place: None,
             starts: 0,
         })
     }
 
     /// Takes the first piece of a new score.
     pub(crate) fn show_new_score(&mut self, document: &Document) {
-        self.playback.stop();
-        self.piece = document.pieces.first().cloned();
-        self.numbers = self.piece.as_ref().map(numbers).unwrap_or_default();
+        self.score_changed(document);
         self.muted.clear();
         self.starts = 0;
-        self.is_ready = false;
-        self.prepare();
+        self.place = None;
+        self.prepare(document);
         self.playback.go_to(Duration::ZERO);
     }
 
-    fn prepare(&mut self) {
+    /// Takes a new state of the same score. The music stops, but keeps its
+    /// place. It is only prepared once someone plays it, so that editing a long
+    /// score stays quick.
+    pub(crate) fn score_changed(&mut self, document: &Document) {
+        let kept = self.kept();
+        self.playback.stop();
+        self.is_ready = false;
+        let piece = document.pieces.first();
+        self.numbers = piece.map(numbers).unwrap_or_default();
+        let measures = piece.map_or(&[][..], |piece| &piece.measures);
+        let measures = measures.iter().map(|measure| measure.id).collect();
+        let before = std::mem::replace(&mut self.measures, measures);
+        self.place = kept.and_then(|mut kept| {
+            let (piece, place) = (piece?, &mut kept.place);
+            let id = before.get(place.measure)?;
+            let now = self.measures.iter().position(|measure| measure == id);
+            let last = self.measures.len().checked_sub(1)?;
+            place.measure = now.unwrap_or(place.measure).min(last);
+            let length = piece.measure_length(place.measure);
+            if kept.is_over {
+                (place.measure, place.at) = (last, piece.measure_length(last));
+            } else if place.at >= length {
+                // The next measure would come instead.
+                place.at = Fraction::ZERO;
+            }
+            Some(kept)
+        });
+    }
+
+    /// Lets someone hear notes as they write them, unless the music plays. The
+    /// next notes take the place of the ones before.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for the editing tools"))]
+    pub(crate) fn sound(&mut self, document: &Document, staff: StaffId, notes: &[Note]) {
+        let Some(piece) = document.pieces.first().filter(|_| !self.is_playing()) else {
+            return;
+        };
+        let notes = try_notes(piece, staff, notes);
+        self.playback.leave();
+        self.trial.set_performance(Arc::new(notes));
+        self.trial.play(Duration::ZERO);
+    }
+
+    /// The place in the score where the music is.
+    fn place(&self) -> Option<Place> {
+        self.kept().map(|kept| kept.place)
+    }
+
+    fn kept(&self) -> Option<Kept> {
+        if !self.is_ready {
+            return self.place;
+        }
+        let position = self.playback.position();
+        Some(Kept {
+            place: self.timeline.place(position)?,
+            pass: self.timeline.pass(position),
+            is_over: self.is_over(),
+        })
+    }
+
+    fn is_over(&self) -> bool {
+        // The sound card stops at a whole frame, which can be just before it.
+        self.playback.position() + FRAME >= self.playback.performance().end()
+    }
+
+    /// Makes the performance fit the score and the instruments.
+    fn prepare(&mut self, document: &Document) {
         if self.is_ready {
             return;
         }
+        let kept = self.place.take();
         self.is_ready = true;
-        let Some(piece) = &self.piece else {
+        let Some(piece) = document.pieces.first() else {
             return;
         };
         let is_heard = |staff| {
@@ -83,6 +166,11 @@ impl Player {
         self.timeline = rendition.timeline;
         self.playback
             .set_performance(Arc::new(rendition.performance));
+        if let Some(Kept { place, pass, .. }) = kept {
+            // The measure may be one that no repeat or jump reaches any more.
+            let moment = self.timeline.moment_in_pass(place, pass);
+            self.playback.go_to(moment.unwrap_or_default());
+        }
     }
 
     fn is_playing(&self) -> bool {
@@ -90,15 +178,16 @@ impl Player {
     }
 
     /// Plays from where the music stopped, or stops it.
-    pub(crate) fn play_or_pause(&mut self) {
+    pub(crate) fn play_or_pause(&mut self, document: &Document) {
         if self.is_playing() {
             self.playback.stop();
             return;
         }
+        self.prepare(document);
+        self.trial.leave();
         self.starts += 1;
         let from = self.playback.position();
-        // The sound card stops at a whole frame, which can be just before it.
-        let is_over = from + FRAME >= self.playback.performance().end();
+        let is_over = self.is_over();
         self.playback
             .play(if is_over { Duration::ZERO } else { from });
     }
@@ -113,12 +202,14 @@ impl Player {
         }
     }
 
-    pub(crate) fn rewind(&mut self) {
+    pub(crate) fn rewind(&mut self, document: &Document) {
+        self.prepare(document);
         self.go_to(Duration::ZERO);
     }
 
     /// Goes to the first measure with a number.
-    fn go_to_measure(&mut self, number: i32) {
+    fn go_to_measure(&mut self, document: &Document, number: i32) {
+        self.prepare(document);
         let measure = self.numbers.iter().position(|own| *own == number);
         let moment = measure.and_then(|measure| {
             let at = Fraction::ZERO;
@@ -129,7 +220,8 @@ impl Player {
         }
     }
 
-    fn mute(&mut self, instrument: InstrumentId, muted: bool) {
+    fn mute(&mut self, document: &Document, instrument: InstrumentId, muted: bool) {
+        self.prepare(document);
         if muted {
             self.muted.insert(instrument);
         } else {
@@ -138,7 +230,7 @@ impl Player {
         // The tempo stays, so the place does too.
         let (was_playing, place) = (self.is_playing(), self.playback.position());
         self.is_ready = false;
-        self.prepare();
+        self.prepare(document);
         if was_playing {
             self.playback.play(place);
         } else {
@@ -161,16 +253,21 @@ impl Player {
         } else if let Some(wait) = self.playback.next_update() {
             ctx.request_repaint_after(wait);
         }
+        // Someone who writes without a sound card wants no message at each note.
+        let _ = self.trial.update();
+        if let Some(wait) = self.trial.next_update() {
+            ctx.request_repaint_after(wait);
+        }
         problem
     }
 
     /// Where the cursor stands. A score that nobody plays has none.
-    pub(crate) fn heard(&self) -> Option<Heard> {
+    pub(crate) fn heard(&self, document: &Document) -> Option<Heard> {
         if self.starts == 0 {
             return None;
         }
-        let piece = self.piece.as_ref()?;
-        let place = self.timeline.place(self.playback.position())?;
+        let piece = document.pieces.first()?;
+        let place = self.place()?;
         Some(Heard {
             piece: piece.id,
             place,
@@ -181,9 +278,9 @@ impl Player {
     }
 
     /// The number of the measure that is heard, and its beat.
-    fn measure_and_beat(&self) -> Option<(i32, usize)> {
-        let piece = self.piece.as_ref()?;
-        let place = self.timeline.place(self.playback.position())?;
+    fn measure_and_beat(&self, document: &Document) -> Option<(i32, usize)> {
+        let piece = document.pieces.first()?;
+        let place = self.place()?;
         let staff = piece.staves.first()?.id;
         let time = piece.time_at(staff, place.measure);
         let mut end = Fraction::ZERO;
@@ -197,7 +294,7 @@ impl Player {
     }
 
     /// Shows the controls in a row.
-    pub(crate) fn show(&mut self, ui: &mut Ui, text: &Text) -> Option<Action> {
+    pub(crate) fn show(&mut self, ui: &mut Ui, text: &Text, document: &Document) -> Option<Action> {
         let mut chosen = None;
         ui.horizontal(|ui| {
             if button(ui, icon::REWIND, &text.get(Action::Rewind.name())) {
@@ -212,20 +309,20 @@ impl Player {
                 chosen = Some(Action::Play);
             }
             ui.separator();
-            if let Some((measure, beat)) = self.measure_and_beat() {
-                self.measure_field(ui, text, measure);
+            if let Some((measure, beat)) = self.measure_and_beat(document) {
+                self.measure_field(ui, text, document, measure);
                 let mut values = FluentArgs::new();
                 values.set("beat", beat);
                 ui.label(text.get_with("play-beat", &values));
                 ui.separator();
             }
-            self.instruments(ui, text);
+            self.instruments(ui, text, document);
         });
         chosen
     }
 
     /// Shows the measure that is heard, and goes to the one that is typed.
-    fn measure_field(&mut self, ui: &mut Ui, text: &Text, heard: i32) {
+    fn measure_field(&mut self, ui: &mut Ui, text: &Text, document: &Document, heard: i32) {
         let label = ui.label(text.get("play-measure"));
         let first = self.numbers.iter().min().copied().unwrap_or(0);
         let last = self.numbers.iter().max().copied().unwrap_or(0);
@@ -238,14 +335,14 @@ impl Player {
             .update_while_editing(false);
         let field = ui.add(field).labelled_by(label.id);
         if field.changed() {
-            self.go_to_measure(number);
+            self.go_to_measure(document, number);
         }
         self.edited = field.has_focus().then_some(number);
     }
 
     /// The menu that chooses which instruments play.
-    fn instruments(&mut self, ui: &mut Ui, text: &Text) {
-        let Some(piece) = &self.piece else {
+    fn instruments(&mut self, ui: &mut Ui, text: &Text, document: &Document) {
+        let Some(piece) = document.pieces.first() else {
             return;
         };
         let names = (1..).zip(&piece.instruments).map(|(number, instrument)| {
@@ -278,7 +375,7 @@ impl Player {
                 });
         });
         if let Some((instrument, muted)) = changed {
-            self.mute(instrument, muted);
+            self.mute(document, instrument, muted);
         }
     }
 }
@@ -313,4 +410,95 @@ fn button(ui: &mut Ui, icon: Icon, name: &str) -> bool {
     let clicked = button.clicked();
     button.on_hover_text(name);
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use melodia_model::{Alteration, Ids, NoteValue, Pitch, Step, TimeSignature};
+
+    use super::*;
+
+    static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
+
+    fn score(measures: usize) -> Document {
+        Document::with_instrument("Flute", &[melodia_model::Clef::TREBLE], measures)
+    }
+
+    fn player(document: &Document) -> Player {
+        let mut player = Player::new(SOUNDS).unwrap();
+        player.show_new_score(document);
+        player
+    }
+
+    #[test]
+    fn an_edit_keeps_the_place_and_the_muted_instruments() {
+        let mut document = score(4);
+        let mut player = player(&document);
+        let flute = document.pieces[0].instruments[0].id;
+        player.mute(&document, flute, true);
+        player.go_to_measure(&document, 3);
+        let (place, moment) = (player.place(), player.playback.position());
+        assert_eq!(place.map(|place| place.measure), Some(2));
+
+        // Measures of half the length are over sooner.
+        for measure in &mut document.pieces[0].measures {
+            measure.time = Some(TimeSignature::new(2, NoteValue::Quarter));
+        }
+        player.score_changed(&document);
+        assert_eq!(player.place(), place);
+        assert!(!player.is_ready);
+        player.prepare(&document);
+        assert_eq!(player.place(), place);
+        assert_eq!(player.playback.position(), moment / 2);
+        assert!(player.muted.contains(&flute));
+    }
+
+    #[test]
+    fn the_place_stays_in_a_shorter_score() {
+        let mut player = player(&score(4));
+        player.go_to_measure(&score(4), 4);
+        let shorter = score(2);
+        player.score_changed(&shorter);
+        assert_eq!(player.place().map(|place| place.measure), Some(1));
+        assert!(player.measure_and_beat(&shorter).is_some());
+        player.play_or_pause(&shorter);
+        assert_eq!(player.place().map(|place| place.measure), Some(1));
+    }
+
+    #[test]
+    fn the_place_moves_along_with_its_measure() {
+        let mut document = score(4);
+        let mut player = player(&document);
+        player.go_to_measure(&document, 3);
+        document.pieces[0].measures.remove(0);
+        player.score_changed(&document);
+        assert_eq!(player.place().map(|place| place.measure), Some(1));
+        // The place is in a part of the measure that goes away.
+        player.prepare(&document);
+        let beat = player.playback.performance().end() / 12;
+        player.playback.go_to(beat * 7);
+        document.pieces[0].measures[1].time = Some(TimeSignature::new(2, NoteValue::Quarter));
+        player.score_changed(&document);
+        player.prepare(&document);
+        let start = Place {
+            measure: 1,
+            at: Fraction::ZERO,
+        };
+        assert_eq!(player.place(), Some(start));
+    }
+
+    #[test]
+    fn notes_sound_while_the_music_rests() {
+        let document = score(1);
+        let staff = document.pieces[0].staves[0].id;
+        let mut player = player(&document);
+        let pitch = Pitch::new(Step::C, Alteration::NATURAL, 5);
+        let note = Note::new(Ids::default().next(), pitch);
+        player.sound(&document, staff, std::slice::from_ref(&note));
+        assert_eq!(player.trial.state(), State::Preparing);
+        player.play_or_pause(&document);
+        assert_eq!(player.trial.state(), State::Stopped);
+        player.sound(&document, staff, &[note]);
+        assert_eq!(player.trial.state(), State::Stopped);
+    }
 }

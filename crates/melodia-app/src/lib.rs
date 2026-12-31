@@ -224,7 +224,8 @@ impl App {
         } else {
             (&mut self.page_view, &self.pages)
         };
-        let heard = self.player.as_ref().and_then(Player::heard);
+        let player = self.player.as_ref();
+        let heard = player.and_then(|player| player.heard(&self.document));
         canvas.show(ui, &self.text, pages, pointer, heard);
         self.dialogs(ui.ctx());
     }
@@ -235,7 +236,7 @@ impl App {
             return;
         };
         let panel = egui::Panel::top("play");
-        let shown = panel.show(ui, |ui| player.show(ui, &self.text));
+        let shown = panel.show(ui, |ui| player.show(ui, &self.text, &self.document));
         if let Some(reason) = player.update(ui.ctx()) {
             self.notice = Some(Notice::NoSound(reason));
         }
@@ -269,13 +270,13 @@ impl App {
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Play => {
                 if let Some(player) = &mut self.player {
-                    player.play_or_pause();
+                    player.play_or_pause(&self.document);
                     ctx.request_repaint();
                 }
             }
             Action::Rewind => {
                 if let Some(player) = &mut self.player {
-                    player.rewind();
+                    player.rewind(&self.document);
                     ctx.request_repaint();
                 }
             }
