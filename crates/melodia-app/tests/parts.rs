@@ -298,3 +298,24 @@ fn moved_items_of_a_part_follow_the_score_again() {
     let own = |index: usize| document.layouts[index].adjustments.get(stem, Handle::End);
     assert_eq!([0, 1].map(own), [Some(by(8)), None]);
 }
+
+#[test]
+fn a_part_is_printed_as_a_booklet() {
+    let (mut window, _, paper) = with_parts();
+    let print = |window: &mut Window, sides: &str| {
+        press(window, Modifiers::COMMAND, Key::P);
+        for (name, choice) in [
+            ("Pages on the paper", "Booklet, on the same paper (smaller)"),
+            ("Odd or even", sides),
+        ] {
+            window.get_by_role_and_label(Role::ComboBox, name).click();
+            window.run();
+            window.get_by_role_and_label(Role::Button, choice).click();
+            window.run();
+        }
+        click(window, "OK");
+        paper.0.borrow_mut().pop().expect("a print").2
+    };
+    assert_eq!(print(&mut window, "All pages"), 2, "one sheet");
+    assert_eq!(print(&mut window, "Even pages only"), 1, "its back");
+}

@@ -441,6 +441,23 @@ fn pictures() {
         window.run();
         window.get_by_label("Score and parts").click();
     });
+    let booklet = Picture {
+        name: "print-booklet",
+        ..quartet
+    };
+    take(&booklet, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::P);
+        window.run();
+        let sheets =
+            window.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Pages on the paper");
+        sheets.click();
+        window.run();
+        window
+            .get_by_label("Booklet, on the same paper (smaller)")
+            .click();
+    });
     let format = Picture {
         name: "page-format-french",
         language: "fr",

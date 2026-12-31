@@ -11,10 +11,10 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
-| Milestone 1: Open and look | 33 | 27 | 0 |
+| Milestone 1: Open and look | 34 | 26 | 0 |
 | Milestone 2: Write a piece | 5 | 15 | 23 |
 | Milestone 3: Everyday work | 7 | 4 | 27 |
-| Milestone 4: Book | 1 | 1 | 26 |
+| Milestone 4: Book | 2 | 1 | 25 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
@@ -73,7 +73,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-03 | System margins, distances, indents, for the first and later systems | T1 | M | working |
 | PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | working |
 | PAG-10 | Automatic layout, or update only when asked | T1 | M | started |
-| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | started |
+| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | working |
 | PLY-01 | Play, pause, stop, from any measure, for chosen staves, with a moving cursor | T1 | L | working |
 | PLY-02 | A free built-in sound set, so it plays straight after install | T1 | M | working |
 | PLY-03 | Tempo marks, dynamics, hairpins, articulations and repeats heard as written | T1 | L | working |
@@ -187,7 +187,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | ENG-13 | Handwritten and jazz look | T2 | S | |
 | OPT-08 | **Libraries:** save and load articulations, expressions, chords, clefs, staff styles, shapes, page formats, spacing, percussion layouts and options between documents | T2 | L | |
 | OPT-09 | Save a whole look as a style and apply it to an existing document. *Clearer than Finale's library files* | T2 | M | |
-| PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | |
+| PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | working |
 | IO-04 | Convert a whole folder of Finale files | T2 | S | |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M | |
 | IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | started |
