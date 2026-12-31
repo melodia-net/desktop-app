@@ -1,0 +1,361 @@
+//! Keeps what a command replaces, so that it can be undone.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use melodia_model::{Anchor, Document, EntryId, Fraction, Ids, Line, Measure, Passage};
+
+use crate::find::{self, Slot};
+use crate::nodes::{Group, Room};
+use crate::{Changed, Refusal};
+
+/// A part of a score as it was. Putting it back gives the part that was there
+/// in its place.
+#[derive(Debug)]
+enum Old {
+    Measure {
+        piece: usize,
+        index: usize,
+        measure: Box<Measure>,
+    },
+    /// Measures that take the place of `count` measures.
+    Measures {
+        piece: usize,
+        at: usize,
+        count: usize,
+        measures: Vec<Measure>,
+    },
+    Lines {
+        piece: usize,
+        lines: Vec<Line>,
+    },
+}
+
+impl Old {
+    fn put_back(self, document: &mut Document) -> Self {
+        match self {
+            Self::Measure {
+                piece,
+                index,
+                mut measure,
+            } => {
+                let now = &mut document.pieces[piece].measures[index];
+                std::mem::swap(now, &mut *measure);
+                Self::Measure {
+                    piece,
+                    index,
+                    measure,
+                }
+            }
+            Self::Measures {
+                piece,
+                at,
+                count,
+                measures,
+            } => {
+                let new_count = measures.len();
+                let all = &mut document.pieces[piece].measures;
+                let removed = all.splice(at..at + count, measures).collect();
+                Self::Measures {
+                    piece,
+                    at,
+                    count: new_count,
+                    measures: removed,
+                }
+            }
+            Self::Lines { piece, mut lines } => {
+                std::mem::swap(&mut document.pieces[piece].lines, &mut lines);
+                Self::Lines { piece, lines }
+            }
+        }
+    }
+}
+
+/// Everything that one step replaced, in order.
+#[derive(Debug)]
+pub(crate) struct Log(Vec<Old>);
+
+impl Log {
+    /// Goes back, and returns the way forward again.
+    pub(crate) fn put_back(self, document: &mut Document) -> Self {
+        let steps = self.0.into_iter().rev();
+        Self(steps.map(|old| old.put_back(document)).collect())
+    }
+}
+
+/// A document that is being changed.
+pub(crate) struct Change<'a> {
+    document: &'a mut Document,
+    log: Vec<Old>,
+}
+
+impl<'a> Change<'a> {
+    pub(crate) fn new(document: &'a mut Document) -> Self {
+        Self {
+            document,
+            log: Vec::new(),
+        }
+    }
+
+    pub(crate) fn document(&self) -> &Document {
+        self.document
+    }
+
+    pub(crate) fn ids(&mut self) -> &mut Ids {
+        &mut self.document.ids
+    }
+
+    /// A measure to change, with a source of identities.
+    pub(crate) fn measure(&mut self, piece: usize, index: usize) -> (&mut Measure, &mut Ids) {
+        // Once is enough, unless measures were added or removed since.
+        let same = self.log.iter().rev();
+        let is_kept = same
+            .take_while(|old| !matches!(old, Old::Measures { .. }))
+            .any(|old| {
+                matches!(old, Old::Measure { piece: p, index: i, .. } if (*p, *i) == (piece, index))
+            });
+        let measure = &mut self.document.pieces[piece].measures[index];
+        if !is_kept {
+            self.log.push(Old::Measure {
+                piece,
+                index,
+                measure: Box::new(measure.clone()),
+            });
+        }
+        (measure, &mut self.document.ids)
+    }
+
+    /// Puts measures in the place of others.
+    pub(crate) fn replace_measures(
+        &mut self,
+        piece: usize,
+        range: Range<usize>,
+        new: Vec<Measure>,
+    ) {
+        let (at, count) = (range.start, new.len());
+        let all = &mut self.document.pieces[piece].measures;
+        let measures = all.splice(range, new).collect();
+        self.log.push(Old::Measures {
+            piece,
+            at,
+            count,
+            measures,
+        });
+    }
+
+    /// The lines of a piece, to change.
+    pub(crate) fn lines(&mut self, piece: usize) -> &mut Vec<Line> {
+        let is_kept = |old: &Old| matches!(old, Old::Lines { piece: p, .. } if *p == piece);
+        let lines = &mut self.document.pieces[piece].lines;
+        if !self.log.iter().any(is_kept) {
+            self.log.push(Old::Lines {
+                piece,
+                lines: lines.clone(),
+            });
+        }
+        lines
+    }
+
+    /// Changes a row of entries as a tree. A row that ends up empty in a second
+    /// voice goes away.
+    pub(crate) fn entries<T>(
+        &mut self,
+        slot: Slot,
+        act: impl FnOnce(&mut Group, Room<'_>, &mut Ids) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        let piece = &self.document.pieces[slot.piece];
+        let beats = piece.time_at(slot.staff, slot.measure).beats();
+        let mut end = piece.measure_length(slot.measure);
+        let (start, _) = slot.entries(self.document);
+        let (measure, ids) = self.measure(slot.piece, slot.measure);
+        let layer = &mut measure.staff_mut(slot.staff).layers[slot.layer];
+        if let Some(index) = slot.passage
+            && let Some(next) = layer.second.get(index + 1)
+        {
+            end = end.min(next.at);
+        }
+        let entries = match slot.passage {
+            None => &mut layer.first,
+            Some(index) => &mut layer.second[index].entries,
+        };
+        let mut group = Group::read(std::mem::take(entries));
+        let room = Room {
+            // Music that is too long already may stay that long.
+            length: (end - start).max(group.length()),
+            start,
+            beats: &beats,
+        };
+        let result = act(&mut group, room, ids)?;
+        *entries = group.write();
+        if let Some(index) = slot.passage
+            && entries.is_empty()
+        {
+            layer.second.remove(index);
+        }
+        Ok(result)
+    }
+
+    /// Adds an empty passage to a second voice.
+    pub(crate) fn add_passage(&mut self, slot: Slot, at: Fraction) -> Slot {
+        let (measure, _) = self.measure(slot.piece, slot.measure);
+        let second = &mut measure.staff_mut(slot.staff).layers[slot.layer].second;
+        let index = second.partition_point(|passage| passage.at <= at);
+        let entries = Vec::new();
+        second.insert(index, Passage { at, entries });
+        Slot {
+            passage: Some(index),
+            ..slot
+        }
+    }
+
+    /// Goes back to how it was.
+    pub(crate) fn cancel(self) {
+        Log(self.log).put_back(self.document);
+    }
+
+    /// Takes away lines that lost their hold, and says what changed. Nothing if
+    /// the score is as it was.
+    pub(crate) fn finish(mut self) -> Option<(Log, Changed)> {
+        self.remove_loose_lines();
+        self.log.retain(|old| match old {
+            Old::Measure {
+                piece,
+                index,
+                measure,
+            } => {
+                // Its index is only right if no measures came or went.
+                let now = self.document.pieces[*piece].measures.get(*index);
+                now != Some(measure)
+            }
+            Old::Measures { .. } => true,
+            Old::Lines { piece, lines } => self.document.pieces[*piece].lines != *lines,
+        });
+        if self.log.is_empty() {
+            return None;
+        }
+        let changed = self.changed();
+        Some((Log(self.log), changed))
+    }
+
+    /// Slurs go with the notes that they start or end on, and other lines with
+    /// their measures.
+    fn remove_loose_lines(&mut self) {
+        let mut touched = BTreeSet::new();
+        for old in &self.log {
+            touched.extend(match old {
+                Old::Measure { piece, .. } | Old::Measures { piece, .. } => Some(*piece),
+                Old::Lines { .. } => None,
+            });
+        }
+        for piece in touched {
+            let now = &self.document.pieces[piece];
+            let mut held = BTreeSet::new();
+            for old in &self.log {
+                let measures = match old {
+                    Old::Measure { measure, .. } => std::slice::from_ref(&**measure),
+                    Old::Measures { measures, .. } => measures.as_slice(),
+                    Old::Lines { .. } => continue,
+                };
+                held.extend(measures.iter().flat_map(entry_ids));
+            }
+            let has_moved = self
+                .log
+                .iter()
+                .any(|old| matches!(old, Old::Measures { .. }));
+            // Looking for an anchor takes time, so only look for those that were
+            // in the measures that changed.
+            let is_gone = |anchor: &Anchor| {
+                let is_in_doubt = match anchor {
+                    Anchor::Entry(id) => held.contains(id),
+                    Anchor::Position(_) => has_moved,
+                };
+                is_in_doubt && find::anchor(now, anchor).is_none()
+            };
+            let is_loose = |line: &&Line| is_gone(&line.start) || is_gone(&line.end);
+            let loose: BTreeSet<_> = now
+                .lines
+                .iter()
+                .filter(is_loose)
+                .map(|line| line.id)
+                .collect();
+            if !loose.is_empty() {
+                self.lines(piece).retain(|line| !loose.contains(&line.id));
+            }
+        }
+    }
+
+    fn changed(&self) -> Changed {
+        let mut changed = BTreeSet::new();
+        for old in &self.log {
+            match old {
+                Old::Measure {
+                    piece,
+                    index,
+                    measure,
+                } => {
+                    let now = self.document.pieces[*piece].measures.get(*index);
+                    // Signatures hold on in the measures that follow.
+                    if now.is_none_or(|now| signatures(now) != signatures(measure)) {
+                        return Changed::Everything;
+                    }
+                    changed.insert(measure.id);
+                }
+                Old::Measures { .. } => return Changed::Everything,
+                Old::Lines { piece, lines } => {
+                    let now = &self.document.pieces[*piece];
+                    let lost = lines.iter().filter(|line| !now.lines.contains(line));
+                    let new = now.lines.iter().filter(|line| !lines.contains(line));
+                    for line in lost.chain(new) {
+                        let place = |anchor| self.measure_of(*piece, anchor);
+                        let Some((from, to)) = place(&line.start).zip(place(&line.end)) else {
+                            return Changed::Everything;
+                        };
+                        let covered = &now.measures[from.min(to)..=from.max(to)];
+                        changed.extend(covered.iter().map(|measure| measure.id));
+                    }
+                }
+            }
+        }
+        Changed::Measures(changed)
+    }
+
+    /// The measure that a line holds on to, or held on to before.
+    fn measure_of(&self, piece: usize, anchor: &Anchor) -> Option<usize> {
+        let now = find::anchor(&self.document.pieces[piece], anchor);
+        now.map(|(_, (index, _))| index).or_else(|| {
+            let Anchor::Entry(id) = anchor else {
+                return None;
+            };
+            self.log.iter().find_map(|old| match old {
+                Old::Measure { index, measure, .. } => entry_ids(measure)
+                    .any(|entry| entry == *id)
+                    .then_some(*index),
+                _ => None,
+            })
+        })
+    }
+}
+
+fn entry_ids(measure: &Measure) -> impl Iterator<Item = EntryId> {
+    let layers = measure.music.values().flat_map(|music| &music.layers);
+    let entries = layers.flat_map(|layer| layer.passages().flat_map(|(_, entries)| entries));
+    entries.map(|entry| entry.id)
+}
+
+/// What a measure says that also holds in later ones.
+fn signatures(measure: &Measure) -> impl PartialEq {
+    let staves: Vec<_> = measure
+        .music
+        .iter()
+        .filter(|(_, music)| music.time.is_some() || music.key.is_some() || !music.clefs.is_empty())
+        .map(|(staff, music)| (*staff, music.time.clone(), music.key, music.clefs.clone()))
+        .collect();
+    let numbered = measure.unnumbered;
+    (
+        measure.time.clone(),
+        measure.key,
+        measure.length,
+        numbered,
+        staves,
+    )
+}

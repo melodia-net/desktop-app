@@ -207,6 +207,9 @@ pub struct PageText {
     /// The last page it is on. All later pages when not set.
     #[serde(default, skip_serializing_if = "is_default")]
     pub last_page: Option<u32>,
+    /// Leaves out the left or the right pages in between.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub only_on: Option<PageHand>,
     /// The side of the page.
     #[serde(default, skip_serializing_if = "is_default")]
     pub side: PageSide,
@@ -234,6 +237,15 @@ pub enum PageTextKind {
     RunningHead,
     #[default]
     Other,
+}
+
+/// The pages on one side of an open book. Pages with an even number are left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[expect(missing_docs, reason = "the names say it all")]
+pub enum PageHand {
+    Left,
+    Right,
 }
 
 /// Where a text is across the page.

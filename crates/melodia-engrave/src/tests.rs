@@ -4,8 +4,8 @@ use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, ChordNote, ChordSymbol,
     Clef, ClefChange, Document, Element, Entry, EntryId, Expression, ExpressionKind, Fraction,
     GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle, LyricConnection, LyricLine,
-    Note, NoteId, NoteValue, Offset, PieceLayout, Pitch, Placement, Scope, Segment, StaffGroup,
-    Step, Syllable, SystemSettings, SystemStaff, SystemStart, Text, Tie,
+    Note, NoteId, NoteValue, Offset, PageHand, PieceLayout, Pitch, Placement, Scope, Segment,
+    StaffGroup, Step, Syllable, SystemSettings, SystemStaff, SystemStart, Tempo, Text, Tie,
 };
 
 use crate::{Instruction, Page, PathStep, Point, Shape, layout, strips};
@@ -576,4 +576,75 @@ fn barlines_run_through_the_outer_one_of_nested_groups() {
     };
     // One after the first measure and two at the end.
     assert_eq!(page.instructions.iter().filter(reaches).count(), 3);
+}
+
+#[test]
+fn a_page_text_can_be_on_right_pages_only() {
+    let mut document = piano(200, &[NoteValue::Quarter; 4]);
+    document.add_usual_texts();
+    let texts = &mut document.layouts[0].texts;
+    texts.truncate(1);
+    texts[0].text = Text::from("Verso");
+    (texts[0].first_page, texts[0].last_page) = (1, None);
+    texts[0].only_on = Some(PageHand::Right);
+    let mark = Element::Mark(texts[0].id);
+    let pages = layout(&document);
+    assert!(pages.len() >= 4);
+    for (index, page) in pages.iter().enumerate() {
+        let count = of(std::slice::from_ref(page), mark).len();
+        assert_eq!(count, usize::from(index % 2 == 0), "on page {}", index + 1);
+    }
+}
+
+#[test]
+fn a_speed_placed_by_hand_stands_beside_its_word() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let mut marks = Vec::new();
+    for (text, x) in [("Adagio", 1), ("(66)", 250)] {
+        let id = document.ids.next();
+        let own = &mut document.pieces[0].measures[0].expressions;
+        own.push(Expression {
+            id,
+            scope: Scope::Piece,
+            at: Fraction::ZERO,
+            kind: ExpressionKind::Tempo(Tempo {
+                words: Some(Text::from(text)),
+                ..Tempo::default()
+            }),
+            placement: Placement::Above,
+            hidden: false,
+        });
+        let by = Offset {
+            x: Length::from_evpu(x),
+            y: Length::ZERO,
+        };
+        let moves = &mut document.layouts[0].adjustments;
+        moves.set(Element::Mark(id), Handle::Whole, by);
+        marks.push(Element::Mark(id));
+    }
+    let pages = layout(&document);
+    let start = |mark| match &of(&pages, mark)[0].shape {
+        Shape::Glyphs(run) => run.glyphs[0].at,
+        other => panic!("{other:?}"),
+    };
+    let (word, speed) = (start(marks[0]), start(marks[1]));
+    assert_eq!(word.y, speed.y);
+    assert!(speed.x > word.x + Length::from_evpu(100));
+}
+
+#[test]
+fn the_rest_of_a_pickup_keeps_its_dot() {
+    let mut document = piano(2, &[NoteValue::Quarter]);
+    for measure in &mut document.pieces[0].measures {
+        measure.length = Some(Fraction::new(3, 8));
+        for music in measure.music.values_mut() {
+            let entry = &mut music.layers[0].first[0];
+            entry.notes.clear();
+            entry.duration.dots = 1;
+        }
+    }
+    let piece = &document.pieces[0];
+    let (_, _, rest) = piece.entries().next().unwrap();
+    // The rest itself and its dot.
+    assert_eq!(of(&layout(&document), Element::Entry(rest.id)).len(), 2);
 }

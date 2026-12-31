@@ -1,8 +1,8 @@
 //! Puts systems and texts on pages.
 
 use melodia_model::{
-    Document, Handle, Insert, Layout, Length, Margins, Offset, PageFormat, PageSide, PageText,
-    Piece, SystemStart, TextLook,
+    Document, Handle, Insert, Layout, Length, Margins, Offset, PageFormat, PageHand, PageSide,
+    PageText, Piece, SystemStart, TextLook,
 };
 use melodia_text::Font;
 
@@ -222,7 +222,14 @@ fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Ve
             };
             used += block.height;
         }
-        let fall = blocks.last().map_or(Length::ZERO, |block| block.fall);
+        let fall = blocks
+            .last()
+            .map_or(Length::ZERO, |block| match block.fixed {
+                // Whoever sets the places of systems lets what is below the last
+                // staff reach into the margin.
+                Some(_) => -mm(2),
+                None => block.fall,
+            });
         (paper.height(index) - used - fall, gaps, slack)
     };
     let count = blocks.len();
@@ -240,8 +247,9 @@ fn fill_pages(blocks: Vec<Block>, paper: &Paper<'_>, title_height: Length) -> Ve
         }
         let share = i64::from((left.max(Length::ZERO) / gaps.max(1)).units() / 100);
         let cost = share * share;
-        // White at the end of the piece is less of a problem.
-        let cost = if end == count { cost / 8 } else { cost };
+        // White at the end of a part of the piece is less of a problem.
+        let is_last = blocks.get(end).is_none_or(|next| next.starts_page);
+        let cost = if is_last { cost / 8 } else { cost };
         Some(cost.saturating_add(rest))
     };
     let mut best: Vec<(i64, usize)> = vec![(0, count); count + 1];
@@ -548,6 +556,14 @@ fn draw_page_text(
         return;
     }
     let number = paper.number(index);
+    let hand = if number % 2 == 0 {
+        PageHand::Left
+    } else {
+        PageHand::Right
+    };
+    if text.only_on.is_some_and(|only| only != hand) {
+        return;
+    }
     let look = text_look(document, layout, text);
     let mut lines = words::lines(&text.text, &look, |insert| {
         fill_in(document, layout, insert, (number, count))
@@ -561,7 +577,7 @@ fn draw_page_text(
     } else {
         paper.margins(index)
     };
-    let is_left_page = number % 2 == 0;
+    let is_left_page = hand == PageHand::Left;
     let side = match text.side {
         PageSide::Inside if is_left_page => PageSide::Right,
         PageSide::Outside if !is_left_page => PageSide::Right,

@@ -9,6 +9,7 @@ mod cursor;
 mod dialog;
 mod file;
 mod icon;
+mod info;
 mod measure;
 mod menu;
 mod options;
@@ -29,7 +30,7 @@ use std::sync::{Arc, mpsc::Receiver};
 use action::Action;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use file::Delivery;
+use file::{Delivery, LaidOut};
 use fluent_bundle::FluentArgs;
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
@@ -96,6 +97,7 @@ pub struct App {
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
+    info_open: bool,
     test_build: Option<&'static str>,
     proof: Option<OptionsDialog>,
 }
@@ -180,6 +182,7 @@ impl App {
             prompt: None,
             notice: None,
             about_open: false,
+            info_open: false,
             test_build: setup.test_build,
             proof: proof.then(OptionsDialog::new),
         }
@@ -224,7 +227,8 @@ impl App {
         } else {
             (&mut self.page_view, &self.pages)
         };
-        let heard = self.player.as_ref().and_then(Player::heard);
+        let player = self.player.as_ref();
+        let heard = player.and_then(|player| player.heard(&self.document));
         canvas.show(ui, &self.text, pages, pointer, heard);
         self.dialogs(ui.ctx());
     }
@@ -235,7 +239,7 @@ impl App {
             return;
         };
         let panel = egui::Panel::top("play");
-        let shown = panel.show(ui, |ui| player.show(ui, &self.text));
+        let shown = panel.show(ui, |ui| player.show(ui, &self.text, &self.document));
         if let Some(reason) = player.update(ui.ctx()) {
             self.notice = Some(Notice::NoSound(reason));
         }
@@ -269,13 +273,13 @@ impl App {
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Action::Play => {
                 if let Some(player) = &mut self.player {
-                    player.play_or_pause();
+                    player.play_or_pause(&self.document);
                     ctx.request_repaint();
                 }
             }
             Action::Rewind => {
                 if let Some(player) = &mut self.player {
-                    player.rewind();
+                    player.rewind(&self.document);
                     ctx.request_repaint();
                 }
             }
@@ -326,6 +330,7 @@ impl App {
                     options.open();
                 }
             }
+            Action::FileInfo => self.info_open = true,
             Action::About => self.about_open = true,
         }
     }
@@ -375,13 +380,18 @@ impl App {
         ctx: &egui::Context,
         name: &str,
         path: Option<String>,
-        opened: Opened,
+        score: LaidOut,
     ) {
-        self.pages = melodia_engrave::layout(&opened.document);
+        let LaidOut {
+            opened,
+            pages,
+            strips,
+        } = score;
+        self.pages = pages;
+        self.strips = strips;
         if let Some(player) = &mut self.player {
             player.show_new_score(&opened.document);
         }
-        self.strips = melodia_engrave::strips(&opened.document);
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
         self.document = Arc::new(opened.document);
@@ -471,6 +481,9 @@ impl App {
             && show_notice(ctx, &self.text, notice)
         {
             self.notice = None;
+        }
+        if self.info_open {
+            self.info_open = !self.show_file_info(ctx);
         }
         if self.about_open {
             self.about_open = !dialog::inform(ctx, &self.text, "about", 280.0, |ui| {

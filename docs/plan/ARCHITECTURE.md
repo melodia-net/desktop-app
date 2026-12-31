@@ -79,13 +79,21 @@ We tried egui before committing to it, with real tool palettes, a dialog as dens
 
 | Question | Result |
 | --- | --- |
-| Is scrolling smooth? | Yes. The processor needs about 1 ms of the 16.7 ms that a frame may take, and 4 ms while zooming on a 4K screen. The score is made up, and the graphics card's time is not measured |
+| Is scrolling smooth? | Yes. With a quartet of 51,200 notes, 99 of 100 frames need less than 3 ms of the 16.7 ms that a frame may take, and less than 7 ms while zooming on a 4K screen. Pages are only stretched while the zoom moves, and get sharp once it stops. The graphics card's time is not measured |
 | Do screen readers get enough? | Yes, as far as a program can check. On Windows, every change finds, reads and presses controls through UI Automation, as Narrator does. Nobody has listened to Narrator itself yet |
 | Do accented letters arrive? | Yes. Every change types é and ê on a French Windows keyboard, and switches keyboards. Ctrl+Alt with a letter needed a fix of ours, in `melodia-desktop` |
 | Does it work without a mouse? | Yes, palettes and dialogs included |
 | Does it fit small and large screens? | Yes in tests at different sizes and scales. Real Windows scaling and a second monitor of another scale still need a person to look |
 
 The look is new: our own name, icons and artwork. What stays familiar is how it works: the tool palettes, Simple Entry and Speedy Entry, the keyboard shortcuts, the names of menus and dialogs, Scroll View, Page View and Studio View.
+
+### Editing
+
+- An `Editor` holds the open score. A command either does all of its work or refuses and changes nothing.
+- Undo keeps the measures and lines that a step replaced, not copies of the whole score. That makes it exact for every command, old and new, and small enough to have no limit.
+- Each step names the measures that changed, so that only those need to be laid out and drawn again.
+- To change entries, a voice is read as a tree in which a tuplet holds its notes. A tuplet is therefore always full, and time inside it stays exact.
+- What typing a key means in Simple Entry and Speedy Entry is decided in `melodia-edit` too, so that it is tested without a window and is the same on the web.
 
 ### Playback
 

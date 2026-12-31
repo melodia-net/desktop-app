@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use melodia_model::{
-    Barline, Duration, Element, Fraction, GroupSymbol, Interval, Length, MeasureId, NoteValue,
-    ShowNumbers, StaffAttributes, StaffId, SystemSettings, SystemStart, TimeSymbol,
+    Barline, Duration, Element, Fraction, GroupSymbol, Handle, Interval, Length, MarkId, MeasureId,
+    NoteValue, ShowNumbers, StaffAttributes, StaffId, SystemSettings, SystemStart, TimeSymbol,
 };
 use melodia_text::smufl;
 
@@ -133,6 +133,15 @@ pub(crate) struct System<'a> {
 }
 
 impl<'a> Score<'a> {
+    /// Whether a mark was moved by hand.
+    pub(crate) fn is_moved(&self, mark: MarkId) -> bool {
+        let context = &self.context;
+        let by = context
+            .document
+            .adjustment(context.layout, Element::Mark(mark), Handle::Whole);
+        by.is_some()
+    }
+
     pub(crate) fn new(context: Context<'a>) -> Self {
         let piece = context.piece;
         let mut states: Vec<StaffState> = context
@@ -166,12 +175,12 @@ impl<'a> Score<'a> {
             .map(|measure| measure.id)
     }
 
-    /// When a stretch of measures starts and ends.
     /// From sounding to written notes in a measure of a staff.
     pub(crate) fn transposition(&self, measure: usize, staff: usize) -> Interval {
         self.bars[measure].staves[staff].transposition
     }
 
+    /// When a stretch of measures starts and ends.
     pub(crate) fn time_range(&self, measures: &Range<usize>) -> (Fraction, Fraction) {
         let starts = &self.context.starts;
         (starts[measures.start], starts[measures.end])
@@ -256,14 +265,15 @@ impl<'a> Score<'a> {
                 }
                 let keep = locked || self.joined[index] == Joined::Within;
                 locked = locked || own.is_some_and(|own| own.locked);
+                let natural = |stop: &Stop| stop.fixed + stop.spring;
                 let mut opening = Vec::new();
                 self.add_opening(&mut opening, bar.index, true);
                 let middle = {
                     let mut middle = Vec::new();
                     self.add_opening(&mut middle, bar.index, false);
-                    middle.iter().map(|stop| stop.fixed).sum::<Length>()
+                    middle.iter().map(natural).sum::<Length>()
                 };
-                let whole = opening.iter().map(|stop| stop.fixed).sum::<Length>();
+                let whole = opening.iter().map(natural).sum::<Length>();
                 prefixes.push(whole - middle);
                 Need {
                     natural: row.natural_width(),
@@ -455,7 +465,8 @@ impl<'a> Score<'a> {
         let spacing = &self.context.document.styles.spacing;
         for index in first.saturating_sub(1)..stops.len() {
             let next = stops.get(index + 1).map(|next| next.kind);
-            let gap = match (stops[index].kind, next) {
+            let kind = stops[index].kind;
+            let gap = match (kind, next) {
                 (_, None) => Length::ZERO,
                 (StopKind::Beat(_), Some(StopKind::Barline)) => spacing.before_barline,
                 (StopKind::Beat(_), _) => Length::ZERO,
@@ -465,6 +476,14 @@ impl<'a> Score<'a> {
                 (StopKind::Key, Some(StopKind::Beat(_))) => sp(150),
                 _ => sp(90),
             };
+            // Signatures have more air where a line has room.
+            if matches!(kind, StopKind::Clef | StopKind::Key | StopKind::Time) {
+                stops[index].spring += match next {
+                    Some(StopKind::Beat(_)) => sp(50),
+                    Some(_) => sp(20),
+                    None => Length::ZERO,
+                };
+            }
             stops[index].fixed += gap;
         }
     }
@@ -965,8 +984,7 @@ impl<'a> Score<'a> {
                 let mut y = middle - heights.sum::<Length>() / 2;
                 for line in &name.lines {
                     let height = words::line_height(line);
-                    // Names stand in the middle of their column.
-                    let x = right - (width + text_box(line).width()) / 2;
+                    let x = right - text_box(line).width();
                     // Letters fill about the middle half of a line.
                     let at = Point {
                         x,
@@ -1026,7 +1044,7 @@ fn widest(names: &[Name]) -> Length {
     widths.max().unwrap_or_default()
 }
 
-const CLEF_INDENT: Length = sp(60);
+const CLEF_INDENT: Length = sp(100);
 
 const START_REPEAT: BarlineLook = BarlineLook {
     style: Barline::Normal,
@@ -1098,7 +1116,7 @@ fn draw_group(
             ink.symbol(element, smufl::BRACKET_BOTTOM, tip(bottom + past), 100);
         }
         GroupSymbol::Square => {
-            let (left, thin) = (-sp(120), engraving.thin_barline);
+            let (left, thin) = (-sp(135), engraving.thin_barline);
             ink.upright(element, left, (top - thin / 2, bottom + thin / 2), thin);
             for y in [top, bottom] {
                 let from = Point { x: left, y };

@@ -26,10 +26,7 @@ pub(crate) fn show(
         ui.set_width(width);
         content(ui);
         ui.separator();
-        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-            buttons(ui, text, &[Button::Cancel, Button::Ok])
-        })
-        .inner
+        row(ui, |ui| buttons(ui, text, &[Button::Cancel, Button::Ok]))
     })
 }
 
@@ -45,10 +42,9 @@ pub(crate) fn inform(
         ui.set_width(width);
         content(ui);
         ui.separator();
-        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+        row(ui, |ui| {
             button(ui, text, "dialog-close").then_some(Button::Cancel)
         })
-        .inner
     })
     .is_some()
 }
@@ -87,6 +83,13 @@ pub(crate) fn modal(
     // A click beside the dialog must not throw work away.
     let cancel = dialog.should_close() && !dialog.backdrop_response.clicked();
     cancel.then_some(Button::Cancel)
+}
+
+/// A row at the right of a dialog, only as high as a button.
+fn row<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let layout = Layout::right_to_left(egui::Align::Center);
+    ui.horizontal(|ui| ui.with_layout(layout, content).inner)
+        .inner
 }
 
 /// Shows buttons in the order they are given.

@@ -56,6 +56,12 @@ impl ByHand {
 const PARTS: i32 = 32;
 
 impl Curve {
+    /// How thick it is in the middle: short curves are lighter.
+    pub(crate) fn thickness(&self, full: Length) -> Length {
+        let width = (self.end.x - self.start.x).clamp(sp(300), sp(900));
+        full.scale(2, 3) + (full / 3).scale((width - sp(300)).units(), sp(600).units())
+    }
+
     /// A curve that rises to `height` above the line between its ends, or below
     /// it. The controls are `inset` hundredths of the width from the ends.
     pub(crate) fn new(start: Point, end: Point, height: Length, above: bool, inset: i32) -> Self {
@@ -138,26 +144,32 @@ impl Curve {
         let sign = if above { -1 } else { 1 };
         let mut total = Length::ZERO;
         for _ in 0..8 {
-            let mut lift = Length::ZERO;
-            for part in 3..PARTS - 2 {
+            // The place that needs the most, and what the two controls do there.
+            let mut worst = (Length::ZERO, 0);
+            for part in 4..PARTS - 3 {
                 let (here, next) = (self.at(part - 1), self.at(part));
                 let Some(edge) = profile.edge(here.x, next.x) else {
                     continue;
                 };
                 let missing = (edge - next.y) * sign + gap;
-                if missing > Length::ZERO {
-                    // The controls move this point by three times t times s.
-                    let share = 3 * part * (PARTS - part);
-                    lift = lift.max(missing.scale(PARTS * PARTS, share));
+                let share = 3 * part * (PARTS - part);
+                let lift = missing.scale(PARTS * PARTS, share);
+                if lift > worst.0 {
+                    worst = (lift, part);
                 }
             }
+            let (lift, part) = worst;
             if lift == Length::ZERO || total >= most {
                 break;
             }
             let lift = lift.min(most - total);
             total += lift;
-            self.control_start.y += lift * sign;
-            self.control_end.y += lift * sign;
+            // The nearer control rises more, so that one high note does not
+            // blow up the other half.
+            let (near, far) = (PARTS - part, part);
+            let both = near * near + far * far;
+            self.control_start.y += lift.scale(near * PARTS, both) * sign;
+            self.control_end.y += lift.scale(far * PARTS, both) * sign;
         }
     }
 

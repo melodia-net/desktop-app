@@ -90,6 +90,12 @@ impl Importer<'_> {
                 }
                 match glyph {
                     Some((name, code)) if !name.is_empty() => match char::from_u32(*code) {
+                        // Finale's text fonts have these for a speed. Those of
+                        // a music font belong around a note head.
+                        Some(symbol @ ('\u{e094}' | '\u{e095}')) => {
+                            let bracket = if symbol == '\u{e094}' { '(' } else { ')' };
+                            push(&mut text, bracket, false, &style);
+                        }
                         Some(symbol) if *code != 0 => {
                             push(&mut text, symbol, true, &symbol_style);
                         }

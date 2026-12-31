@@ -26,6 +26,9 @@ const ROLL: Duration = Duration::from_millis(35);
 const VOLUME_STEP: Duration = Duration::from_millis(25);
 /// How the loudness of a sound follows velocity, against how it follows volume.
 const VELOCITY_TO_VOLUME: f32 = 5.0 / 6.0;
+/// How long and how hard the notes of [`try_notes`] are struck.
+const TRIED: Duration = Duration::from_millis(500);
+const TRIED_LEVEL: u8 = 80;
 const PIZZICATO: Sound = Sound::instrument(45);
 
 /// A piece, ready to be heard.
@@ -195,7 +198,7 @@ impl Player<'_> {
 
     /// Everything that a staff plays, with ties joined.
     fn tones(&self, staff: StaffId) -> Vec<Tone> {
-        let sound = self.sound(staff);
+        let sound = sound_of(self.piece, staff);
         let is_string = sound.bank == 0 && matches!(sound.program, 40..=43 | 48 | 49);
         let plucked = if is_string {
             self.plucked(staff)
@@ -245,15 +248,6 @@ impl Player<'_> {
             }
         }
         result
-    }
-
-    fn sound(&self, staff: StaffId) -> Sound {
-        let instrument = self.piece.instrument_of(staff);
-        match instrument.map(|instrument| instrument.sound) {
-            Some(melodia_model::Sound::Program(program)) => Sound::instrument(program.min(127)),
-            Some(melodia_model::Sound::Percussion) => Sound::drums(0),
-            Some(melodia_model::Sound::Unset) | None => Sound::PIANO,
-        }
     }
 
     /// Where the strings of a staff start and stop plucking, in written time.
@@ -608,6 +602,31 @@ impl Swell {
     fn holds(&self, tone: &Tone) -> bool {
         is_held(tone.sound) && self.start <= tone.start && tone.start < self.end
     }
+}
+
+fn sound_of(piece: &Piece, staff: StaffId) -> Sound {
+    let instrument = piece.instrument_of(staff);
+    match instrument.map(|instrument| instrument.sound) {
+        Some(melodia_model::Sound::Program(program)) => Sound::instrument(program.min(127)),
+        Some(melodia_model::Sound::Percussion) => Sound::drums(0),
+        Some(melodia_model::Sound::Unset) | None => Sound::PIANO,
+    }
+}
+
+/// Plays notes together for a moment, with the instrument of a staff. It lets
+/// someone hear what they write.
+#[must_use]
+pub fn try_notes(piece: &Piece, staff: StaffId, notes: &[melodia_model::Note]) -> Performance {
+    let sound = sound_of(piece, staff);
+    let keys = notes.iter().filter_map(|note| key(note, sound));
+    let notes = keys.map(|key| Note {
+        part: 0,
+        start: Duration::ZERO,
+        end: TRIED,
+        key,
+        velocity: TRIED_LEVEL,
+    });
+    Performance::new(vec![Part { sound }], notes.collect(), Vec::new())
 }
 
 /// Whether a sound goes on while its key is held. The others die away by

@@ -120,6 +120,4 @@ pub enum Loss {
     Fretboard,
     /// A symbol, or an automatic text such as the date, was left out of a text.
     TextSymbol,
-    /// A text is on more pages or at another side than it was.
-    PageText,
 }

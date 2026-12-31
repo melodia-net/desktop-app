@@ -84,6 +84,16 @@ impl Timeline {
     /// the last measure. A piece without measures has none.
     #[must_use]
     pub fn place(&self, time: Duration) -> Option<Place> {
+        let (step, played) = self.step(time)?;
+        let step = self.steps[step];
+        Some(Place {
+            measure: step.measure,
+            at: (played - step.start).min(step.length),
+        })
+    }
+
+    /// The index of the step that is heard at a moment, and the musical time.
+    fn step(&self, time: Duration) -> Option<(usize, Fraction)> {
         let next = self.tempo.partition_point(|stretch| stretch.time <= time);
         let stretch = self.tempo[..next].last()?;
         let since = (time - stretch.time).as_nanos();
@@ -92,21 +102,36 @@ impl Timeline {
         let since = (since * FINE.unsigned_abs() as u128).div_ceil(u128::from(stretch.pace.max(1)));
         let played = stretch.start + Fraction::new(i64::try_from(since).ok()?, FINE);
         let next = self.steps.partition_point(|step| step.start <= played);
-        let step = self.steps[..next].last()?;
-        Some(Place {
-            measure: step.measure,
-            at: (played - step.start).min(step.length),
-        })
+        Some((next.checked_sub(1)?, played))
     }
 
     /// When a place is heard for the first time. Nothing if it is never played.
     #[must_use]
     pub fn moment(&self, place: Place) -> Option<Duration> {
-        let step = self
-            .steps
-            .iter()
-            .find(|step| step.measure == place.measure)?;
+        self.moment_in_pass(place, 0)
+    }
+
+    /// When a place is heard in a pass, counted from 0, or in the last one if
+    /// there are fewer. Nothing if it is never played.
+    #[must_use]
+    pub fn moment_in_pass(&self, place: Place, pass: usize) -> Option<Duration> {
+        let steps = self.steps.iter();
+        let mut passes = steps.filter(|step| step.measure == place.measure);
+        let first = passes.next()?;
+        let step = passes.take(pass).last().unwrap_or(first);
         Some(self.time(step.start + place.at.clamp(Fraction::ZERO, step.length)))
+    }
+
+    /// How often the measure that is heard at a moment has been played before.
+    #[must_use]
+    pub fn pass(&self, time: Duration) -> usize {
+        let Some((step, _)) = self.step(time) else {
+            return 0;
+        };
+        let before = self.steps[..step].iter();
+        before
+            .filter(|before| before.measure == self.steps[step].measure)
+            .count()
     }
 }
 
@@ -181,5 +206,15 @@ mod tests {
         assert_eq!(moment(0, Fraction::new(1, 2)), Some(Duration::from_secs(1)));
         assert_eq!(moment(1, Fraction::ZERO), Some(Duration::from_secs(3)));
         assert_eq!(moment(2, Fraction::ZERO), None);
+        let timeline = timeline();
+        let half = Place {
+            measure: 0,
+            at: Fraction::new(1, 2),
+        };
+        for (pass, ms) in [(0, 1000), (1, 2500), (2, 2500)] {
+            let time = Duration::from_millis(ms);
+            assert_eq!(timeline.moment_in_pass(half, pass), Some(time));
+            assert_eq!(timeline.pass(time), pass.min(1));
+        }
     }
 }

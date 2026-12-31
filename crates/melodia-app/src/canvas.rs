@@ -74,6 +74,8 @@ pub(crate) struct Canvas {
     /// The last frame's cursor.
     last_cursor: Option<Cursor>,
     drawings: HashMap<usize, Drawing>,
+    /// The scale in the frame before.
+    drawn_scale: f32,
 }
 
 /// The line that follows the music.
@@ -108,6 +110,7 @@ impl Canvas {
             has_focus: false,
             last_cursor: None,
             drawings: HashMap::new(),
+            drawn_scale: 0.0,
         }
     }
 
@@ -455,6 +458,13 @@ impl Canvas {
         origin: Pos2,
     ) {
         let visible = sheet.pages_in(view);
+        // While the zoom moves, pages only stretch. They get sharp once it stops.
+        #[expect(clippy::float_cmp, reason = "any other scale needs a new drawing")]
+        let is_zooming = self.scale != self.drawn_scale;
+        self.drawn_scale = self.scale;
+        if is_zooming {
+            ui.ctx().request_repaint();
+        }
         for &index in &visible {
             let paper = sheet.pages[index].translate(origin.to_vec2());
             // The drawing was made for whole pixels, so keep it on them.
@@ -478,11 +488,15 @@ impl Canvas {
                 ui.painter()
                     .rect(paper, 0.0, Color32::WHITE, edge, StrokeKind::Outside);
             }
-            let mut mesh = Mesh::clone(&self.drawing(ui.ctx(), index, &pages[index]));
+            let stretched = is_zooming.then(|| self.stretched(index)).flatten();
+            let mut mesh = stretched
+                .unwrap_or_else(|| Mesh::clone(&self.drawing(ui.ctx(), index, &pages[index])));
             mesh.translate(paper.min.to_vec2());
             ui.painter().with_clip_rect(paper).add(Shape::mesh(mesh));
         }
-        self.prepare_neighbour(ui.ctx(), pages, &visible);
+        if !is_zooming {
+            self.prepare_neighbour(ui.ctx(), pages, &visible);
+        }
     }
 
     /// Draws one page beside the visible ones ahead of time, so that scrolling
@@ -498,6 +512,20 @@ impl Canvas {
             self.drawing(ctx, index, &pages[index]);
             ctx.request_repaint();
         }
+    }
+
+    /// The drawing of a page for another scale, if it still looks right.
+    fn stretched(&self, index: usize) -> Option<Mesh> {
+        let drawing = self.drawings.get(&index)?;
+        let factor = self.scale / drawing.scale;
+        if !(0.5..=2.0).contains(&factor) {
+            return None;
+        }
+        let mut mesh = Mesh::clone(&drawing.mesh);
+        for vertex in &mut mesh.vertices {
+            vertex.pos = (vertex.pos.to_vec2() * factor).to_pos2();
+        }
+        Some(mesh)
     }
 
     fn is_ready(&self, ctx: &Context, index: usize) -> bool {
