@@ -8,6 +8,7 @@ pub(crate) enum Action {
     Save,
     SaveAs,
     ExportMusicXml,
+    FileInfo,
     Exit,
     /// Starts the music, or stops it where it is.
     Play,
@@ -82,6 +83,7 @@ impl Action {
             Self::Save => "file-save",
             Self::SaveAs => "file-save-as",
             Self::ExportMusicXml => "file-export-musicxml",
+            Self::FileInfo => "file-info",
             Self::Exit => "file-exit",
             Self::Play => "play-start",
             Self::Rewind => "play-rewind",

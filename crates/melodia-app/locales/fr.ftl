@@ -10,6 +10,7 @@ file-recent = Ouvrir un fichier récent
 file-save = Enregistrer
 file-save-as = Enregistrer sous…
 file-export-musicxml = Exporter en MusicXML…
+file-info = Informations sur le fichier…
 file-exit = Quitter
 
 edit-preferences = Préférences…
@@ -35,6 +36,17 @@ view-last-page = Dernière page
 view-go-to-page = Aller à la page…
 
 help-about = À propos
+
+file-info-title = Informations sur le fichier
+info-title = Titre
+info-subtitle = Sous-titre
+info-composer = Compositeur
+info-arranger = Arrangeur
+info-lyricist = Parolier
+info-copyright = Copyright
+info-description = Description
+info-measures = Mesures
+info-file = Fichier
 
 about-title = { $app }
 about-version = Version { $version }

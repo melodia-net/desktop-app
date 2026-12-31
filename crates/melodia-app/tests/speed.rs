@@ -11,22 +11,33 @@ mod common;
 use std::time::{Duration, Instant};
 
 use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Vec2, vec2};
+use melodia_app::{App, Setup};
+
+const MEASURES: usize = 1600;
 
 /// 60 frames per second leave this long for everything.
 const FRAME: Duration = Duration::from_micros(16_667);
 
 struct Window {
     ctx: Context,
-    app: melodia_app::App,
+    app: App,
     size: Vec2,
     pixels_per_point: f32,
     time: f64,
 }
 
 impl Window {
+    /// Opens a quartet of about a hundred pages.
     fn open(size: Vec2, pixels_per_point: f32) -> Self {
         let ctx = Context::default();
-        let app = melodia_app::App::new(&ctx, common::setup("en", true));
+        let disk = common::Disk::default();
+        let score = common::quartet(MEASURES).into_bytes();
+        disk.0.borrow_mut().push(("quartet.musicxml".into(), score));
+        let setup = Setup {
+            files: Box::new(disk),
+            ..common::setup("en", false)
+        };
+        let app = App::new(&ctx, setup);
         let mut window = Self {
             ctx,
             app,
@@ -34,6 +45,10 @@ impl Window {
             pixels_per_point,
             time: 0.0,
         };
+        window.press(Key::O);
+        let start = Instant::now();
+        window.frame(Vec::new());
+        println!("The frame that shows the score took {:?}", start.elapsed());
         for _ in 0..10 {
             window.frame(Vec::new());
         }
@@ -129,6 +144,15 @@ fn frames_stay_under_a_sixtieth_of_a_second() {
                 .collect();
             report(&format!("{screen}, {zoom}, scrolling"), frames);
         }
+        let mut window = Window::open(size, scale);
+        window.press(Key::E);
+        let frames = (0..600)
+            .map(|_| {
+                let events = window.scroll(vec2(-120.0, 0.0), Modifiers::NONE);
+                window.frame(events)
+            })
+            .collect();
+        report(&format!("{screen}, Scroll View, scrolling"), frames);
         let mut window = Window::open(size, scale);
         let frames = (0..240)
             .map(|index| {

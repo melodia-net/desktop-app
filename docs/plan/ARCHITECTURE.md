@@ -79,7 +79,7 @@ We tried egui before committing to it, with real tool palettes, a dialog as dens
 
 | Question | Result |
 | --- | --- |
-| Is scrolling smooth? | Yes. The processor needs about 1 ms of the 16.7 ms that a frame may take, and 4 ms while zooming on a 4K screen. The score is made up, and the graphics card's time is not measured |
+| Is scrolling smooth? | Yes. With a quartet of 51,200 notes, 99 of 100 frames need less than 3 ms of the 16.7 ms that a frame may take, and less than 7 ms while zooming on a 4K screen. Pages are only stretched while the zoom moves, and get sharp once it stops. The graphics card's time is not measured |
 | Do screen readers get enough? | Yes, as far as a program can check. On Windows, every change finds, reads and presses controls through UI Automation, as Narrator does. Nobody has listened to Narrator itself yet |
 | Do accented letters arrive? | Yes. Every change types é and ê on a French Windows keyboard, and switches keyboards. Ctrl+Alt with a letter needed a fix of ours, in `melodia-desktop` |
 | Does it work without a mouse? | Yes, palettes and dialogs included |

@@ -9,6 +9,7 @@ mod cursor;
 mod dialog;
 mod file;
 mod icon;
+mod info;
 mod measure;
 mod menu;
 mod options;
@@ -29,7 +30,7 @@ use std::sync::{Arc, mpsc::Receiver};
 use action::Action;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use file::Delivery;
+use file::{Delivery, LaidOut};
 use fluent_bundle::FluentArgs;
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
@@ -96,6 +97,7 @@ pub struct App {
     prompt: Option<Prompt>,
     notice: Option<Notice>,
     about_open: bool,
+    info_open: bool,
     test_build: Option<&'static str>,
     proof: Option<OptionsDialog>,
 }
@@ -180,6 +182,7 @@ impl App {
             prompt: None,
             notice: None,
             about_open: false,
+            info_open: false,
             test_build: setup.test_build,
             proof: proof.then(OptionsDialog::new),
         }
@@ -327,6 +330,7 @@ impl App {
                     options.open();
                 }
             }
+            Action::FileInfo => self.info_open = true,
             Action::About => self.about_open = true,
         }
     }
@@ -376,13 +380,18 @@ impl App {
         ctx: &egui::Context,
         name: &str,
         path: Option<String>,
-        opened: Opened,
+        score: LaidOut,
     ) {
-        self.pages = melodia_engrave::layout(&opened.document);
+        let LaidOut {
+            opened,
+            pages,
+            strips,
+        } = score;
+        self.pages = pages;
+        self.strips = strips;
         if let Some(player) = &mut self.player {
             player.show_new_score(&opened.document);
         }
-        self.strips = melodia_engrave::strips(&opened.document);
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
         self.document = Arc::new(opened.document);
@@ -472,6 +481,9 @@ impl App {
             && show_notice(ctx, &self.text, notice)
         {
             self.notice = None;
+        }
+        if self.info_open {
+            self.info_open = !self.show_file_info(ctx);
         }
         if self.about_open {
             self.about_open = !dialog::inform(ctx, &self.text, "about", 280.0, |ui| {
