@@ -28,11 +28,11 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-edit` | Commands, undo and redo, selection, clipboard, filters, transposition |
 | `melodia-engrave` | Spacing, beams, stems, slurs, collisions, systems and pages. Produces drawing instructions. `Layouter` lays out only the systems that an edit changed |
 | `melodia-text` | Fonts, shaping and lyric hyphenation (Parley, HarfRust) |
-| `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF, Word files and printers. The app draws the same instructions on screen, as triangles that egui can show |
+| `melodia-render` | Draws to PDF (krilla), SVG, PNG, WebP, TIFF, JPEG, Word files and printers. The app draws the same instructions on screen, as triangles that egui can show |
 | `melodia-play` | Turns a score into a performance: tempo, dynamics, swing, repeats, human feel |
 | `melodia-audio` | Sound output, synthesizer, mixer, plug-in host connection |
 | `melodia-midi` | MIDI devices, recording and quantising, MIDI files |
-| `melodia-formats` | `.melodia`, MusicXML and MNX |
+| `melodia-formats` | `.melodia`, MusicXML, MNX and Markdown |
 | `melodia-finale` | Reads `.musx` and `.mus`. The only place with C++ |
 | `melodia-app` | Tools, palettes, dialogs, shortcuts and settings, shared by desktop and web |
 | `melodia-desktop`, `melodia-web` | Thin programs for each platform |
@@ -124,7 +124,9 @@ Played keys go from the MIDI thread straight to the sound thread, with the instr
 | MIDI files | Read and write, with a reader and writer of our own in `melodia-midi`. A MIDI file holds only what was played, so reading one guesses the note values, voices, hands and spelling |
 | PDF, SVG, PNG, WebP, JPEG, TIFF, EPS | Write. Needed for the book work |
 | Word (`.docx`) | Write. Each page of music goes in as an SVG drawing with a PNG copy for older versions of Word, at its true size and without the white around it. The paper and margins of the Word page follow the score, so both look alike. The drawing uses only plain shapes, because Word knows less of SVG than browsers do. It is not editable as notes there. Checked against the published schema and in LibreOffice; how Word itself shows and prints it is still **(to prove)** |
-| Markdown | Write. Text with linked pictures |
+| Markdown | Write. Titles and lyrics as text, with links to pictures of the music beside it |
+
+The app remembers which files it made from a score, and how, so that one command makes them all again after a correction. That list is in the settings of this computer and not in the score, because it holds paths, and exporting must not count as a change to the score. It works for Finale files too, which are never written.
 
 Work that is not saved is copied to the user's own data folder ten seconds after a change, by the program around the app. Each running program locks its copy, so a copy without a lock was left by a crash, and the next start offers it.
 
@@ -134,7 +136,7 @@ Work that is not saved is copied to the user's own data folder ten seconds after
 
 The C++ is a small helper program, `melodia-finale-reader`, in `crates/melodia-finale/reader`. It gets a file on its standard input and answers with JSON on its standard output. It has a memory limit and a time limit, and it opens no files itself, so a damaged file can stop the helper but not Melodia. Rust unpacks `.musx`, runs the helper and turns the answer into the model. What does not fit the model is counted in a report.
 
-Every one of about 1,100 sample files in finale-mus-reader can be read, from Finale 1 to 27. In the 547 that exist both as `.mus` and as Finale 27's own conversion, all pitches and times are the same. Those files are tiny, so 55 scores and 7 blank templates by one composer were tried too, from solo parts to an orchestral score of 37,000 notes. All of them open, no note is missing, and every note starts when it does in Finale. How they look on the page is still **(to prove)**. Known gaps: curves made by hand for slurs over two systems become automatic, ossias and older page layouts are not read from `.mus`, and drawn shapes, fretboards and changes made only in a linked part are not brought over yet.
+Every one of about 1,100 sample files in finale-mus-reader can be read, from Finale 1 to 27. In the 547 that exist both as `.mus` and as Finale 27's own conversion, all pitches and times are the same. Those files are tiny, so 55 scores and 7 blank templates by one composer were tried too, from solo parts to an orchestral score of 37,000 notes. All of them open, no note is missing, and every note starts when it does in Finale. How they look on the page is still **(to prove)**. Known gaps: curves made by hand for slurs over two systems become automatic, ossias and older page layouts are not read from `.mus`, and fretboards are not brought over yet, and of the changes made only in a linked part, only moved or hidden marks and moved lines and slurs are.
 
 ### Print and PDF
 

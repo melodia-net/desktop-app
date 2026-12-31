@@ -1,0 +1,10 @@
+open-midi-title = Ouvrir un fichier MIDI
+open-midi-hint = Un fichier MIDI contient ce qui a été joué, et non la façon de l’écrire. Quelle précision donner aux notes ?
+open-midi-smallest = Note la plus courte :
+open-midi-triplets = Chercher les triolets
+open-midi-two-hands = Écrire les parties de piano sur deux portées
+open-midi-damaged = Une partie du fichier MIDI est illisible : il manque peut-être de la musique.
+export-midi = MIDI
+export-wav = Son WAV
+export-flac = Son FLAC, plus petit et aussi bon
+save-too-long = La musique est trop longue pour ce type de fichier.

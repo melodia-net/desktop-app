@@ -316,6 +316,42 @@ fn midi_files_are_exported_and_opened() {
 }
 
 #[test]
+fn sound_needs_sounds() {
+    let (mut window, _) = open_disk("en", &[("song.musicxml", score(1))]);
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    click(&mut window, "File");
+    click(&mut window, "Export");
+    let sound = window.get_by_label_contains("Sound");
+    assert!(sound.accesskit_node().is_disabled());
+}
+
+#[test]
+fn sound_files_hold_the_music() {
+    static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
+    let disk = Disk::default();
+    let song = ("song.musicxml".to_owned(), score(2).into_bytes());
+    disk.0.borrow_mut().push(song);
+    let mut window = open_with(Setup {
+        files: Box::new(disk.clone()),
+        sounds: Some(SOUNDS),
+        ..setup("en", false)
+    });
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    click(&mut window, "File");
+    click(&mut window, "Export");
+    window.get_by_label_contains("Sound").click();
+    window.run();
+    window.get_by_label("song.wav is exported.");
+    let (name, sound) = disk.0.borrow_mut().pop().expect("a sound");
+    assert_eq!(name, "song.wav");
+    assert!(sound.starts_with(b"RIFF"));
+    // Eight beats of half a second, and the end of the last note.
+    let seconds = sound.len() / 4 / 44_100;
+    assert!((4..8).contains(&seconds), "{seconds}");
+    assert!(sound[44..].iter().any(|byte| *byte != 0));
+}
+
+#[test]
 fn file_info_shows_what_the_score_says() {
     let named = score(4).replace(
         "<part-list>",

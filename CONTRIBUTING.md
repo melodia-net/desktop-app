@@ -42,4 +42,6 @@ Keep pull requests small, with tests. The **Ready to merge** check must pass. Th
 
 If `main` moved after the checks of your pull request began, and there is no conflict, you don't have to run them all again. Merge `main` into your branch on your own computer and run `cargo clippy --workspace --all-targets` and the tests of the crates that both sides changed. If they pass, merge the pull request as it is. Two changes can each pass alone and still not fit together. Every merge is checked in full on `main`, and if that fails, repairing `main` comes first.
 
+When several open pull requests change the same files, the one with the lowest number goes first, if its checks are running or have passed. A higher one waits for it, for up to 15 minutes. Drafts and pull requests with failed checks do not hold up others, and urgent repairs go before everything.
+
 This repository uses Git's SHA-256 format. You need Git 2.30 or newer, and some graphical Git programs cannot open it yet.

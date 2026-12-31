@@ -47,6 +47,10 @@ impl Choice {
         }
     }
 
+    pub(crate) fn is_all(&self) -> bool {
+        self.which == Which::All
+    }
+
     /// The chosen pages in order, counted from 0. Nothing if there are none.
     pub(crate) fn pages(&self, current: usize, count: usize) -> Option<Vec<usize>> {
         let pages = match self.which {

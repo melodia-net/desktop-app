@@ -587,6 +587,13 @@ fn slurs_keep_the_shape_that_was_made_by_hand() {
     };
     near(first, from(start, 0.25, 200.0));
     near(second, from(end, -0.125, 240.0));
+
+    // Zeros, with which a part takes back what the score has, are no shape.
+    for handle in [Handle::Start, Handle::ControlStart, Handle::ControlEnd] {
+        let moves = &mut document.layouts[0].adjustments;
+        moves.set(element, handle, by(0, 0));
+    }
+    assert_eq!(edge(&document), automatic);
 }
 
 #[test]

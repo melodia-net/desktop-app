@@ -27,6 +27,7 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | rfd (file dialogs) | 0.18.0 | MIT | Yes |
 | serde, serde_json (settings) | 1.0 | MIT or Apache-2.0 | Yes |
 | cpal (sound) | 0.18.2 | Apache-2.0 | Yes, with its notice. ASIO stays off |
+| flacenc (FLAC files) | 0.5.1 | Apache-2.0 | Yes |
 | midir (MIDI devices) | 0.11.2 | MIT | Yes |
 | lewton (unpacks compressed sounds) | 0.10.2 | MIT or Apache-2.0 | Yes. Its `ogg` part is BSD-3-Clause. No release since 2021 |
 | rtrb (passes commands to the sound thread) | 0.4.1 | MIT or Apache-2.0 | Yes |
@@ -35,6 +36,7 @@ What it means: anyone may use, change and include Melodia, even in a closed prod
 | quick-xml, zip | 0.43.0, 9.10.1 | MIT | Yes |
 | docx-rs (Word files) | 0.4.22 | MIT | Not used. A Word file needs only a few parts, which we write ourselves with `zip` |
 | image, image-webp | 0.25.10, 0.2.5 | MIT or Apache-2.0 | Yes |
+| tiff | 0.11.3 | MIT | Yes |
 | hyphenation | 0.8.4 | Apache-2.0/MIT | Yes. Last released in 2021. Check the licence of each language's patterns |
 | fluent-bundle (translations) | 0.16.0 | Apache-2.0 or MIT | Yes |
 | velopack (installer, updates) | 1.2.161 | MIT | Yes, but not used yet: it depends on a vulnerable `zip`. The preview of 1.3 no longer does |

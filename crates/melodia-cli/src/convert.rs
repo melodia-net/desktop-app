@@ -4,10 +4,12 @@ use std::error::Error;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use melodia_engrave::{Cropped, Excerpt, excerpt, lines_of};
-use melodia_formats::{compress_musicxml, write_melodia, write_musicxml};
+use melodia_engrave::{Cropped, Excerpt, Page, excerpt, lines_of};
+use melodia_formats::{
+    MarkdownWords, compress_musicxml, write_markdown, write_melodia, write_musicxml,
+};
 use melodia_model::{Document, Length};
-use melodia_render::{Heading, ImageOptions};
+use melodia_render::{Heading, ImageOptions, RenderError};
 
 const SOFTWARE: &str = concat!("melodia-cli ", env!("CARGO_PKG_VERSION"));
 
@@ -80,31 +82,58 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
         "pdf" => {
             std::fs::write(file, melodia_render::pdf(&pages, title)?)?;
         }
-        "svg" => {
-            for (index, page) in pages.iter().enumerate() {
-                let file = numbered(file, index, pages.len());
-                std::fs::write(file, melodia_render::svg(page))?;
-            }
-        }
-        "png" => {
-            for (index, page) in pages.iter().enumerate() {
-                let file = numbered(file, index, pages.len());
-                std::fs::write(file, melodia_render::png(page, &image)?)?;
-            }
-        }
-        "webp" => {
-            for (index, page) in pages.iter().enumerate() {
-                let file = numbered(file, index, pages.len());
-                std::fs::write(file, melodia_render::webp(page, &image)?)?;
-            }
+        "md" => {
+            let is_excerpt = matches!(part, Some(Part::Measures(..)));
+            markdown(&document, &pages, is_excerpt, file)?;
         }
         _ => {
-            return Err(
-                "The file must end in .pdf, .docx, .svg, .png, .webp, .musicxml, .mxl, .mid or .melodia"
-                    .into(),
-            );
+            let draw = drawing(&kind).ok_or(KINDS)?;
+            for (index, page) in pages.iter().enumerate() {
+                std::fs::write(numbered(file, index, pages.len()), draw(page, &image)?)?;
+            }
         }
     }
+    Ok(())
+}
+
+type Draw = fn(&Page, &ImageOptions) -> Result<Vec<u8>, RenderError>;
+
+const KINDS: &str = "The file must end in .pdf, .docx, .md, .svg, .png, .webp, .tif, .jpg, .musicxml, .mxl, .mid or .melodia";
+
+/// How to draw a page for a kind of file.
+fn drawing(kind: &str) -> Option<Draw> {
+    Some(match kind {
+        "svg" => |page, _| Ok(melodia_render::svg(page).into_bytes()),
+        "png" => melodia_render::png,
+        "webp" => melodia_render::webp,
+        "tif" | "tiff" => melodia_render::tiff,
+        "jpg" | "jpeg" => melodia_render::jpeg,
+        _ => return None,
+    })
+}
+
+/// Writes a text file with links to drawings beside it.
+fn markdown(
+    document: &Document,
+    pages: &[Page],
+    is_excerpt: bool,
+    file: &Path,
+) -> Result<(), Box<dyn Error>> {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let mut pictures = Vec::new();
+    for (index, page) in pages.iter().enumerate() {
+        let name = format!("{stem}-music-{}.svg", index + 1);
+        std::fs::write(file.with_file_name(&name), melodia_render::svg(page))?;
+        pictures.push((name, format!("Music {}", index + 1)));
+    }
+    let words = MarkdownWords {
+        lyrics: "Lyrics".to_owned(),
+        verse: "Verse".to_owned(),
+        chorus: "Chorus".to_owned(),
+        section: "Section".to_owned(),
+    };
+    let piece = document.pieces.first().filter(|_| !is_excerpt);
+    std::fs::write(file, write_markdown(piece, &pictures, &words))?;
     Ok(())
 }
 

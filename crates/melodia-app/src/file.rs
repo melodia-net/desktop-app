@@ -13,6 +13,7 @@ use melodia_model::{Document, LayoutId};
 use crate::{
     backup::Found,
     midi::{self, MidiFile},
+    recipe::Recipe,
 };
 
 /// Something to tell people, in words from the translation files.
@@ -85,21 +86,21 @@ impl Written {
     }
 }
 
-/// The other pages of a score, when each page is a file. Their names differ only
-/// in the end, such as `Song-1.png` and `Song-2.png`.
+/// Other files that belong to the first, such as the other pages of a score.
+/// Their names differ only in the end, such as `Song-1.png` and `Song-2.png`.
 #[derive(Debug)]
 pub struct More {
-    /// The end that belongs to the first file.
+    /// The end of the first name, before the dot.
     pub first: String,
-    /// The end of each other name, and the contents of that file.
+    /// The end of each other name, with its ending, and the contents.
     pub files: Vec<(String, Vec<u8>)>,
 }
 
 impl More {
-    /// The names of the other files, for the name of the first, all without
-    /// their endings.
+    /// The names of the other files, for the name of the first.
     #[must_use]
     pub fn names<'a>(&'a self, first: &str) -> Vec<(String, &'a [u8])> {
+        let first = stem(first);
         let start = first.strip_suffix(&self.first).unwrap_or(first);
         self.files
             .iter()
@@ -108,7 +109,7 @@ impl More {
     }
 }
 
-/// Makes the contents of a file with an ending. It may take its time, so the
+/// Makes the contents of a file with a name, such as `Song.png`. It may take its time, so the
 /// desktop program calls it on a thread of its own.
 pub type Write = Box<dyn FnOnce(&str) -> Result<Written, Message> + Send>;
 
@@ -133,6 +134,11 @@ pub trait Files {
     /// Replaces the file at a path from an earlier delivery, and tells the
     /// inbox. The old file must survive if this fails.
     fn save(&self, path: &str, write: Write, inbox: Inbox);
+}
+
+/// A file's name without its ending.
+pub(crate) fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
 /// The ending of a file's name, without the dot and in lower case.
@@ -232,6 +238,10 @@ pub(crate) enum Delivery {
     },
     Exported {
         name: String,
+        path: Option<String>,
+        /// The [`Inbox::score`] that it was made from, and how.
+        score: u64,
+        recipe: Arc<Recipe>,
         /// What did not go into the file.
         result: Result<Vec<Message>, Message>,
     },
@@ -258,8 +268,8 @@ pub struct Inbox {
     pub(crate) score: u64,
     /// The state of that score that is being saved.
     pub(crate) state: State,
-    /// Whether a copy is made, and not the score's own file.
-    pub(crate) exports: bool,
+    /// How a copy is made, when it is not the score's own file.
+    pub(crate) exports: Option<Arc<Recipe>>,
 }
 
 impl Inbox {
@@ -271,7 +281,7 @@ impl Inbox {
             sender,
             score: 0,
             state: State::default(),
-            exports: false,
+            exports: None,
         };
         (inbox, receiver)
     }
@@ -319,7 +329,7 @@ impl Inbox {
 
     /// Tells the app that someone chose a place, and writing starts.
     pub fn saving(&self, name: &str) {
-        if self.exports {
+        if self.exports.is_some() {
             self.send(Delivery::Exporting {
                 name: name.to_owned(),
             });
@@ -329,9 +339,14 @@ impl Inbox {
     /// Tells the app that a file was saved, with the warnings from [`Written`],
     /// or why it was not.
     pub fn saved(&self, name: &str, path: Option<String>, result: Result<Vec<Message>, Message>) {
-        if self.exports {
-            let name = name.to_owned();
-            return self.send(Delivery::Exported { name, result });
+        if let Some(recipe) = &self.exports {
+            return self.send(Delivery::Exported {
+                name: name.to_owned(),
+                path,
+                score: self.score,
+                recipe: recipe.clone(),
+                result,
+            });
         }
         self.send(Delivery::Saved {
             score: self.score,

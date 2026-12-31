@@ -54,6 +54,68 @@ pub fn webp(page: &Page, options: &ImageOptions) -> Result<Vec<u8>, RenderError>
     Ok(file)
 }
 
+/// Draws a page as a JPEG picture, always on white paper. It suits photographs
+/// better than notes: every edge gets a slight haze.
+///
+/// # Errors
+/// When the picture would be empty or more than 65535 pixels wide or high.
+pub fn jpeg(page: &Page, options: &ImageOptions) -> Result<Vec<u8>, RenderError> {
+    let options = ImageOptions {
+        transparent: false,
+        ..*options
+    };
+    let picture = draw(page, &options)?;
+    let (_, data) = channels(&picture, &options);
+    let mut file = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 95);
+    encoder.set_pixel_density(image::codecs::jpeg::PixelDensity::dpi(
+        options.dots_per_inch,
+    ));
+    encoder
+        .encode(
+            &data,
+            picture.width().into(),
+            picture.height().into(),
+            image::ExtendedColorType::L8,
+        )
+        .map_err(|error| RenderError::Format(error.to_string()))?;
+    Ok(file)
+}
+
+/// Draws a page as a compressed TIFF picture, which printers and page-layout
+/// programs ask for.
+///
+/// # Errors
+/// When the picture would be empty or more than 65535 pixels wide or high.
+pub fn tiff(page: &Page, options: &ImageOptions) -> Result<Vec<u8>, RenderError> {
+    let picture = draw(page, options)?;
+    let mut file = std::io::Cursor::new(Vec::new());
+    write_tiff(&picture, options, &mut file)
+        .map_err(|error| RenderError::Format(error.to_string()))?;
+    Ok(file.into_inner())
+}
+
+fn write_tiff(
+    picture: &Pixmap,
+    options: &ImageOptions,
+    file: &mut std::io::Cursor<Vec<u8>>,
+) -> tiff::TiffResult<()> {
+    let (is_transparent, data) = channels(picture, options);
+    let mut encoder =
+        tiff::encoder::TiffEncoder::new(file)?.with_compression(tiff::encoder::Compression::Lzw);
+    let (width, height) = (picture.width().into(), picture.height().into());
+    let mut image = encoder.new_image::<tiff::encoder::colortype::Gray8>(width, height)?;
+    if is_transparent {
+        image.extra_samples(&[tiff::tags::ExtraSamples::UnassociatedAlpha])?;
+    }
+    let dots = tiff::encoder::Rational {
+        n: options.dots_per_inch.into(),
+        d: 1,
+    };
+    image.resolution(tiff::tags::ResolutionUnit::Inch, dots);
+    image.write_data(&data)
+}
+
 fn draw(page: &Page, options: &ImageOptions) -> Result<Pixmap, RenderError> {
     let scale = f64::from(options.dots_per_inch);
     let (width, height) = (pixels(page.width, scale)?, pixels(page.height, scale)?);

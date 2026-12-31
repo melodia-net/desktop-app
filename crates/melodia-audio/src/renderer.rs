@@ -13,6 +13,7 @@ use crate::synth::Synth;
 pub struct Renderer {
     player: Player,
     limiter: Limiter,
+    rate: u32,
 }
 
 impl Renderer {
@@ -33,6 +34,7 @@ impl Renderer {
         Ok(Self {
             player,
             limiter: Limiter::new(rate),
+            rate,
         })
     }
 
@@ -41,6 +43,12 @@ impl Renderer {
         for (part, level) in levels.iter().enumerate() {
             self.player.mix(part, *level);
         }
+    }
+
+    /// Frames in a second.
+    #[must_use]
+    pub fn rate(&self) -> u32 {
+        self.rate
     }
 
     /// Whether the performance is over. The last note can still ring after that.

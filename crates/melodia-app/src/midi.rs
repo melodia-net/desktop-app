@@ -1,16 +1,13 @@
-//! MIDI files: asks how to write the notes of one, and exports others.
-
-use std::sync::Arc;
+//! MIDI files: asks how to write the notes of one.
 
 use egui::{ComboBox, Context};
-use melodia_midi::{MidiError, MidiOptions, read_midi, write_midi};
+use melodia_midi::{MidiError, MidiOptions, read_midi};
 use melodia_model::NoteValue;
-use melodia_play::perform_with;
 
 use crate::{
     App,
     dialog::{self, Button},
-    file::{Delivery, Inbox, Kind, LaidOut, Message, Opened, Written},
+    file::{Delivery, Inbox, LaidOut, Message, Opened},
     text::Text,
 };
 
@@ -115,23 +112,5 @@ impl App {
             }
             None => {}
         }
-    }
-
-    /// Exports what is heard, with the swing that is chosen.
-    pub(crate) fn export_midi(&self) {
-        let document = Arc::clone(self.editor.document());
-        let swing = self.player.as_ref().and_then(|player| player.swing);
-        let kinds = vec![Kind {
-            name: self.text.get("export-midi"),
-            extension: "mid",
-        }];
-        let write = Box::new(move |_: &str| {
-            let piece = document.pieces.first();
-            let piece = piece.ok_or(Message::new("save-nothing"))?;
-            let rendition = perform_with(piece, |_| true, swing);
-            Ok(Written::new(write_midi(piece, &rendition)))
-        });
-        self.files
-            .save_as(&self.suggested_name(), kinds, write, self.outbox());
     }
 }

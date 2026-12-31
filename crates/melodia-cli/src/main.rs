@@ -1,14 +1,13 @@
 //! Melodia on the command line: batch conversion, printing and checking.
 
 mod convert;
-mod wav;
 
 use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use melodia_audio::{Renderer, SoundBank};
+use melodia_audio::{Recording, Renderer, SoundBank};
 use melodia_finale::{Import, Reader};
 use melodia_formats::{MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_midi::{MidiOptions, read_midi};
@@ -16,11 +15,11 @@ use melodia_model::Document;
 
 const HELP: &str = "\
 Usage:
-  melodia-cli convert SCORE FILE     Turn a score into .pdf, .docx, .svg,
-                                     .png, .webp, .musicxml, .mxl, .mid or
-                                     .melodia
-      --dpi NUMBER                   Pixels in an inch for .png, .webp and
-                                     .docx, 300 if left out
+  melodia-cli convert SCORE FILE     Turn a score into .pdf, .docx, .md, .svg,
+                                     .png, .webp, .tif, .jpg, .musicxml, .mxl,
+                                     .mid or .melodia
+      --dpi NUMBER                   Pixels in an inch for pictures and .docx,
+                                     300 if left out
       --music-font NAME              'Finale Maestro' or 'Bravura', instead of the
                                      font of the score
       --lines                        Draw each line of music by itself, without
@@ -29,19 +28,17 @@ Usage:
                                      without time signature and last barline
       --new-breaks                   Find new line and page breaks instead of
                                      keeping those of the score
-  melodia-cli sound SCORE FILE.wav   Play a score into a sound file
+  melodia-cli sound SCORE FILE       Play a score into a .wav or .flac file
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
-A score is a Melodia, MusicXML, MIDI or Finale file. A .svg, .png or .webp file
-holds one page or line, so a longer score gives numbered files.";
+A score is a Melodia, MusicXML, MIDI or Finale file. A picture holds one page
+or line, so a longer score gives numbered files.";
 
 /// The instruments that come with Melodia.
 static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
 
 /// Frames per second in sound files, as on a CD.
 const RATE: u32 = 44_100;
-/// Seconds after the last note, in which it rings out.
-const ENDING: usize = 3;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -120,17 +117,16 @@ fn sound(score: &Path, file: &Path) -> Result<(), Box<dyn Error>> {
     renderer.set_levels(&melodia_play::levels(piece, &rendition.staves, |one| {
         one.mix
     }));
-    let mut frames = Vec::new();
-    let mut ending = ENDING * RATE as usize;
-    let (mut left, mut right) = ([0.0; 1024], [0.0; 1024]);
-    while ending > 0 {
-        renderer.render(&mut left, &mut right);
-        frames.extend(left.into_iter().zip(right));
-        if renderer.is_finished() {
-            ending = ending.saturating_sub(left.len());
-        }
-    }
-    std::fs::write(file, wav::stereo(&frames, RATE)?)?;
+    let recording = Recording::new(renderer);
+    let is_flac = file
+        .extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("flac"));
+    let contents = if is_flac {
+        recording.flac()?
+    } else {
+        recording.wav()?
+    };
+    std::fs::write(file, contents)?;
     Ok(())
 }
 

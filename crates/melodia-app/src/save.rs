@@ -1,9 +1,8 @@
-//! Saves the score as a `.melodia` file, and exports it as `MusicXML`.
+//! Saves the score as a `.melodia` file.
 
 use std::sync::Arc;
 
-use melodia_formats::{LeftOut, compress_musicxml, write_melodia, write_musicxml};
-use melodia_model::Document;
+use melodia_formats::write_melodia;
 
 use crate::{
     App, NAME,
@@ -42,31 +41,10 @@ impl App {
             .save_as(&self.suggested_name(), kinds, self.own_file(), inbox);
     }
 
-    pub(crate) fn export_musicxml(&self) {
-        let kinds = [("save-mxl", "mxl"), ("save-musicxml", "musicxml")];
-        let kinds = kinds.map(|(key, extension)| Kind {
-            name: self.text.get(key),
-            extension,
-        });
-        let document = Arc::clone(self.editor.document());
-        let write = Box::new(move |ending: &str| musicxml(&document, ending));
-        let inbox = self.outbox();
-        self.files
-            .save_as(&self.suggested_name(), kinds.into(), write, inbox);
-    }
-
     /// The inbox for a file with the score as it is now.
     fn inbox(&self) -> Inbox {
         let mut inbox = self.inbox.clone();
         inbox.state = self.editor.state();
-        inbox
-    }
-
-    /// The inbox for a copy in another kind of file. The score still belongs to
-    /// its own file.
-    pub(crate) fn outbox(&self) -> Inbox {
-        let mut inbox = self.inbox.clone();
-        inbox.exports = true;
         inbox
     }
 
@@ -106,38 +84,8 @@ impl App {
 }
 
 /// What files say that they were made with.
-fn software() -> String {
+pub(crate) fn software() -> String {
     format!("{NAME} {}", env!("CARGO_PKG_VERSION"))
-}
-
-fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
-    let piece = document
-        .pieces
-        .first()
-        .ok_or(Message::new("save-nothing"))?;
-    let export = write_musicxml(document, piece, &software());
-    let contents = if ending == "mxl" {
-        compress_musicxml(&export.xml).map_err(|_| Message::new("open-too-large"))?
-    } else {
-        export.xml.into_bytes()
-    };
-    let warnings = export.left_out.into_iter().map(|(what, count)| Message {
-        key: match what {
-            LeftOut::Line => "left-out-line",
-            LeftOut::Note => "left-out-note",
-            LeftOut::Drawing => "left-out-drawing",
-            LeftOut::HiddenMark => "left-out-hidden-mark",
-            LeftOut::Mix => "left-out-mix",
-            LeftOut::Symbol => "left-out-symbol",
-            LeftOut::TextSymbol => "left-out-text-symbol",
-            LeftOut::StaffStyle => "left-out-staff-style",
-        },
-        count: Some(count),
-    });
-    Ok(Written {
-        warnings: warnings.collect(),
-        ..Written::new(contents)
-    })
 }
 
 /// Leaves out what means something in a path.

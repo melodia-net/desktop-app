@@ -398,6 +398,19 @@ impl Importer<'_> {
         self.adjustments.set(element, handle, offset(moved));
     }
 
+    /// Moves something in one linked part. There, no distance means that a move
+    /// in the score does not count.
+    pub(super) fn adjust_in_part(
+        &mut self,
+        part: i64,
+        element: Element,
+        handle: Handle,
+        moved: exchange::Offset,
+    ) {
+        let moves = self.in_parts.entry(part).or_default();
+        moves.set(element, handle, offset(moved));
+    }
+
     /// Moves something at a note. When it was moved so far that it is on the
     /// other side, that side is what counts.
     fn adjust_or_turn(
