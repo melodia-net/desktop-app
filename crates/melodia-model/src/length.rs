@@ -1,4 +1,5 @@
-use std::ops::{Add, Mul, Sub};
+use std::iter::Sum;
+use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 /// A distance on the page, stored as a whole number of 1/64 EVPU.
 ///
@@ -40,6 +41,34 @@ impl Length {
         Self(((tenths + half) / 254) as i32)
     }
 
+    /// The length without its sign.
+    #[must_use]
+    pub const fn abs(self) -> Self {
+        Self(self.0.abs())
+    }
+
+    /// The length times a ratio, rounded to the nearest unit, with halves away
+    /// from zero.
+    ///
+    /// # Panics
+    /// Panics if the denominator is not positive.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a distance on a page is far below the limit"
+    )]
+    pub const fn scale(self, numerator: i32, denominator: i32) -> Self {
+        assert!(denominator > 0, "a ratio needs a positive denominator");
+        let product = self.0 as i64 * numerator as i64;
+        let half = (denominator / 2) as i64;
+        let rounded = if product < 0 {
+            product - half
+        } else {
+            product + half
+        };
+        Self((rounded / denominator as i64) as i32)
+    }
+
     /// The length as a count of 1/64 EVPU.
     #[must_use]
     pub const fn units(self) -> i32 {
@@ -77,6 +106,41 @@ impl Mul<i32> for Length {
     }
 }
 
+/// Rounds to the nearest unit, with halves away from zero.
+impl Div<i32> for Length {
+    type Output = Self;
+
+    fn div(self, divisor: i32) -> Self {
+        self.scale(divisor.signum(), divisor.abs())
+    }
+}
+
+impl Neg for Length {
+    type Output = Self;
+
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl AddAssign for Length {
+    fn add_assign(&mut self, other: Self) {
+        self.0 += other.0;
+    }
+}
+
+impl SubAssign for Length {
+    fn sub_assign(&mut self, other: Self) {
+        self.0 -= other.0;
+    }
+}
+
+impl Sum for Length {
+    fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
+        iter.fold(Self::ZERO, Add::add)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +156,14 @@ mod tests {
         // 210 mm is 152,390.55 units.
         assert_eq!(Length::from_mm(210).units(), 152_391);
         assert_eq!(Length::from_mm(-210).units(), -152_391);
+    }
+
+    #[test]
+    fn scaling_rounds_the_same_way_on_both_sides_of_zero() {
+        let length = Length::from_units(5);
+        assert_eq!(length / 2, Length::from_units(3));
+        assert_eq!(-length / 2, Length::from_units(-3));
+        assert_eq!(length / -2, Length::from_units(-3));
+        assert_eq!(length.scale(2, 3), Length::from_units(3));
     }
 }

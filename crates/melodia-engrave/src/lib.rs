@@ -9,6 +9,7 @@ use melodia_model::{Document, Length};
 
 /// The distance between two staff lines.
 const STAFF_SPACE: Length = Length::from_evpu(24);
+const STAFF_DISTANCE: Length = Length::from_evpu(240);
 const STAFF_LINE_THICKNESS: Length = Length::from_evpu(3);
 
 /// A laid-out page.
@@ -45,20 +46,27 @@ pub struct Point {
     pub y: Length,
 }
 
-/// Lays out a document.
+/// Lays out the full score of a document.
 #[must_use]
 pub fn layout(document: &Document) -> Vec<Page> {
-    let page = &document.page;
-    let instructions = document
-        .staves
-        .iter()
+    let page = document.score().map(|score| score.page).unwrap_or_default();
+    let staves = document
+        .pieces
+        .first()
+        .map_or(0, |piece| piece.staves.len());
+    let instructions = (0..)
+        .take(staves)
         .flat_map(|staff| {
             (0..5).map(move |line| {
-                let y = page.margin + staff.top + STAFF_SPACE * line;
+                let distance = STAFF_DISTANCE * staff + STAFF_SPACE * line;
+                let y = page.margins.top + distance;
                 Instruction::Line {
-                    from: Point { x: page.margin, y },
+                    from: Point {
+                        x: page.margins.left,
+                        y,
+                    },
                     to: Point {
-                        x: page.width - page.margin,
+                        x: page.width - page.margins.right,
                         y,
                     },
                     thickness: STAFF_LINE_THICKNESS,
@@ -80,15 +88,16 @@ mod tests {
     #[test]
     fn a_staff_has_five_evenly_spaced_lines_between_the_margins() {
         let document = Document::default();
+        let page = document.score().unwrap().page;
         let pages = layout(&document);
 
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].instructions.len(), 5);
         for (index, instruction) in (0..).zip(&pages[0].instructions) {
             let Instruction::Line { from, to, .. } = instruction;
-            assert_eq!(from.x, document.page.margin);
-            assert_eq!(to.x, document.page.width - document.page.margin);
-            assert_eq!(from.y, document.page.margin + STAFF_SPACE * index);
+            assert_eq!(from.x, page.margins.left);
+            assert_eq!(to.x, page.width - page.margins.right);
+            assert_eq!(from.y, page.margins.top + STAFF_SPACE * index);
             assert_eq!(to.y, from.y);
         }
     }
