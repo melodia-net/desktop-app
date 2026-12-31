@@ -226,7 +226,9 @@ impl Instrument {
     #[must_use]
     pub fn next_update(&self) -> Option<Duration> {
         match &self.output {
-            Some(output) if self.is_loaded && !output.is_troubled() => Some(IDLE),
+            Some(output) if self.is_loaded && self.font.is_some() && !output.is_troubled() => {
+                Some(IDLE)
+            }
             None if !self.is_waiting() => None,
             _ => Some(SOON),
         }

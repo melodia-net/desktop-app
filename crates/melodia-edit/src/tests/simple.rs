@@ -362,3 +362,42 @@ fn any_strokes_leave_a_sound_score() {
         assert_eq!(writer.editor.document().pieces, start);
     }
 }
+
+#[test]
+fn keys_of_a_midi_keyboard_become_notes() {
+    let mut writer = Writer::new("");
+    writer
+        .simple
+        .play(&mut writer.editor, &[67, 60, 64])
+        .unwrap();
+    // A letter goes on from the top note.
+    writer.letters("A");
+    writer.press(Stroke::Dot).unwrap();
+    writer.simple.play(&mut writer.editor, &[61]).unwrap();
+    writer.shows(&["C4+E4+G4:4 A4:4. C#4:4"]);
+    writer.undo();
+    writer.simple.extras.rest = true;
+    writer.simple.play(&mut writer.editor, &[61]).unwrap();
+    writer.shows(&["C4+E4+G4:4 A4:4. -:4"]);
+    writer.press(Stroke::Leave).unwrap();
+    let nowhere = writer.simple.play(&mut writer.editor, &[61]);
+    assert_eq!(nowhere, Err(Refusal::NotPossible));
+
+    // The key decides between sharps and flats. It sounds in F sharp major, but
+    // is read in A flat major.
+    let clarinet = Interval {
+        steps: 1,
+        semitones: 2,
+    };
+    writer.editor = with_key(score(""), 6, clarinet);
+    writer.simple = SimpleEntry::default();
+    writer.simple.start(&writer.editor);
+    writer.simple.play(&mut writer.editor, &[66]).unwrap();
+    writer.shows(&["Gb4:4"]);
+
+    let mut document = (**writer.editor.document()).clone();
+    document.pieces[0].instruments[0].sound = melodia_model::Sound::Percussion;
+    writer.editor = Editor::new(document);
+    let drum = writer.simple.play(&mut writer.editor, &[36]);
+    assert_eq!(drum, Err(Refusal::NotPossible));
+}
