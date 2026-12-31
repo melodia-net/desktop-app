@@ -238,7 +238,7 @@ impl Source {
         let before = self
             .player
             .as_ref()
-            .map(|player| (player.is_playing(), player.position()));
+            .map(|player| (player.is_playing(), player.position(), player.wait()));
         for data in data.chunks_mut(FRAMES * channels) {
             let frames = data.len() / channels;
             self.render(frames);
@@ -255,9 +255,9 @@ impl Source {
                 }
             }
         }
-        if let (Some(player), Some((was_playing, position))) = (&self.player, before) {
+        if let (Some(player), Some((was_playing, position, wait))) = (&self.player, before) {
             if was_playing {
-                self.clock.set_playing(position, delay);
+                self.clock.set_playing(position, delay + wait);
                 self.ending = (!player.is_playing()).then_some(delay);
             }
             // The clock goes on until the sound card has caught up.
@@ -348,6 +348,10 @@ mod tests {
     /// A performance of one second. It makes no sound, because the font is
     /// empty.
     fn player() -> Box<Player> {
+        player_after(None)
+    }
+
+    fn player_after(count_in: Option<Arc<Performance>>) -> Box<Player> {
         let note = Note {
             part: 0,
             start: Duration::ZERO,
@@ -360,7 +364,33 @@ mod tests {
         };
         let performance = Arc::new(Performance::new(vec![part], vec![note], vec![]));
         let synth = Synth::new(Arc::new(Font::default()), &performance, RATE);
-        Box::new(Player::new(synth, performance, RATE))
+        Box::new(Player::new(synth, performance, count_in, RATE))
+    }
+
+    #[test]
+    fn the_music_waits_for_the_count_in() {
+        let clock = Arc::new(Clock::new());
+        let (mut commands, incoming) = rtrb::RingBuffer::new(COMMANDS);
+        let (outgoing, _bin) = rtrb::RingBuffer::new(COMMANDS);
+        let (_hands, touched) = rtrb::RingBuffer::new(TOUCHES);
+        let mut source = Source::new(incoming, touched, outgoing, clock.clone(), RATE);
+        let count_in = Performance::default().lasting(Duration::from_millis(150));
+        let player = player_after(Some(Arc::new(count_in)));
+        commands.push(Command::Load(player)).unwrap();
+        let from = Duration::from_millis(500);
+        commands.push(Command::Play(from)).unwrap();
+        let position = |source: &mut Source| {
+            // A tenth of a second, in stereo.
+            source.fill(&mut vec![0.0_f32; 9600], 2, Duration::ZERO);
+            source.player.as_ref().unwrap().position().as_millis()
+        };
+        assert_eq!(position(&mut source), 500);
+        let (is_playing, heard) = clock.read();
+        assert!(is_playing && heard < from);
+        assert_eq!(position(&mut source), 550);
+        // It counts only once.
+        commands.push(Command::Play(from)).unwrap();
+        assert_eq!(position(&mut source), 600);
     }
 
     #[test]

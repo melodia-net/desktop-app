@@ -248,6 +248,7 @@ impl App {
         let document = Document::default();
         let mut player = setup.sounds.and_then(Player::new);
         if let Some(player) = &mut player {
+            player.metronome = preferences.metronome;
             player.show_new_score(&document);
         }
         let hands = player.as_ref().map(Player::hands);
@@ -330,6 +331,9 @@ impl App {
     pub fn save(&self) -> String {
         let mut preferences = self.preferences.clone();
         self.palettes.save(&mut preferences.palettes);
+        if let Some(player) = &self.player {
+            preferences.metronome = player.metronome;
+        }
         preferences.write()
     }
 

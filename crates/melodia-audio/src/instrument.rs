@@ -209,7 +209,7 @@ impl Instrument {
         let part = Part { sound: self.sound };
         let nothing = Arc::new(Performance::new(vec![part], Vec::new(), Vec::new()));
         let synth = Synth::new(font, &nothing, output.rate);
-        let player = Player::new(synth, nothing, output.rate);
+        let player = Player::new(synth, nothing, None, output.rate);
         output.send(Command::Load(Box::new(player)));
         self.is_loaded = true;
         if let Some(mut hands) = output.take_hands() {

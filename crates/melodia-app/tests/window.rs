@@ -465,8 +465,9 @@ fn a_test_build_shows_its_number() {
     window.get_by_label("Test build 42");
 }
 
+static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
+
 fn open_with_sounds(language: &str, measures: usize) -> Window {
-    static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
     let disk = Disk::default();
     disk.0
         .borrow_mut()
@@ -561,6 +562,28 @@ fn instruments_can_be_switched_off() {
     let flute = window.get_by_label("Flute");
     let heard = flute.accesskit_node().toggled();
     assert_eq!(heard, Some(egui::accesskit::Toggled::False));
+}
+
+#[test]
+fn the_metronome_is_remembered() {
+    let mut window = open_with_sounds("en", 2);
+    click(&mut window, "Metronome");
+    click(&mut window, "Click along with the music");
+    let count_in = "Count in one measure before playing";
+    window.get_by_label(count_in);
+    let saved = window.state().as_ref().expect("the app").save();
+    let mut window = open_with(Setup {
+        saved: Some(saved),
+        sounds: Some(SOUNDS),
+        ..setup("en", false)
+    });
+    click(&mut window, "Metronome");
+    let is_on = |name| {
+        let choice = window.get_by_label(name).accesskit_node().toggled();
+        choice == Some(egui::accesskit::Toggled::True)
+    };
+    assert!(is_on("Click along with the music"));
+    assert!(!is_on(count_in));
 }
 
 #[test]
