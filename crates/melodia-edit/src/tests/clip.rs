@@ -196,6 +196,8 @@ fn music(editor: &Editor, measure: usize) -> Vec<(usize, Fraction, Vec<melodia_m
             for entry in &mut entries {
                 entry.id = 0.into();
                 entry.notes.iter_mut().for_each(|note| note.id = 0.into());
+                let marks = entry.articulations.iter_mut();
+                marks.for_each(|mark| mark.id = 0.into());
             }
             all.push((index, at, entries));
         }

@@ -1,13 +1,15 @@
 use melodia_model::NoteValue::{Eighth, Half, Quarter, Whole};
 use melodia_model::{
-    Alteration, Anchor, Barline, Clef, Document, Duration, Ending, EntryId, Fraction, Grace,
-    Interval, KeyChange, KeySignature, Line, LineKind, LineStyle, MeasureId, Mode, NoteId,
-    NoteValue, Pitch, Placement, StemDirection, Step, Tie, TimeSignature, Tuplet, timed,
+    Alteration, Anchor, ArticulationKind, Barline, Clef, Document, Duration, Ending, EntryId,
+    ExpressionKind, Fraction, Grace, Interval, KeyChange, KeySignature, Line, LineKind, LineStyle,
+    MeasureId, Mode, NoteId, NoteValue, Pitch, Placement, Position, StemDirection, Step, Tie,
+    TimeSignature, Tuplet, timed,
 };
 
 use super::*;
 
 mod clip;
+mod marks;
 mod pages;
 mod signatures;
 mod simple;
@@ -630,7 +632,34 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
     let clip = Clip::copy(editor.document(), &region)
         .filter(|_| may_grow)
         .map(std::sync::Arc::new);
-    Some(match dice.roll(23) {
+    let marks: Vec<_> = crate::marks(editor.document()).map(|(id, _)| id).collect();
+    let mark = dice.pick(&marks);
+    Some(match dice.roll(28) {
+        23 | 24 => Command::Articulate {
+            entries: vec![chosen?],
+            marks: vec![
+                [ArticulationKind::Staccato, ArticulationKind::Accent][dice.roll(2)].clone(),
+            ],
+            placement: Placement::Auto,
+        },
+        25 => Command::Express {
+            places: vec![at],
+            expression: ExpressionKind::Expressive("dolce".into()).into(),
+        },
+        26 => Command::DeleteMarks(vec![mark?]),
+        27 => Command::EditMarks {
+            marks: vec![mark?],
+            edit: [
+                MarkEdit::Placement(Placement::Above),
+                MarkEdit::Attach(Anchor::Entry(chosen?)),
+                MarkEdit::Attach(Anchor::Position(Position {
+                    staff: at.staff,
+                    measure: at.measure,
+                    at: at.at,
+                })),
+            ][dice.roll(3)]
+            .clone(),
+        },
         20 => Command::SetClef {
             staves: vec![at.staff],
             from: (at.measure, at.at),
@@ -704,6 +733,9 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
 fn check_order(document: &Document) {
     let piece = &document.pieces[0];
     let mut seen = std::collections::BTreeSet::new();
+    for (mark, _) in crate::marks(document) {
+        assert!(seen.insert(mark.number()), "an identity is used twice");
+    }
     for (index, measure) in piece.measures.iter().enumerate() {
         let length = piece.measure_length(index);
         for layer in measure.music.values().flat_map(|music| &music.layers) {

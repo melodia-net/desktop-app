@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use melodia_model::{Document, Fraction, MeasureId, NoteId, Piece, StaffId, timed};
+use melodia_model::{Document, Entry, EntryId, Fraction, MeasureId, NoteId, Piece, StaffId, timed};
 
 use crate::Refusal;
 use crate::find;
@@ -125,13 +125,27 @@ impl Region {
         })
     }
 
+    /// All notes, chords and rests that start in it.
+    #[must_use]
+    pub fn entries(&self, document: &Document) -> Vec<EntryId> {
+        self.collect(document, |entry| [entry.id])
+    }
+
     /// All notes that start in it.
     #[must_use]
     pub fn notes(&self, document: &Document) -> Vec<NoteId> {
+        self.collect(document, |entry| entry.notes.iter().map(|note| note.id))
+    }
+
+    fn collect<'a, T, I: IntoIterator<Item = T>>(
+        &self,
+        document: &'a Document,
+        get: impl Fn(&'a Entry) -> I,
+    ) -> Vec<T> {
         let Ok(span) = self.find(document) else {
             return Vec::new();
         };
-        let mut notes = Vec::new();
+        let mut all = Vec::new();
         for (index, from, to) in span.measures(document) {
             let measure = &document.pieces[span.piece].measures[index];
             for staff in &span.staves {
@@ -139,10 +153,10 @@ impl Region {
                 let passages = layers.into_iter().flatten().flat_map(|own| own.passages());
                 let entries = passages.flat_map(|(start, entries)| timed(start, entries));
                 let inside = entries.filter(|entry| from <= entry.at && entry.at < to);
-                notes.extend(inside.flat_map(|own| own.entry.notes.iter().map(|note| note.id)));
+                all.extend(inside.flat_map(|own| get(own.entry)));
             }
         }
-        notes
+        all
     }
 
     /// Where it starts, on its upper staff.
