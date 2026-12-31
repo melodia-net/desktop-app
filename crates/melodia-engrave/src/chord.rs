@@ -319,6 +319,41 @@ impl<'a> Chord<'a> {
         rest_symbol(self.entry.duration.value)
     }
 
+    /// Moves a rest under a beam away from it, by whole spaces.
+    pub(crate) fn move_rest_from(&mut self, beam: &[Rect], x: Length, stems_up: bool) {
+        let Some(usual) = self.rest else {
+            return;
+        };
+        if self.entry.rest_position.is_some() {
+            return;
+        }
+        let mut position = usual;
+        let own = symbol_box(self.rest_symbol(), self.size).moved(x + self.x, Length::ZERO);
+        let near = beam
+            .iter()
+            .filter(|area| area.left < own.right && area.right > own.left);
+        let clear = sp(25);
+        if stems_up {
+            let Some(edge) = near.map(|area| area.bottom).max() else {
+                return;
+            };
+            while y_of(position) + own.top < edge + clear {
+                position -= 2;
+            }
+        } else {
+            let Some(edge) = near.map(|area| area.top).min() else {
+                return;
+            };
+            while y_of(position) + own.bottom > edge - clear {
+                position += 2;
+            }
+        }
+        self.rest = Some(position);
+        for dot in &mut self.dots {
+            dot.y += y_of(position) - y_of(usual);
+        }
+    }
+
     fn rest_width(&self) -> Length {
         symbol_box(self.rest_symbol(), self.size).right
     }

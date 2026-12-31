@@ -209,7 +209,10 @@ fn a_pasted_measure_is_the_same_whatever_is_in_it() {
         let mut dice = Dice(seed * 104_729);
         let mut editor = score("C4:4 D4:4 (3 E4:8 F4:8 G4:8 A4:4");
         for _ in 0..40 {
-            if let Some(command) = random_command(&editor, &mut dice) {
+            if let Some(command) = random_command(&editor, &mut dice)
+                // Measures of different length can't hold the same.
+                && !matches!(command, Command::SetTime { .. })
+            {
                 let _ = editor.run(&command);
                 check_order(editor.document());
             }

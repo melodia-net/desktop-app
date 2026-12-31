@@ -147,6 +147,17 @@ impl Piece {
             .find(|instrument| instrument.staves.contains(&staff))
     }
 
+    /// The groups of staves in a system that starts with a measure.
+    pub fn groups_at(&self, measure: usize) -> impl Iterator<Item = &StaffGroup> {
+        self.groups.iter().filter(move |group| {
+            group.measures.is_none_or(|(first, last)| {
+                let starts = self.measure_index(first).unwrap_or(0);
+                let ends = self.measure_index(last).unwrap_or(usize::MAX);
+                (starts..=ends).contains(&measure)
+            })
+        })
+    }
+
     /// Every entry with the index of its measure and its staff.
     pub fn entries(&self) -> impl Iterator<Item = (usize, StaffId, &Entry)> {
         self.measures

@@ -27,6 +27,9 @@ impl Item {
             self.choice,
             Choice::Tool(
                 Tool::Selection
+                    | Tool::KeySignature
+                    | Tool::TimeSignature
+                    | Tool::Clef
                     | Tool::SimpleEntry
                     | Tool::Lyrics
                     | Tool::Chord
@@ -111,6 +114,9 @@ impl Tool {
     pub(crate) fn hint(self) -> &'static str {
         match self {
             Self::Selection => "hint-selection",
+            Self::Clef => "hint-clef",
+            Self::KeySignature => "hint-key-signature",
+            Self::TimeSignature => "hint-time-signature",
             Self::SimpleEntry => "hint-simple-entry",
             Self::Lyrics => "hint-lyrics",
             Self::Chord => "hint-chord",

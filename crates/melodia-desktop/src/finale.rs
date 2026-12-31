@@ -57,7 +57,6 @@ const fn description(loss: Loss) -> &'static str {
         Loss::StaffLines => "finale-staff-lines",
         Loss::StaffSetting => "finale-staff-setting",
         Loss::NameChange => "finale-name-change",
-        Loss::Group => "finale-group",
         Loss::Duration => "finale-duration",
         Loss::Tuplet => "finale-tuplet",
         Loss::Timing => "finale-timing",

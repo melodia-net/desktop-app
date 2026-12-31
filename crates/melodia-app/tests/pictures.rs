@@ -222,6 +222,31 @@ fn pictures() {
             "Bbmaj7 Gm7 C7/E F:0",
         );
     });
+    let signature = Picture {
+        name: "clef-dialog",
+        language: "en",
+        ..quartet
+    };
+    take(&signature, |window| {
+        open_dialog(window, "Clef");
+    });
+    let signature = Picture {
+        name: "key-dialog-french",
+        language: "fr",
+        ..quartet
+    };
+    take(&signature, |window| {
+        open_dialog(window, "Armure");
+    });
+    let signature = Picture {
+        name: "time-dialog-dark",
+        language: "en",
+        theme: Theme::Dark,
+        ..quartet
+    };
+    take(&signature, |window| {
+        open_dialog(window, "Time Signature");
+    });
     let unsaved = Picture {
         name: "unsaved-french",
         language: "fr",
@@ -354,4 +379,16 @@ fn pictures() {
     take(&long, |window| {
         window.key_press_modifiers(Modifiers::COMMAND, Key::E);
     });
+}
+
+/// Opens the dialog of a tool for the first measure.
+fn open_dialog(window: &mut Window, tool: &str) {
+    window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+    window.run();
+    window.get_by_label(tool).click();
+    window.run();
+    window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    window.run();
+    window.key_press(Key::Enter);
+    window.run();
 }
