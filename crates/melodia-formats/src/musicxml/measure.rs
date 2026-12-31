@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use melodia_model::{
     Barline, Beam, Clef, ClefChange, Duration, Ending, Entry, Fraction, InstrumentId, Interval,
     KeyChange, KeySignature, LAYERS, Mode, NoteValue, Passage, Pitch, Sound, StaffId, SystemStart,
-    Text, TimePart, TimeSignature, TimeSymbol,
+    Text, TimePart, TimeSignature, TimeSymbol, timed,
 };
 use roxmltree::Node;
 
@@ -183,6 +183,41 @@ fn read_measure(reader: &mut Reader, part: &mut Part<'_>, index: usize, node: No
     }
     let length = measure.length.unwrap_or(nominal);
     place_voices(reader, part, index, length, voices);
+    join_rolls(reader, part, index);
+}
+
+/// Joins the chords that are rolled as one over several staves.
+fn join_rolls(reader: &mut Reader, part: &Part<'_>, index: usize) {
+    let numbers = std::mem::take(&mut reader.rolls);
+    if numbers.len() < 2 {
+        return;
+    }
+    let music = &mut reader.piece.measures[index].music;
+    // The rolls of the staves below, by their time and number.
+    let mut below: HashSet<(Fraction, &str)> = HashSet::new();
+    for staff in part.staves.iter().rev() {
+        let mut own = Vec::new();
+        for layer in music
+            .get_mut(staff)
+            .into_iter()
+            .flat_map(|music| &mut music.layers)
+        {
+            let first = std::iter::once((Fraction::ZERO, &mut layer.first));
+            let second = layer.second.iter_mut();
+            for (at, entries) in first.chain(second.map(|one| (one.at, &mut one.entries))) {
+                let times: Vec<_> = timed(at, entries).iter().map(|one| one.at).collect();
+                for (entry, at) in entries.iter_mut().zip(times) {
+                    for mark in &mut entry.articulations {
+                        if let Some(number) = numbers.get(&mark.id) {
+                            mark.joins_below = below.contains(&(at, number.as_str()));
+                            own.push((at, number.as_str()));
+                        }
+                    }
+                }
+            }
+        }
+        below.extend(own);
+    }
 }
 
 fn voice_key(node: Node<'_, '_>) -> VoiceKey {

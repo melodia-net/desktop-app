@@ -337,6 +337,8 @@ exchange! {
         vertical: String,
         /// The offset that belongs to the kind of mark.
         default_offset: Offset,
+        /// The same from a note, where that reaches further.
+        entry_offset: i64,
         enclosure: Option<String>,
     }
     /// A slur, hairpin or other line.

@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use melodia_model::{
-    Alteration, Anchor, Articulation, ArticulationKind, Clef, Document, Dynamic, Entry, EntryId,
-    Expression, ExpressionKind, Fraction, Grace, Line, LineKind, LineStyle, Note, NoteValue,
-    PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, Tremolo,
+    Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Clef, Document, Dynamic,
+    Entry, EntryId, Expression, ExpressionKind, Fraction, Grace, Line, LineKind, LineStyle, Note,
+    NoteValue, PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, Tremolo,
 };
 use melodia_play::{Event, Performance, perform, try_notes};
 
@@ -77,6 +77,7 @@ impl Score {
             id: self.0.ids.next(),
             kind,
             placement: Placement::default(),
+            joins_below: false,
         });
     }
 
@@ -257,6 +258,7 @@ fn only_the_end_of_a_tied_note_is_short() {
         id: score.0.ids.next(),
         kind: ArticulationKind::Staccato,
         placement: Placement::default(),
+        joins_below: false,
     };
     score.add(0, 1, Step::C, NoteValue::Quarter, |entry| {
         entry.articulations.push(mark);
@@ -450,4 +452,27 @@ fn rests_at_the_end_count() {
     assert_eq!(all.performance.end(), all.timeline.end());
     let none = perform(piece, |_| false);
     assert_eq!(none.performance.end(), Duration::from_secs(8));
+}
+
+#[test]
+fn a_roll_over_two_staves_starts_at_the_bottom() {
+    let starts = |joins_below| {
+        let mut score = Score::new(1);
+        for staff in [0, 1] {
+            let mark = Articulation {
+                id: score.0.ids.next(),
+                kind: ArticulationKind::Arpeggio(ArpeggioDirection::Unmarked),
+                placement: Placement::default(),
+                joins_below: joins_below && staff == 0,
+            };
+            score.add(staff, 0, Step::C, NoteValue::Whole, |entry| {
+                entry.articulations.push(mark);
+            });
+        }
+        let notes = score.notes();
+        notes.iter().map(|note| note.1).collect::<Vec<_>>()
+    };
+    assert_eq!(starts(false), [0, 0]);
+    let joined = starts(true);
+    assert!(joined.contains(&0) && joined.iter().any(|&start| start > 0));
 }

@@ -347,10 +347,11 @@ fn marks_moved_by_hand_stay_where_they_were_put() {
         }
     ));
     assert_eq!(expressions[0].placement, Placement::Below);
-    // Finale counts upwards, and Melodia downwards.
+    // Finale counts upwards from 96 EVPU below the staff, and Melodia downwards
+    // from 80.
     let moved = Offset {
         x: Length::from_evpu(10),
-        y: Length::from_evpu(20),
+        y: Length::from_evpu(36),
     };
     let score = import.document.score().unwrap();
     let element = Element::Mark(expressions[0].id);
@@ -396,6 +397,13 @@ fn slurs_hold_on_to_their_notes_and_hairpins_to_a_time() {
     assert_eq!(piece.lines[1].kind, LineKind::Crescendo);
     assert_eq!(piece.lines[1].placement, Placement::Below);
     assert!(matches!(piece.lines[1].end, Anchor::Position(end) if end.at == Fraction::new(3, 4)));
+    // It is 44 EVPU below the staff, and Melodia counts from 80 below.
+    let element = Element::Line(piece.lines[1].id, Segment::default());
+    let score = import.document.score().unwrap();
+    for handle in [Handle::Start, Handle::End] {
+        let moved = score.adjustments.get(element, handle).unwrap();
+        assert_eq!(moved.y, Length::from_evpu(-36));
+    }
     // The bend is reported, not lost in silence. The last slur is on a staff
     // that was deleted, so Finale does not show it either.
     assert_eq!(import.report.losses[&Loss::Line], 1);

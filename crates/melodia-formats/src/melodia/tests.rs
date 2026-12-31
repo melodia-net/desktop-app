@@ -129,11 +129,13 @@ fn sample() -> Document {
                 id: ids.next(),
                 kind: ArticulationKind::Fermata(FermataLength::Long),
                 placement: Placement::Above,
+                joins_below: true,
             },
             Articulation {
                 id: ids.next(),
                 kind: ArticulationKind::Symbol('\u{E610}'),
                 placement: Placement::Auto,
+                joins_below: false,
             },
         ],
         lyrics: vec![Syllable {
