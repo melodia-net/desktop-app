@@ -226,15 +226,16 @@ impl Importer<'_> {
                 self.lose(Loss::Line);
                 continue;
             };
-            let curves = [
-                source.curve,
-                source.curve_before_break,
-                source.curve_after_break,
-            ];
-            if curves.iter().any(Option::is_some) {
+            if source.curve_before_break.is_some() || source.curve_after_break.is_some() {
                 self.lose(Loss::SlurShape);
             }
             let id = self.ids.next();
+            if let Some([start_x, start_y, end_x, end_y]) = source.curve {
+                // Finale measures them from the ends too.
+                let element = Element::Line(id, Segment::default());
+                self.adjust(element, Handle::ControlStart, [start_x, start_y]);
+                self.adjust(element, Handle::ControlEnd, [end_x, end_y]);
+            }
             for (end, handle) in [(&source.start, Handle::Start), (&source.end, Handle::End)] {
                 let [x, y] = end.offset.unwrap_or_default();
                 // As for expressions: away from notes, heights are from the staff.
@@ -251,6 +252,14 @@ impl Importer<'_> {
                 end,
                 placement: match (&source.side, source.on_notes) {
                     (Some(side), _) => placement(Some(side.as_str())),
+                    // A curve that was shaped shows its side.
+                    (None, true) if let Some([_, start, _, end]) = source.curve => {
+                        match (start + end).signum() {
+                            1 => Placement::Above,
+                            -1 => Placement::Below,
+                            _ => Placement::Auto,
+                        }
+                    }
                     (None, true) => Placement::Auto,
                     (None, false) => source
                         .start

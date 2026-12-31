@@ -261,6 +261,11 @@ pub struct Offset {
 ///
 /// Each move is measured from where automatic layout puts the thing, at full
 /// size. So it survives a new layout, and removing it resets the thing.
+///
+/// The control points of slurs and ties are different: they are measured from
+/// the ends of the curve, after those were moved. So a curve that was shaped by
+/// hand keeps its shape, whatever the automatic one would be. The shape of
+/// segment 0 is for a curve that is not split over systems.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Vec<Move>", from = "Vec<Move>")]
 pub struct Adjustments(BTreeMap<(Element, Handle), Offset>);
