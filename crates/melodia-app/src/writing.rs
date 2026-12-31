@@ -375,6 +375,26 @@ impl App {
         }
     }
 
+    /// Lays out a change that is only tried, and looks at it. Whoever does that
+    /// has to change the score afterwards, or put it back with
+    /// [`score_changed`](Self::score_changed).
+    pub(crate) fn with_trial<T>(
+        &mut self,
+        document: &Document,
+        changed: &Changed,
+        look: impl FnOnce(&[melodia_engrave::Page]) -> T,
+    ) -> T {
+        if self.in_scroll_view() {
+            let layout = document.layout(self.layout);
+            let strips = layout.map(|layout| melodia_engrave::strips_of(document, layout));
+            return look(&strips.unwrap_or_default());
+        }
+        let edited = self.pages.update(document, self.layout, changed);
+        let pages = self.pages.all();
+        self.page_view.show_edited(&edited, pages.len());
+        look(pages)
+    }
+
     /// Lays out what is about to be shown, if it was edited. The other view waits
     /// until someone looks at it.
     /// Lays out what changed since the last time.

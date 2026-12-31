@@ -8,15 +8,15 @@ use std::collections::BTreeSet;
 use egui::{Context, Key, Modifiers};
 use melodia_edit::{Command, Corner, Mark, MarkEdit, NewExpression, marks};
 use melodia_model::{
-    Anchor, ArticulationKind, Document, Dynamic, EntryId, ExpressionKind, Length, LineKind, MarkId,
-    Placement, Position, Scope,
+    ArticulationKind, Document, Dynamic, EntryId, ExpressionKind, Length, LineKind, MarkId,
+    Placement, Scope,
 };
 
 use crate::{
     App,
     canvas::{Gesture, Spot, Touch},
     expression,
-    ink::{self, Drawn, MarkDrag},
+    ink::{self, Drawn, Grip, MarkDrag},
     metatool::{self, AGAIN, Meaning},
     on_note::{self, OnNote},
     tool::Tool,
@@ -29,10 +29,10 @@ const TWICE: f64 = 0.4;
 #[derive(Default)]
 pub(crate) struct Marking {
     /// Where the marks of the tool are.
-    drawn: Vec<Drawn>,
+    pub(crate) drawn: Vec<Drawn>,
     /// The tool and the view that this is right for, if any.
     drawn_for: Option<(Tool, bool)>,
-    chosen: BTreeSet<MarkId>,
+    pub(crate) chosen: BTreeSet<MarkId>,
     drag: Option<Drag>,
     /// The time of this frame.
     now: f64,
@@ -47,11 +47,15 @@ pub(crate) struct Marking {
 #[derive(Clone, Debug)]
 enum Drag {
     Box(Spot, Spot),
-    Marks(Option<MarkDrag>),
+    /// The selected marks go from one point to another. The third says whether
+    /// they still belong where they did.
+    Marks(Spot, Spot, bool),
     /// A new line.
     Draw(LineKind, Spot, Spot),
-    /// An end of a line goes to a point.
-    End(MarkId, bool, Option<Spot>),
+    /// An end of a line goes from one point to another, in the same way.
+    End(MarkId, bool, (Spot, Spot), bool),
+    /// Someone pulls at a slur.
+    Bend(MarkId, Grip, Spot, Spot),
 }
 
 impl Marking {
@@ -69,13 +73,33 @@ impl Marking {
         !self.drawn.is_empty()
     }
 
+    pub(crate) fn has_chosen(&self) -> bool {
+        !self.chosen.is_empty()
+    }
+
+    /// Whether the mouse is moving a mark.
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
     pub(crate) fn ink(
         &self,
         document: &Document,
         pages: &[melodia_engrave::Page],
         drags: &[MarkDrag],
     ) -> Vec<ink::Ink> {
-        ink::of_marks(document, pages, &self.drawn, &self.chosen, drags)
+        let mut drawn = &self.drawn[..];
+        let chosen;
+        if self
+            .drawn_for
+            .is_some_and(|(tool, _)| tool == Tool::Selection)
+        {
+            // Handles on everything would hide the music.
+            let own = drawn.iter().filter(|own| self.chosen.contains(&own.mark));
+            chosen = own.copied().collect::<Vec<_>>();
+            drawn = &chosen;
+        }
+        ink::of_marks(document, pages, drawn, &self.chosen, drags)
     }
 }
 
@@ -83,7 +107,11 @@ impl Marking {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Press {
     Delete,
+    /// Puts what was moved back, and deletes what was not.
+    Reset,
     Escape,
+    /// To the right and down.
+    Nudge(i32, i32),
     /// To the next handle, or back.
     Next(bool),
     Copy(To),
@@ -101,7 +129,7 @@ enum To {
     All,
 }
 
-const KEYS: [(Modifiers, Key, Press); 12] = [
+const KEYS: [(Modifiers, Key, Press); 16] = [
     (
         Modifiers::ALT.plus(Modifiers::SHIFT),
         Key::F,
@@ -109,10 +137,14 @@ const KEYS: [(Modifiers, Key, Press); 12] = [
     ),
     (Modifiers::NONE, Key::F, Press::Flip(false)),
     (Modifiers::NONE, Key::Delete, Press::Delete),
-    (Modifiers::NONE, Key::Backspace, Press::Delete),
+    (Modifiers::NONE, Key::Backspace, Press::Reset),
     (Modifiers::NONE, Key::Escape, Press::Escape),
     (Modifiers::NONE, Key::Tab, Press::Next(true)),
     (Modifiers::SHIFT, Key::Tab, Press::Next(false)),
+    (Modifiers::NONE, Key::ArrowLeft, Press::Nudge(-1, 0)),
+    (Modifiers::NONE, Key::ArrowRight, Press::Nudge(1, 0)),
+    (Modifiers::NONE, Key::ArrowUp, Press::Nudge(0, -1)),
+    (Modifiers::NONE, Key::ArrowDown, Press::Nudge(0, 1)),
     (Modifiers::COMMAND, Key::ArrowUp, Press::Copy(To::Above)),
     (Modifiers::COMMAND, Key::ArrowDown, Press::Copy(To::Below)),
     (Modifiers::COMMAND, Key::Home, Press::Copy(To::AllAbove)),
@@ -127,6 +159,7 @@ const KEYS: [(Modifiers, Key, Press); 12] = [
 /// Whether a tool has handles on such a mark.
 fn is_for(tool: Tool, mark: &Mark<'_>) -> bool {
     match mark {
+        _ if tool == Tool::Selection => true,
         Mark::Articulation(..) => tool == Tool::Articulation,
         Mark::Expression(..) => tool == Tool::Expression,
         Mark::Line(_) => tool == Tool::SmartShape,
@@ -143,21 +176,22 @@ impl App {
         has_marks && self.proof.is_none()
     }
 
+    /// Whether marks can be selected.
+    pub(crate) fn has_marks(&self) -> bool {
+        self.is_marking() || (self.tool == Tool::Selection && self.proof.is_none())
+    }
+
     /// Finds the marks of the tool on the pages.
     pub(crate) fn find_marks(&mut self) {
         let wanted = (self.tool, self.in_scroll_view());
-        if !self.is_marking() || self.marking.drawn_for == Some(wanted) {
+        if !self.has_marks() || self.marking.drawn_for == Some(wanted) {
             return;
         }
         let all = marks(self.editor.document());
         let own = all.filter(|(_, mark)| is_for(self.tool, mark));
         let own: BTreeSet<_> = own.map(|(id, _)| id).collect();
         self.marking.chosen.retain(|id| own.contains(id));
-        self.marking.drawn = if self.tool == Tool::SmartShape {
-            ink::drawn_lines(self.shown(), &own)
-        } else {
-            ink::drawn_marks(self.shown(), &own)
-        };
+        self.marking.drawn = ink::all_drawn(self.shown(), &own);
         self.marking.drawn_for = Some(wanted);
     }
 
@@ -166,10 +200,18 @@ impl App {
         match self.marking.drag.clone() {
             None => Vec::new(),
             Some(Drag::Box(one, other)) => vec![MarkDrag::Box(one, other)],
-            Some(Drag::Marks(to)) => to.into_iter().collect(),
+            Some(Drag::Marks(from, to, keeps)) => self.preview_carry(from, to, keeps),
             Some(Drag::Draw(kind, from, to)) => self.preview_line(kind, from, to),
-            Some(Drag::End(mark, is_end, to)) => {
-                to.map_or(Vec::new(), |to| self.preview_end(mark, is_end, to))
+            Some(Drag::End(mark, is_end, way, keeps)) => self.preview_end(mark, is_end, way, keeps),
+            Some(Drag::Bend(mark, grip, from, to)) => {
+                let by = melodia_model::Offset {
+                    x: to.at.x - from.at.x,
+                    y: to.at.y - from.at.y,
+                };
+                let bow = self.bent(mark, grip, by);
+                bow.map(|bow| MarkDrag::Bow(from.page, bow))
+                    .into_iter()
+                    .collect()
             }
         }
     }
@@ -182,36 +224,7 @@ impl App {
     /// Takes the keys of this frame.
     pub(crate) fn press_marks(&mut self, ctx: &Context) {
         self.marking.now = ctx.input(|input| input.time);
-        let has_chosen = !self.marking.chosen.is_empty();
-        let copies = self.tool == Tool::Expression && has_chosen;
-        let flips = self.tool == Tool::SmartShape && has_chosen;
-        let pressed = ctx.input_mut(|input| {
-            let own = KEYS.iter();
-            // Without a selection, these keys may mean something else.
-            let own = own.filter(|(.., press)| match press {
-                Press::Copy(_) => copies,
-                Press::Flip(_) => flips,
-                _ => true,
-            });
-            let own = own.filter(|(modifiers, key, _)| input.consume_key(*modifiers, *key));
-            own.map(|(.., press)| *press).collect::<Vec<_>>()
-        });
-        for press in pressed {
-            self.stay();
-            match press {
-                Press::Delete => self.delete_marks(),
-                Press::Escape if self.marking.chosen.is_empty() => {
-                    self.pick_tool(Tool::Selection);
-                }
-                Press::Escape => self.marking.chosen.clear(),
-                Press::Next(is_forward) => self.choose_next(is_forward),
-                Press::Copy(to) => self.copy_expressions(to),
-                Press::Flip(is_auto) => {
-                    let lines = ink::sides(&self.marking.drawn, &self.marking.chosen);
-                    self.flip_lines(&lines, is_auto);
-                }
-            }
-        }
+        self.press_chosen(ctx);
         for press in metatool::pressed(ctx, &mut self.held) {
             self.stay();
             match press {
@@ -230,6 +243,104 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Takes the keys that work on selected marks, or select them.
+    fn press_chosen(&mut self, ctx: &Context) {
+        let has_chosen = !self.marking.chosen.is_empty();
+        let copies = self.tool == Tool::Expression && has_chosen;
+        let pressed = ctx.input_mut(|input| {
+            let own = KEYS.iter();
+            // Without a selection, these keys may mean something else.
+            let own = own.filter(|(.., press)| match press {
+                Press::Copy(_) => copies,
+                Press::Flip(_) | Press::Nudge(..) => has_chosen,
+                _ => true,
+            });
+            let own = own.filter(|(modifiers, key, _)| input.consume_key(*modifiers, *key));
+            own.map(|(.., press)| *press).collect::<Vec<_>>()
+        });
+        for press in pressed {
+            self.stay();
+            match press {
+                Press::Delete => self.delete_marks(),
+                Press::Reset => {
+                    if !self.put_back() {
+                        self.delete_marks();
+                    }
+                }
+                Press::Nudge(right, down) => self.nudge(right, down),
+                Press::Escape if self.marking.chosen.is_empty() => {
+                    self.pick_tool(Tool::Selection);
+                }
+                Press::Escape => self.marking.chosen.clear(),
+                Press::Next(is_forward) => self.choose_next(is_forward),
+                Press::Copy(to) => self.copy_expressions(to),
+                Press::Flip(is_auto) => {
+                    let lines = ink::sides(&self.marking.drawn, &self.marking.chosen);
+                    self.flip_lines(&lines, is_auto);
+                }
+            }
+        }
+    }
+
+    /// Takes the keys for marks that are selected with the Selection tool.
+    pub(crate) fn press_items(&mut self, ctx: &Context) {
+        if self.marking.chosen.is_empty() {
+            return;
+        }
+        self.press_chosen(ctx);
+        if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {
+            self.stay();
+            self.open_chosen();
+        }
+    }
+
+    /// Gives a mark under the mouse to the Selection tool. Tells whether there
+    /// was one.
+    pub(crate) fn touch_items(&mut self, touch: Touch) -> bool {
+        let under = touch
+            .spot
+            .and_then(|spot| ink::mark_at(&self.marking.drawn, spot));
+        match (touch.gesture, touch.spot) {
+            (Gesture::Move | Gesture::End, _) if !self.marking.is_dragging() => return false,
+            (Gesture::Start, Some(spot)) => {
+                let Some(drag) = self.grab(under, spot) else {
+                    self.marking.chosen.clear();
+                    return false;
+                };
+                self.marking.drag = Some(drag);
+            }
+            (Gesture::Click | Gesture::DoubleClick, _) if under.is_none() => {
+                self.marking.chosen.clear();
+                return false;
+            }
+            _ => self.touch_marks(touch),
+        }
+        if !self.marking.chosen.is_empty() {
+            self.select_nothing();
+        }
+        true
+    }
+
+    /// What dragging does to a selected mark, or to one under the mouse.
+    fn grab(&mut self, under: Option<MarkId>, spot: Spot) -> Option<Drag> {
+        let (drawn, chosen) = (&self.marking.drawn, &self.marking.chosen);
+        if let Some((mark, is_end)) = ink::end_at(drawn, chosen, spot) {
+            return Some(Drag::End(mark, is_end, (spot, spot), false));
+        }
+        if let Some((mark, grip)) = ink::grip_at(drawn, chosen, spot) {
+            return Some(Drag::Bend(mark, grip, spot, spot));
+        }
+        let mark = under?;
+        if !chosen.contains(&mark) {
+            self.marking.chosen = BTreeSet::from([mark]);
+            let end = ink::end_at(&self.marking.drawn, &self.marking.chosen, spot);
+            if let Some((mark, is_end)) = end {
+                return Some(Drag::End(mark, is_end, (spot, spot), false));
+            }
+        }
+        Some(Drag::Marks(spot, spot, false))
     }
 
     fn delete_marks(&mut self) {
@@ -485,22 +596,22 @@ impl App {
                 self.marking.drag = Some(self.start_line(held, under, spot));
             }
             Gesture::Start => {
-                self.marking.drag = Some(match under.filter(|_| held.is_none()) {
-                    Some(mark) => {
-                        if !self.marking.chosen.contains(&mark) {
-                            self.marking.chosen = BTreeSet::from([mark]);
-                        }
-                        Drag::Marks(None)
-                    }
-                    None => Drag::Box(spot, spot),
-                });
+                let grabbed = under.filter(|_| held.is_none());
+                let drag = grabbed.and_then(|mark| self.grab(Some(mark), spot));
+                self.marking.drag = Some(drag.unwrap_or(Drag::Box(spot, spot)));
             }
             Gesture::Move => {
+                let keeps = touch.modifiers.alt;
                 self.marking.drag = match self.marking.drag.take() {
                     Some(Drag::Box(from, _)) => Some(Drag::Box(from, spot)),
-                    Some(Drag::Marks(_)) => Some(Drag::Marks(self.landing(spot))),
+                    Some(Drag::Marks(from, ..)) => Some(Drag::Marks(from, spot, keeps)),
                     Some(Drag::Draw(kind, from, _)) => Some(Drag::Draw(kind, from, spot)),
-                    Some(Drag::End(mark, is_end, _)) => Some(Drag::End(mark, is_end, Some(spot))),
+                    Some(Drag::End(mark, is_end, (from, _), _)) => {
+                        Some(Drag::End(mark, is_end, (from, spot), keeps))
+                    }
+                    Some(Drag::Bend(mark, grip, from, _)) => {
+                        Some(Drag::Bend(mark, grip, from, spot))
+                    }
                     None => None,
                 };
             }
@@ -521,35 +632,14 @@ impl App {
         if is_held || is_twice {
             return Drag::Draw(kind, spot, spot);
         }
-        let end = ink::end_at(&self.marking.drawn, &self.marking.chosen, spot);
-        if let Some((mark, is_end)) = end {
-            return Drag::End(mark, is_end, None);
-        }
-        if let Some(mark) = under {
-            self.marking.chosen = BTreeSet::from([mark]);
-            let end = ink::end_at(&self.marking.drawn, &self.marking.chosen, spot);
-            return end.map_or(Drag::Marks(None), |(mark, is_end)| {
-                Drag::End(mark, is_end, None)
-            });
+        if let Some(drag) = self.grab(under, spot) {
+            return drag;
         }
         // A note is where lines start, so this needs no double-click.
         if ink::hit(self.editor.document(), self.shown(), spot).is_some() {
             return Drag::Draw(kind, spot, spot);
         }
         Drag::Box(spot, spot)
-    }
-
-    /// Where the dragged mark would go. Several do not go to one place.
-    fn landing(&self, spot: Spot) -> Option<MarkDrag> {
-        if self.marking.chosen.len() != 1 {
-            return None;
-        }
-        let (document, pages) = (self.editor.document(), self.shown());
-        if self.tool == Tool::Articulation {
-            self.entry_at(spot).map(MarkDrag::ToEntry)
-        } else {
-            ink::nearest(document, pages, spot).map(MarkDrag::ToMoment)
-        }
     }
 
     fn write_held(&mut self, held: Option<Meaning>, spot: Spot) {
@@ -590,23 +680,11 @@ impl App {
                     self.open_on_note(on_note::Purpose::Write(entries), None);
                 }
             }
-            Some(Drag::Marks(Some(to))) => {
-                let to = match to {
-                    MarkDrag::ToEntry(entry) => Anchor::Entry(entry),
-                    MarkDrag::ToMoment(at) => Anchor::Position(Position {
-                        staff: at.staff,
-                        measure: at.measure,
-                        at: at.at,
-                    }),
-                    MarkDrag::Box(..) | MarkDrag::Stroke(..) => return,
-                };
-                let marks = self.marking.chosen.iter().copied().collect();
-                let edit = MarkEdit::Attach(to);
-                self.edit(&Command::EditMarks { marks, edit });
-            }
+            Some(Drag::Marks(from, to, keeps)) => self.carry_marks(from, to, keeps),
             Some(Drag::Draw(kind, from, to)) => self.draw_line(kind, from, to),
-            Some(Drag::End(mark, is_end, Some(to))) => self.move_end(mark, is_end, to),
-            Some(Drag::Marks(None) | Drag::End(.., None)) | None => {}
+            Some(Drag::End(mark, is_end, way, keeps)) => self.move_end(mark, is_end, way, keeps),
+            Some(Drag::Bend(mark, grip, from, to)) => self.bend(mark, grip, from, to),
+            None => {}
         }
     }
 

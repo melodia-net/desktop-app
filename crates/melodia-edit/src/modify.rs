@@ -11,7 +11,7 @@ use crate::command::{EntryEdit, NoteEdit, Refusal};
 use crate::enter::{Written, written};
 use crate::find::Octave;
 use crate::nodes::Node;
-use crate::{find, place};
+use crate::{find, place, transpose};
 
 /// Changes what an entry says, but not how long it is.
 pub(crate) fn entry<T>(
@@ -183,6 +183,14 @@ fn move_note(
                 ..old
             }
         }
+        NoteEdit::Interval(by) => {
+            let key = piece.key_at(place.staff, slot.measure);
+            transpose::simple(old.transposed(by), key)
+        }
+        NoteEdit::Spell(how) => {
+            let key = piece.key_at(place.staff, slot.measure).transposed(interval);
+            how.of(as_written, key).transposed(interval.inverted())
+        }
         NoteEdit::Respell => respell(as_written)
             .ok_or(Refusal::NotPossible)?
             .transposed(interval.inverted()),
@@ -197,7 +205,7 @@ fn move_note(
 }
 
 /// A note and all those that it is tied to after it.
-fn tied(change: &Change<'_>, first: NoteId) -> Vec<NoteId> {
+pub(crate) fn tied(change: &Change<'_>, first: NoteId) -> Vec<NoteId> {
     let document = change.document();
     let mut chain = vec![first];
     let Ok((_, mut owner, mut note)) = change.find_note(first) else {

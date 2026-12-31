@@ -1016,3 +1016,236 @@ fn lines_come_from_the_palette_and_double_clicks() {
     keys(&mut window, &[Key::Delete]);
     assert_eq!(saved(&mut window, &disk), TUNE);
 }
+
+fn choose_in_menu(window: &mut Window, menu: &str, item: &str) {
+    click(window, menu);
+    let found = window.query_all_by_label_contains(item).next();
+    found.expect("an item of the menu").click();
+    window.run();
+}
+
+#[test]
+fn the_utilities_transpose_and_add_measures() {
+    let (mut window, disk) = with_a_tune();
+    click(&mut window, "Selection");
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    // Opens with a major second up.
+    choose_in_menu(&mut window, "Utilities", "Transpose");
+    click(&mut window, "Down");
+    click(&mut window, "OK");
+    let now = document(&mut window, &disk);
+    assert!(music(&now).starts_with("Bb4:q C5:q D5:q Eb5:q"));
+    choose_in_menu(&mut window, "Utilities", "Respell Notes with Sharps");
+    let now = document(&mut window, &disk);
+    assert!(music(&now).starts_with("A#4:q C5:q D5:q D#5:q"));
+
+    let count = now.pieces[0].measures.len();
+    choose_in_menu(&mut window, "Edit", "Add Measures");
+    keys(&mut window, &[Key::Enter]);
+    choose_in_menu(&mut window, "Edit", "Insert Measures");
+    keys(&mut window, &[Key::Enter]);
+    choose_in_menu(&mut window, "Document", "Pickup Measure");
+    click(&mut window, "Dotted half note");
+    click(&mut window, "OK");
+    let now = document(&mut window, &disk);
+    let measures = &now.pieces[0].measures;
+    assert_eq!(measures.len(), count + 2);
+    assert_eq!(measures[0].length, Some(melodia_model::Fraction::new(3, 4)));
+    assert!(measures[0].unnumbered);
+}
+
+#[test]
+fn music_moves_to_another_layer() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Selection");
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    choose_in_menu(&mut window, "Edit", "Move/Copy Layers…");
+    click(&mut window, "Layer 1 into:");
+    // The status bar has a button with that name too, and the list is on top.
+    let mut named: Vec<_> = window.query_all_by_label("Layer 2").collect();
+    named.pop().expect("the list is open").click();
+    window.run();
+    click(&mut window, "OK");
+    let now = document(&mut window, &disk);
+    let staff = tune.pieces[0].staves[0].id;
+    let layers = |document: &Document| document.pieces[0].measures[0].music[&staff].layers.clone();
+    assert_eq!(layers(&now)[1], layers(&tune)[0]);
+    assert!(layers(&now)[0].is_empty());
+}
+
+#[test]
+fn the_measure_tool_sets_barlines() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Measure");
+    let second = over_note(&window, &tune, 1, 2);
+    double_click_at(&mut window, second);
+    click(&mut window, "Double");
+    click(&mut window, "A repeat ends here");
+    click(&mut window, "OK");
+    let now = document(&mut window, &disk);
+    let first = &now.pieces[0].measures[0];
+    assert_eq!(first.barline, melodia_model::Barline::Double);
+    assert_eq!(first.repeat_end, Some(2));
+    assert!(!first.unnumbered);
+}
+
+/// Where a mark is on the first page, and how high a space is there, both in
+/// points.
+fn mark_box(window: &Window, document: &Document, id: melodia_model::MarkId) -> egui::Rect {
+    let page = &melodia_engrave::layout(document)[0];
+    let mut all = egui::Rect::NOTHING;
+    for own in &page.instructions {
+        let is_it = matches!(own.element, Some(melodia_model::Element::Mark(mark) | melodia_model::Element::Line(mark, _)) if mark == id);
+        if !is_it {
+            continue;
+        }
+        let points: Vec<melodia_engrave::Point> = match &own.shape {
+            melodia_engrave::Shape::Glyphs(run) => {
+                run.glyphs.iter().map(|glyph| glyph.at).collect()
+            }
+            melodia_engrave::Shape::Line { from, to, .. } => vec![*from, *to],
+            melodia_engrave::Shape::Fill(steps) => {
+                let ends = steps.iter().map(|step| match step {
+                    melodia_engrave::PathStep::Move(at)
+                    | melodia_engrave::PathStep::Line(at)
+                    | melodia_engrave::PathStep::Curve(.., at) => *at,
+                });
+                ends.collect()
+            }
+        };
+        for at in points {
+            all.extend_with(at_point(window, page, at.x.to_inches(), at.y.to_inches()));
+        }
+    }
+    all
+}
+
+#[track_caller]
+fn assert_moved(before: egui::Pos2, now: egui::Pos2, by: egui::Vec2) {
+    let off = now - before - by;
+    assert!(
+        off.length() < 0.6,
+        "it went {:?} instead of {by:?}",
+        now - before
+    );
+}
+
+#[test]
+fn marks_are_dragged_nudged_and_put_back() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Expression");
+    let under = over_note(&window, &tune, 0, -4);
+    click_holding(&mut window, Key::Num4, under);
+    let first = document(&mut window, &disk);
+    let mark = first.pieces[0].measures[0].expressions[0].id;
+    let start = mark_box(&window, &first, mark);
+    let grip = start.center() + egui::vec2(3.0, -2.0);
+
+    // The Selection tool takes it exactly where it is dropped.
+    click(&mut window, "Selection");
+    let by = egui::vec2(3.0, 14.0);
+    drag(&mut window, grip, grip + by, Modifiers::NONE);
+    let moved = document(&mut window, &disk);
+    assert_moved(start.min, mark_box(&window, &moved, mark).min, by);
+    assert_eq!(
+        moved.pieces[0].measures[0].expressions[0].at,
+        melodia_model::Fraction::ZERO
+    );
+
+    // It goes to another beat without a jump.
+    let far = over_note(&window, &moved, 2, 0).x - over_note(&window, &moved, 0, 0).x;
+    let by = egui::vec2(far, -3.0);
+    let from = mark_box(&window, &moved, mark);
+    let grip = from.center() + egui::vec2(3.0, -2.0);
+    drag(&mut window, grip, grip + by, Modifiers::NONE);
+    let there = document(&mut window, &disk);
+    assert_moved(from.min, mark_box(&window, &there, mark).min, by);
+    let half = melodia_model::Fraction::new(1, 2);
+    assert_eq!(there.pieces[0].measures[0].expressions[0].at, half);
+
+    // Arrows nudge it, and undoing takes each back.
+    keys(&mut window, &[Key::ArrowUp, Key::ArrowUp, Key::ArrowRight]);
+    let nudged = document(&mut window, &disk);
+    let (before, now) = (
+        mark_box(&window, &there, mark),
+        mark_box(&window, &nudged, mark),
+    );
+    assert!(now.min.x > before.min.x && now.min.y < before.min.y);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(document(&mut window, &disk), there);
+
+    // Backspace puts it back under its note, and then deletes it.
+    keys(&mut window, &[Key::Backspace]);
+    let back = document(&mut window, &disk);
+    assert!(back.layouts[0].adjustments.iter().next().is_none());
+    assert_eq!(back.pieces[0].measures[0].expressions.len(), 1);
+    keys(&mut window, &[Key::Delete]);
+    let gone = document(&mut window, &disk);
+    assert!(gone.pieces[0].measures[0].expressions.is_empty());
+    assert_eq!(music(&gone), music(&tune));
+}
+
+#[test]
+fn slurs_are_bent_and_their_ends_moved() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    click(&mut window, "Smart Shape");
+    let (from, to) = (
+        over_note(&window, &tune, 0, 5),
+        over_note(&window, &tune, 3, 7),
+    );
+    drag(&mut window, from, to, Modifiers::NONE);
+    let slurred = document(&mut window, &disk);
+    let slur = slurred.pieces[0].lines[0].id;
+    keys(&mut window, &[Key::Tab]);
+    // Where the outline starts and ends, and the top of its bow.
+    let bow = |window: &Window, document: &Document| {
+        let page = &melodia_engrave::layout(document)[0];
+        let element = melodia_model::Element::Line(slur, melodia_model::Segment(0));
+        let mut all = page.instructions.iter();
+        let own = all.find(|own| own.element == Some(element)).unwrap();
+        let melodia_engrave::Shape::Fill(steps) = &own.shape else {
+            panic!("a slur is a filled shape");
+        };
+        let at =
+            |at: melodia_engrave::Point| at_point(window, page, at.x.to_inches(), at.y.to_inches());
+        let melodia_engrave::PathStep::Move(start) = steps[0] else {
+            panic!("an outline starts somewhere");
+        };
+        let melodia_engrave::PathStep::Curve(first, second, end) = steps[1] else {
+            panic!("a slur is a curve");
+        };
+        let [start, first, second, end] = [at(start), at(first), at(second), at(end)];
+        let middle =
+            (start.to_vec2() + end.to_vec2()) / 8.0 + (first.to_vec2() + second.to_vec2()) * 0.375;
+        [start, middle.to_pos2(), end]
+    };
+    let [start, middle, end] = bow(&window, &slurred);
+
+    // An end that stays with its note goes just where it is dropped.
+    let by = egui::vec2(3.0, 8.0);
+    drag(&mut window, start, start + by, Modifiers::ALT);
+    let moved = document(&mut window, &disk);
+    assert_eq!(lines(&moved), lines(&slurred));
+    let [now, _, other] = bow(&window, &moved);
+    // The page may give the system more or less room.
+    assert_moved(start, now - (other - end), by);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+    assert_eq!(document(&mut window, &disk), slurred);
+
+    // Its middle makes the bow flatter.
+    let by = egui::vec2(0.0, 8.0);
+    drag(&mut window, middle, middle + by, Modifiers::NONE);
+    let bent = document(&mut window, &disk);
+    let [from, now, to] = bow(&window, &bent);
+    assert_moved(middle, now - (from - start), by);
+    assert_moved(end, to - (from - start), egui::Vec2::ZERO);
+
+    keys(&mut window, &[Key::Backspace]);
+    assert_eq!(document(&mut window, &disk).layouts, slurred.layouts);
+}

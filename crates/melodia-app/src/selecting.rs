@@ -173,7 +173,14 @@ fn meaning(key: Key, physical: Option<Key>, modifiers: egui::Modifiers) -> Optio
 impl App {
     /// Whether keys and clicks select.
     pub(crate) fn is_selecting(&self) -> bool {
-        (self.tool == Tool::Selection && self.proof.is_none()) || self.is_signing()
+        (self.tool == Tool::Selection && self.proof.is_none())
+            || self.is_signing()
+            || self.is_measuring()
+    }
+
+    /// Lets go of the region, because something else is selected.
+    pub(crate) fn select_nothing(&mut self) {
+        self.select(None);
     }
 
     fn select(&mut self, selection: Option<Selection>) {

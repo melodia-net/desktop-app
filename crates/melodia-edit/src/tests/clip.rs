@@ -213,7 +213,7 @@ fn a_pasted_measure_is_the_same_whatever_is_in_it() {
         for _ in 0..40 {
             if let Some(command) = random_command(&editor, &mut dice)
                 // Measures of different length can't hold the same.
-                && !matches!(command, Command::SetTime { .. })
+                && !matches!(command, Command::SetTime { .. } | Command::SetPickup { .. })
             {
                 let _ = editor.run(&command);
                 check_order(editor.document());

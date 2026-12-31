@@ -346,7 +346,7 @@ impl App {
                     count: u16::try_from(number).unwrap_or(u16::MAX),
                 });
             }
-            Question::Zoom | Question::Page => {}
+            Question::Zoom | Question::Page | Question::AddMeasures | Question::InsertMeasures => {}
         }
     }
 }

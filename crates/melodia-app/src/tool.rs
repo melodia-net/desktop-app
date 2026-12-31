@@ -31,6 +31,7 @@ impl Item {
                     | Tool::KeySignature
                     | Tool::TimeSignature
                     | Tool::Clef
+                    | Tool::Measure
                     | Tool::SmartShape
                     | Tool::Articulation
                     | Tool::Expression
@@ -145,6 +146,7 @@ impl Tool {
         match self {
             Self::Selection => "hint-selection",
             Self::Clef => "hint-clef",
+            Self::Measure => "hint-measure",
             Self::KeySignature => "hint-key-signature",
             Self::TimeSignature => "hint-time-signature",
             Self::SmartShape => "hint-smart-shape",

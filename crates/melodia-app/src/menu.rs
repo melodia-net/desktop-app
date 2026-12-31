@@ -53,7 +53,14 @@ impl App {
                     &[
                         &[Action::Undo, Action::Redo],
                         &[Action::Cut, Action::Copy, Action::Paste, Action::Insert],
-                        &[Action::Clear, Action::DeleteMeasures],
+                        &[Action::Clear],
+                        &[
+                            Action::AddMeasures,
+                            Action::InsertMeasures,
+                            Action::DeleteMeasures,
+                            Action::MeasureAttributes,
+                            Action::SendLayers,
+                        ],
                         &[Action::SelectAll],
                         &[Action::Preferences],
                     ],
@@ -62,6 +69,12 @@ impl App {
             });
             ui.menu_button(self.text.get("menu-utilities"), |ui| {
                 let groups: &[&[Action]] = &[
+                    &[Action::Transpose],
+                    &[
+                        Action::RespellInKey,
+                        Action::RespellSharps,
+                        Action::RespellFlats,
+                    ],
                     &[Action::FitMeasures],
                     &[Action::MeasuresUp, Action::MeasuresDown],
                     &[Action::LockSystems, Action::UnlockSystems],
@@ -87,6 +100,7 @@ impl App {
                         &[Action::PageFormat],
                         &step,
                         &[Action::ManageParts, Action::LinkAgain],
+                        &[Action::Pickup],
                     ],
                     &mut chosen,
                 );
@@ -240,6 +254,15 @@ impl App {
             | Action::Clear
             | Action::DeleteMeasures
             | Action::SelectAll => self.can_edit(action),
+            Action::AddMeasures
+            | Action::InsertMeasures
+            | Action::Pickup
+            | Action::MeasureAttributes
+            | Action::SendLayers
+            | Action::Transpose
+            | Action::RespellInKey
+            | Action::RespellSharps
+            | Action::RespellFlats => self.can_use(action),
             _ => true,
         }
     }
