@@ -80,6 +80,31 @@ fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
         .expect("space for the picture");
 }
 
+/// Chooses a tool, clicks on the first system, and types letter by letter.
+fn type_at(window: &mut Window, tool: &str, at: egui::Pos2, words: &str) {
+    window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+    window.run();
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
+    window.run();
+    window.get_by_label(tool).click();
+    window.run();
+    window.hover_at(at);
+    window.run();
+    for pressed in [true, false] {
+        window.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    window.run();
+    for letter in words.chars() {
+        window.event(egui::Event::Text(letter.to_string()));
+        window.run();
+    }
+}
+
 #[test]
 #[ignore = "saves pictures instead of checking anything"]
 fn pictures() {
@@ -173,6 +198,30 @@ fn pictures() {
         }
         window.key_press_modifiers(Modifiers::COMMAND, Key::Num3);
     });
+    let words = Picture {
+        name: "lyrics",
+        ..quartet
+    };
+    take(&words, |window| {
+        type_at(
+            window,
+            "Lyrics",
+            egui::pos2(430.0, 420.0),
+            "Al-le-lu-ia,  the day is",
+        );
+    });
+    let chords = Picture {
+        name: "chords",
+        ..quartet
+    };
+    take(&chords, |window| {
+        type_at(
+            window,
+            "Chord",
+            egui::pos2(430.0, 380.0),
+            "Bbmaj7 Gm7 C7/E F:0",
+        );
+    });
     let signature = Picture {
         name: "clef-dialog",
         language: "en",
@@ -188,6 +237,56 @@ fn pictures() {
     };
     take(&signature, |window| {
         open_dialog(window, "Armure");
+    });
+    let marks = Picture {
+        name: "articulation-dialog",
+        language: "en",
+        ..quartet
+    };
+    take(&marks, |window| {
+        open_assignment(window, "Articulation", Key::Z);
+    });
+    let marks = Picture {
+        name: "expression-dialog-french",
+        language: "fr",
+        theme: Theme::Dark,
+        ..quartet
+    };
+    take(&marks, |window| {
+        open_assignment(window, "Expression", Key::W);
+        window.get_by_label("Indications de tempo").click();
+        window.run();
+        window.get_by_label("Allegro vivace").click();
+    });
+    let marks = Picture {
+        name: "expression-handles",
+        language: "en",
+        ..quartet
+    };
+    take(&marks, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("Expression").click();
+        window.run();
+        let places = [(Key::Num4, 570.0), (Key::R, 640.0), (Key::M, 705.0)];
+        for (key, x) in places {
+            let at = egui::pos2(x, 200.0);
+            window.hover_at(at);
+            window.key_down(key);
+            window.run();
+            for pressed in [true, false] {
+                window.event(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            window.key_up(key);
+            window.run();
+        }
+        window.key_press_modifiers(Modifiers::COMMAND, Key::CloseBracket);
+        window.key_press(Key::Tab);
     });
     let signature = Picture {
         name: "time-dialog-dark",
@@ -489,6 +588,16 @@ fn pictures() {
 }
 
 /// Opens the dialog of a tool for the first measure.
+/// Opens the dialog that puts something on a key of a tool.
+fn open_assignment(window: &mut Window, tool: &str, key: Key) {
+    window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+    window.run();
+    window.get_by_label(tool).click();
+    window.run();
+    window.key_press_modifiers(Modifiers::SHIFT, key);
+    window.run();
+}
+
 fn open_dialog(window: &mut Window, tool: &str) {
     window.key_press_modifiers(Modifiers::COMMAND, Key::O);
     window.run();

@@ -1,4 +1,4 @@
-use melodia_model::{Ending, Position};
+use melodia_model::Ending;
 
 use super::*;
 
