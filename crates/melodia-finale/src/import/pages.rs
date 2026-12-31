@@ -29,7 +29,11 @@ impl Importer<'_> {
             layouts.push(layout);
         }
         layouts[0].adjustments = std::mem::take(&mut self.adjustments);
-        name_the_piece(piece, &mut layouts[0]);
+        let score = self.score.parts.iter().find(|part| part.id == 0);
+        let percent = score
+            .and_then(|score| score.texts.first())
+            .map_or(100, percent);
+        name_the_piece(piece, &mut layouts[0], percent);
         layouts
     }
 
@@ -142,7 +146,8 @@ impl Importer<'_> {
             if source.hidden {
                 continue;
             }
-            let text = self.text(&source.text);
+            let percent = percent(source);
+            let text = self.text_at(&source.text, percent);
             if text.runs.is_empty() {
                 continue;
             }
@@ -163,6 +168,8 @@ impl Importer<'_> {
                 _ => PageSide::Left,
             };
             let mut moved = offset(source.offset);
+            moved.x = moved.x.scale(percent, 100);
+            moved.y = moved.y.scale(percent, 100);
             if source.vertical == "center" {
                 moved.y += space / 2;
             }
@@ -213,6 +220,11 @@ fn margins(page: &Page) -> Margins {
     }
 }
 
+/// The size that the page gives its texts.
+fn percent(text: &exchange::PageText) -> i32 {
+    small(text.percent.unwrap_or(100).clamp(1, 1000))
+}
+
 fn kind(text: &melodia_model::Text) -> PageTextKind {
     let mut inserts = text.runs.iter().filter_map(|run| match run.content {
         TextContent::Insert(insert) => Some(insert),
@@ -231,8 +243,8 @@ fn kind(text: &melodia_model::Text) -> PageTextKind {
 }
 
 /// Older files only have the title as text on the first page. The largest text
-/// in the middle of its top is taken for it.
-fn name_the_piece(piece: &mut Piece, score: &mut Layout) {
+/// in the middle of its top is taken for it. The page draws texts at `percent`.
+fn name_the_piece(piece: &mut Piece, score: &mut Layout, percent: i32) {
     let largest = |text: &PageText| {
         let sizes = text.text.runs.iter().filter_map(|run| run.style.size);
         sizes.max().unwrap_or_default()
@@ -250,8 +262,9 @@ fn name_the_piece(piece: &mut Piece, score: &mut Layout) {
         .filter(|text| {
             let on_first_page_only = text.first_page == 1 && text.last_page == Some(1);
             let at_top = text.side == PageSide::Centre && !text.bottom;
-            // Smaller than 14 points is no title.
-            on_first_page_only && at_top && largest(text) >= evpu(14 * 4)
+            // What was made smaller than 14 points is no title.
+            let least = evpu(14 * 4).scale(percent, 100);
+            on_first_page_only && at_top && largest(text) >= least
         })
         // Of two with one size, the first.
         .rev()

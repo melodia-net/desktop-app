@@ -40,11 +40,19 @@ pub(super) fn smufl_font(name: &str) -> Option<&'static str> {
 impl Importer<'_> {
     /// Text in the fonts that Finale used.
     pub(super) fn text(&mut self, runs: &[Run]) -> Text {
+        self.text_at(runs, 100)
+    }
+
+    /// Text on something that Finale draws at another size, in percent.
+    pub(super) fn text_at(&mut self, runs: &[Run], percent: i32) -> Text {
         let mut text = Text::default();
         for run in runs.iter().filter(|run| !run.hidden) {
             let style = TextStyle {
                 family: Some(run.font.clone()).filter(|font| !font.is_empty()),
-                size: (run.size > 0).then(|| points(run.size)),
+                size: (run.size > 0).then(|| {
+                    let percent = if run.absolute { 100 } else { percent };
+                    points(run.size).scale(percent, 100)
+                }),
                 bold: Some(run.bold),
                 italic: Some(run.italic),
             };
@@ -147,6 +155,6 @@ fn insert(name: &str) -> Option<Insert> {
 }
 
 /// A point is 1/72 inch, which is 4 EVPU.
-fn points(points: i64) -> Length {
+pub(super) fn points(points: i64) -> Length {
     evpu(points.saturating_mul(4))
 }
