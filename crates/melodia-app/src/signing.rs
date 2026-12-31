@@ -68,7 +68,7 @@ impl Notes {
 }
 
 /// The clefs to choose from, with the keys of their names.
-const CLEFS: [(Clef, &str); 18] = {
+pub(crate) const CLEFS: [(Clef, &str); 18] = {
     const fn small(clef: Clef, octave: i8) -> Clef {
         Clef { octave, ..clef }
     }
@@ -904,7 +904,7 @@ impl App {
     }
 
     /// Opens the dialog for what is selected.
-    fn open_signature(&mut self) {
+    pub(crate) fn open_signature(&mut self) {
         let Some(region) = self.selecting.region(&self.editor) else {
             return;
         };

@@ -52,6 +52,8 @@ impl App {
         let extras = &self.simple.extras;
         match choice {
             Choice::Tool(tool) => self.tool == tool,
+            Choice::Rest(duration) => extras.rest && self.simple.value == duration.value(),
+            Choice::Action(action) => self.is_on(action) == Some(true),
             Choice::Duration(duration) => self.simple.value == duration.value(),
             Choice::Modifier(modifier) => match modifier {
                 Modifier::Dot => extras.dots > 0,
@@ -73,6 +75,13 @@ impl App {
         let extras = &mut self.simple.extras;
         match choice {
             Choice::Tool(tool) => return self.pick_tool(tool),
+            // These need the window.
+            Choice::Action(_) => return,
+            Choice::Rest(duration) => {
+                extras.rest = !is_on;
+                self.simple.value = duration.value();
+                self.erases = false;
+            }
             Choice::Duration(duration) => {
                 self.simple.value = duration.value();
                 self.erases = false;
@@ -224,7 +233,7 @@ impl App {
         });
     }
 
-    fn write(
+    pub(crate) fn write(
         &mut self,
         write: impl FnOnce(&mut SimpleEntry, &mut Editor) -> Result<Reaction, Refusal>,
     ) {

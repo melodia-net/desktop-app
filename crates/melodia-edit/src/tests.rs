@@ -8,6 +8,7 @@ use melodia_model::{
 use super::*;
 
 mod clip;
+mod instruments;
 mod pages;
 mod signatures;
 mod simple;

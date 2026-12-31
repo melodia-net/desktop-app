@@ -271,6 +271,23 @@ pub struct StaffGroup {
     pub measures: Option<(MeasureId, MeasureId)>,
 }
 
+impl StaffGroup {
+    /// Creates a group without a name, whose barlines are not joined.
+    #[must_use]
+    pub fn new(id: GroupId, first: StaffId, last: StaffId, symbol: GroupSymbol) -> Self {
+        Self {
+            id,
+            first,
+            last,
+            symbol,
+            joined_barlines: false,
+            name: Text::default(),
+            short_name: Text::default(),
+            measures: None,
+        }
+    }
+}
+
 /// What joins a group of staves at the left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

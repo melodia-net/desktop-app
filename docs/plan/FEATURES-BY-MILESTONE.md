@@ -12,7 +12,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
 | Milestone 1: Open and look | 32 | 28 | 0 |
-| Milestone 2: Write a piece | 5 | 15 | 23 |
+| Milestone 2: Write a piece | 9 | 14 | 20 |
 | Milestone 3: Everyday work | 0 | 1 | 37 |
 | Milestone 4: Book | 1 | 1 | 26 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
@@ -98,7 +98,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | UI-05 | Simple Entry, rests, Smart Shape, Special Tools, file, edit, view and layout palettes | T1 | M | started |
 | UI-07 | Status bar that tells you what the current tool expects | T1 | S | started |
 | UI-08 | Handles on every object for selecting, dragging, nudging and double-clicking to edit | T1 | L | |
-| UI-09 | Right-click menus suited to the object | T1 | M | |
+| UI-09 | Right-click menus suited to the object | T1 | M | working |
 | UI-16 | Colours per layer and object type, on screen only | T1 | S | |
 | UI-17 | Show or hide hidden notes, margins, rulers, layout icons and the measure-number bar | T1 | S | |
 | KEY-02 | Document, window and layout shortcuts; F-keys programmable to tools | T1 | S | |
@@ -123,9 +123,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | EDT-07 | Transpose: chromatic, diatonic, by interval, by octave, up or down, keeping the original if wanted | T1 | M | started |
 | EDT-08 | Respell notes, with spelling preferences | T1 | M | |
 | EDT-13 | Stem direction for a region: up, down, automatic | T1 | S | |
-| SCO-01 | **ScoreManager:** add, delete, reorder and rename instruments, with sound, transposition, clef and notation style in one window | T1 | L | |
-| SCO-02 | Instrument library with names, clefs, ranges, transpositions and sounds | T1 | M | |
-| MEA-01 | Add, insert, delete measures | T1 | S | started |
+| SCO-01 | **ScoreManager:** add, delete, reorder and rename instruments, with sound, transposition, clef and notation style in one window | T1 | L | working |
+| SCO-02 | Instrument library with names, clefs, ranges, transpositions and sounds | T1 | M | working |
+| MEA-01 | Add, insert, delete measures | T1 | S | working |
 | MEA-03 | Pickup measures, at the start and mid-piece | T1 | M | |
 | MRK-01 | Articulations placed by click, by metatool, or on a region | T1 | M | |
 | MRK-04 | **Expressions by category:** dynamics, tempo marks, tempo alterations, expressive text, technique text, rehearsal marks, miscellaneous | T1 | L | |

@@ -308,6 +308,58 @@ fn pictures() {
         }
         window.get_by_label("Create").click();
     });
+    let manager = Picture {
+        name: "score-manager",
+        language: "en",
+        ..quartet
+    };
+    take(&manager, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        window.run();
+        window.get_by_label("Viola").click();
+    });
+    let manager = Picture {
+        name: "score-manager-french",
+        language: "fr",
+        theme: Theme::Dark,
+        ..quartet
+    };
+    take(&manager, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::K);
+        window.run();
+        window.get_by_label("Ajouter un instrument").click();
+        window.run();
+        window.get_by_label_contains("Bois").click();
+        window.run();
+        window.get_by_label_contains("Saxophone alto").click();
+        window.run();
+        window.get_by_label("Ajouter un instrument").click();
+        window.run();
+        window.get_by_label_contains("Bois").click();
+    });
+    let palettes = Picture {
+        name: "palettes-and-menu",
+        ..quartet
+    };
+    take(&palettes, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        for name in ["Rests", "File", "Edit", "View"] {
+            window.get_by_label("Window").click();
+            window.run();
+            window.get_by_label(&format!("{name} palette")).click();
+            window.run();
+            window.key_press(Key::Escape);
+            window.run();
+        }
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.run();
+        window.key_press_modifiers(Modifiers::SHIFT, Key::F10);
+    });
     let strip = Picture {
         name: "quartet-scroll-view",
         theme: Theme::Dark,

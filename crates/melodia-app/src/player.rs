@@ -303,6 +303,19 @@ impl Player {
         }
     }
 
+    /// Plays from the start of a measure, counted from 0.
+    pub(crate) fn play_from(&mut self, document: &Document, measure: usize) {
+        self.prepare(document);
+        let at = Fraction::ZERO;
+        let Some(moment) = self.timeline.moment(Place { measure, at }) else {
+            return;
+        };
+        self.go_to(document, moment);
+        if !self.is_playing() {
+            self.play_or_pause(document);
+        }
+    }
+
     /// Takes other choices about who plays. The music goes on.
     fn perform_again(&mut self, document: &Document) {
         // The tempo stays, so the place does too.

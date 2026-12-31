@@ -26,6 +26,21 @@ pub(crate) enum Action {
     Clear,
     DeleteMeasures,
     SelectAll,
+    /// Adds a measure at the end.
+    AddMeasure,
+    /// Adds a measure before the selection.
+    InsertMeasure,
+    ChangeClef,
+    ChangeKey,
+    ChangeTime,
+    OctaveUp,
+    OctaveDown,
+    StepUp,
+    StepDown,
+    /// Plays from the selection.
+    PlayHere,
+    /// Opens the ScoreManager at the selected staff.
+    EditInstrument,
     /// Starts the music, or stops it where it is.
     Play,
     Rewind,
@@ -56,6 +71,7 @@ pub(crate) enum Action {
     LastPart,
     ManageParts,
     DocumentOptions,
+    ScoreManager,
     Mixer,
     About,
 }
@@ -84,6 +100,7 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL, Key::Z), Action::Undo),
     (keys(CTRL, Key::Y), Action::Redo),
     (keys(CTRL, Key::I), Action::Insert),
+    (keys(CTRL, Key::K), Action::ScoreManager),
     (keys(CTRL, Key::A), Action::SelectAll),
     (keys(Modifiers::NONE, Key::Space), Action::Play),
     (keys(CTRL, Key::E), Action::SwitchView),
@@ -115,6 +132,10 @@ const SHOWN: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL, Key::V), Action::Paste),
     (keys(Modifiers::NONE, Key::Backspace), Action::Clear),
     (keys(Modifiers::NONE, Key::Delete), Action::DeleteMeasures),
+    (keys(Modifiers::NONE, Key::Num6), Action::StepDown),
+    (keys(Modifiers::NONE, Key::Num7), Action::StepUp),
+    (keys(Modifiers::NONE, Key::Num8), Action::OctaveDown),
+    (keys(Modifiers::NONE, Key::Num9), Action::OctaveUp),
 ];
 
 impl Action {
@@ -143,6 +164,17 @@ impl Action {
             Self::Clear => "edit-clear",
             Self::DeleteMeasures => "edit-delete-measures",
             Self::SelectAll => "edit-select-all",
+            Self::AddMeasure => "edit-add-measure",
+            Self::InsertMeasure => "edit-insert-measure",
+            Self::ChangeClef => "context-clef",
+            Self::ChangeKey => "context-key",
+            Self::ChangeTime => "context-time",
+            Self::OctaveUp => "context-octave-up",
+            Self::OctaveDown => "context-octave-down",
+            Self::StepUp => "context-step-up",
+            Self::StepDown => "context-step-down",
+            Self::PlayHere => "context-play",
+            Self::EditInstrument => "context-instrument",
             Self::Play => "play-start",
             Self::Rewind => "play-rewind",
             Self::Preferences => "edit-preferences",
@@ -171,6 +203,7 @@ impl Action {
             Self::LastPart => "part-last",
             Self::ManageParts => "parts-manage",
             Self::DocumentOptions => "document-options",
+            Self::ScoreManager => "window-score-manager",
             Self::About => "help-about",
         }
     }

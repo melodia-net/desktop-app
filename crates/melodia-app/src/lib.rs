@@ -7,6 +7,7 @@ mod action;
 mod backup;
 mod canvas;
 mod choice;
+mod context;
 mod cursor;
 mod dialog;
 mod export;
@@ -30,6 +31,7 @@ mod preferences;
 mod print;
 mod prompt;
 mod save;
+mod score_manager;
 mod selecting;
 mod sheet;
 mod signing;
@@ -48,7 +50,8 @@ use std::sync::{
 
 use action::Action;
 use backup::Safety;
-use canvas::{Canvas, Move, Pointer};
+use canvas::{Canvas, Gesture, Move, Pointer};
+use context::ContextMenu;
 use egui::Ui;
 use export::{PictureDialog, WordDialog};
 use file::{Delivery, LaidOut, Pages};
@@ -67,11 +70,12 @@ use player::Player;
 use preferences::{Preferences, PreferencesDialog};
 use print::PrintDialog;
 use prompt::{Prompt, Question};
+use score_manager::ScoreManager;
 use selecting::Selecting;
 use sheet::Arrangement;
 use signing::Signing;
 use text::Text;
-use tool::Tool;
+use tool::{Choice, Look, Tool};
 use wizard::Wizard;
 use writing::{Leaving, Next};
 
@@ -181,7 +185,9 @@ pub struct App {
     about_open: bool,
     info_open: bool,
     test_build: Option<&'static str>,
+    context_menu: Option<ContextMenu>,
     wizard: Wizard,
+    score_manager: ScoreManager,
     pictures: PictureDialog,
     word: WordDialog,
     printers: Option<Box<dyn Printers>>,
@@ -344,7 +350,9 @@ impl App {
             about_open: false,
             info_open: false,
             test_build: setup.test_build,
+            context_menu: None,
             wizard,
+            score_manager: ScoreManager::default(),
             pictures: PictureDialog::default(),
             word: WordDialog::default(),
             printers: setup.printers,
@@ -420,6 +428,9 @@ impl App {
                 self.press_selected(ui.ctx(), press);
             }
         }
+        if has_score && context::pressed(ui.ctx()) {
+            self.open_menu_with_keys(ui.ctx());
+        }
         if has_keys {
             for action in action::pressed(ui.ctx(), score_has_focus) {
                 self.run(ui.ctx(), action);
@@ -470,7 +481,9 @@ impl App {
         };
         if let Some(touch) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
             self.stay();
-            if is_writing {
+            if touch.gesture == Gesture::Menu {
+                self.open_menu(ui.ctx(), touch);
+            } else if is_writing {
                 self.click(touch);
             } else if self.is_speedy() {
                 self.click_speedy(touch);
@@ -482,6 +495,7 @@ impl App {
             // The score is laid out again before it is shown.
             ui.ctx().request_repaint();
         }
+        self.show_context_menu(ui);
         self.dialogs(ui.ctx());
         self.guard(ui.ctx());
     }
@@ -489,9 +503,15 @@ impl App {
     fn show_palettes(&mut self, ui: &mut Ui) {
         // The palettes ask the app what is on while they are being changed.
         let mut palettes = std::mem::take(&mut self.palettes);
-        let picked = palettes.show(ui, &self.text, &|choice| self.has(choice));
+        let picked = palettes.show(ui, &self.text, &|choice| match choice {
+            Choice::Action(action) if !self.is_possible(action) => Look::Disabled,
+            _ if self.has(choice) => Look::On,
+            _ => Look::Off,
+        });
         self.palettes = palettes;
-        if let Some(choice) = picked {
+        if let Some(Choice::Action(action)) = picked {
+            self.run(ui.ctx(), action);
+        } else if let Some(choice) = picked {
             self.pick(choice);
         }
     }
@@ -543,6 +563,7 @@ impl App {
         // News that something is done has been seen by now.
         self.news.take_if(|news| !news.is_busy);
         self.stay();
+        self.take_names();
         // Whoever writes does not want to look for the caret after zooming.
         self.reveals |= matches!(
             action,
@@ -646,6 +667,18 @@ impl App {
                     options.open();
                 }
             }
+            Action::ScoreManager => self.score_manager.is_open = !self.score_manager.is_open,
+            Action::AddMeasure
+            | Action::InsertMeasure
+            | Action::ChangeClef
+            | Action::ChangeKey
+            | Action::ChangeTime
+            | Action::OctaveUp
+            | Action::OctaveDown
+            | Action::StepUp
+            | Action::StepDown
+            | Action::PlayHere
+            | Action::EditInstrument => self.act_on_selection(action),
             Action::Mixer => {
                 if let Some(player) = &mut self.player {
                     player.mixer.is_open = !player.mixer.is_open;
@@ -750,6 +783,7 @@ impl App {
         self.chords = Chords::default();
         self.speedy.forget();
         self.selecting.forget();
+        self.score_manager.forget();
         self.refusal = None;
         self.start_tool();
         if !opened.warnings.is_empty() {
@@ -919,6 +953,7 @@ impl App {
                 None => {}
             }
         }
+        self.show_score_manager(ctx);
         self.show_wizard(ctx);
         self.show_signing(ctx);
         self.export_dialogs(ctx);

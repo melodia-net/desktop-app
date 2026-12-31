@@ -249,6 +249,7 @@ impl App {
                     self.select(Some(new));
                 }
             }
+            Gesture::Menu => {}
             Gesture::End => {
                 let drag = self.selecting.drag.take();
                 if let (Some(Drag::Carry(clip)), Some(corner)) = (drag, corner) {
@@ -329,6 +330,24 @@ impl App {
             selection.whole_measures(document)
         };
         self.select(wider);
+    }
+
+    pub(crate) fn selected(&self) -> Option<Region> {
+        self.selecting.region(&self.editor)
+    }
+
+    /// Selects what the right button is on, unless it is selected already, and
+    /// tells whether there is music.
+    pub(crate) fn select_for_menu(&mut self, touch: Touch) -> bool {
+        let Some(corner) = touch.spot.and_then(|spot| self.corner(spot)) else {
+            return false;
+        };
+        let region = self.selected();
+        if !region.is_some_and(|region| is_in(&region, &self.editor, corner)) {
+            let measure = self.stretch(Some(corner), true);
+            self.select(measure.map(Selection::new));
+        }
+        self.selected().is_some()
     }
 
     /// Selects the measure of a double-click, unless it is in what was selected.

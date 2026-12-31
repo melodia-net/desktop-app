@@ -53,6 +53,7 @@ impl App {
                         &[Action::Undo, Action::Redo],
                         &[Action::Cut, Action::Copy, Action::Paste, Action::Insert],
                         &[Action::Clear, Action::DeleteMeasures],
+                        &[Action::InsertMeasure, Action::AddMeasure],
                         &[Action::SelectAll],
                         &[Action::Preferences],
                     ],
@@ -110,6 +111,8 @@ impl App {
                     .show(ui, |ui| self.items(ui, view, &mut chosen));
             });
             ui.menu_button(self.text.get("menu-window"), |ui| {
+                self.items(ui, &[&[Action::ScoreManager]], &mut chosen);
+                ui.separator();
                 self.palettes.menu(ui, &self.text);
                 if self.player.is_some() {
                     ui.separator();
@@ -139,8 +142,15 @@ impl App {
         Some(self.text.get_with("test-build", &values))
     }
 
-    /// Shows menu items in groups, with their shortcuts.
-    fn items(&self, ui: &mut Ui, groups: &[&[Action]], chosen: &mut Option<Action>) {
+    /// Shows menu items in groups, with their shortcuts, and returns the first
+    /// one that can be chosen.
+    pub(crate) fn items(
+        &self,
+        ui: &mut Ui,
+        groups: &[&[Action]],
+        chosen: &mut Option<Action>,
+    ) -> Option<egui::Id> {
+        let mut first = None;
         let groups = groups.iter().filter(|group| !group.is_empty());
         for (index, group) in groups.enumerate() {
             if index > 0 {
@@ -155,14 +165,19 @@ impl App {
                 if let Some(shortcut) = action.shortcut() {
                     item = item.shortcut_text(self.name_of_keys(ui.ctx(), shortcut));
                 }
-                if ui.add_enabled(self.is_possible(*action), item).clicked() {
+                let item = ui.add_enabled(self.is_possible(*action), item);
+                if item.enabled() {
+                    first = first.or(Some(item.id));
+                }
+                if item.clicked() {
                     *chosen = Some(*action);
                 }
             }
         }
+        first
     }
 
-    fn name_of_keys(&self, ctx: &Context, shortcut: KeyboardShortcut) -> String {
+    pub(crate) fn name_of_keys(&self, ctx: &Context, shortcut: KeyboardShortcut) -> String {
         let key = match shortcut.logical_key {
             Key::PageUp => self.text.get("key-page-up"),
             Key::PageDown => self.text.get("key-page-down"),
@@ -195,7 +210,7 @@ impl App {
         self.text.get_with(action.name(), &values)
     }
 
-    fn is_possible(&self, action: Action) -> bool {
+    pub(crate) fn is_possible(&self, action: Action) -> bool {
         match action {
             Action::Undo => self.editor.undo_steps().len() > 0,
             Action::Redo => self.editor.redo_steps().len() > 0,
@@ -208,12 +223,23 @@ impl App {
             | Action::Clear
             | Action::DeleteMeasures
             | Action::SelectAll => self.can_edit(action),
+            Action::AddMeasure
+            | Action::InsertMeasure
+            | Action::ChangeClef
+            | Action::ChangeKey
+            | Action::ChangeTime
+            | Action::OctaveUp
+            | Action::OctaveDown
+            | Action::StepUp
+            | Action::StepDown
+            | Action::PlayHere
+            | Action::EditInstrument => self.can_act(action),
             _ => true,
         }
     }
 
     /// Whether a choice in the menu is the current one.
-    fn is_on(&self, action: Action) -> Option<bool> {
+    pub(crate) fn is_on(&self, action: Action) -> Option<bool> {
         let arrangement = match action {
             Action::SwitchView => return Some(self.preferences.scroll_view),
             Action::Mixer => return self.player.as_ref().map(|player| player.mixer.is_open),

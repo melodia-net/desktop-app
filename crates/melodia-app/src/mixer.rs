@@ -8,7 +8,7 @@ use fluent_bundle::FluentArgs;
 use melodia_edit::Command;
 use melodia_model::{InstrumentId, Mix, Piece};
 
-use crate::text::Text;
+use crate::{score_manager::name_of, text::Text};
 
 const SLIDER: f32 = 90.0;
 /// The space below the window when it opens, for the status bar and a little
@@ -81,9 +81,9 @@ impl Mixer {
                     ui.weak(text.get(column));
                 }
                 ui.end_row();
-                for (number, instrument) in (1..).zip(&piece.instruments) {
+                for (index, instrument) in piece.instruments.iter().enumerate() {
                     let id = instrument.id;
-                    let name = name(text, number, &instrument.name.to_plain());
+                    let name = name_of(text, instrument, index);
                     let row = row(ui, text, &name, self.mix(id, instrument.mix));
                     ui.end_row();
                     if row.is_held {
@@ -198,16 +198,4 @@ fn toggle(ui: &mut Ui, is_on: &mut bool, short: &str, name: &str) {
     let is_on = *is_on;
     button.widget_info(|| WidgetInfo::selected(Role::Button, true, is_on, name));
     button.on_hover_text(name);
-}
-
-/// The name of an instrument, or its number if it has none.
-fn name(text: &Text, number: usize, name: &str) -> String {
-    let name = name.trim();
-    if name.is_empty() {
-        let mut values = FluentArgs::new();
-        values.set("number", number);
-        text.get_with("play-instrument", &values)
-    } else {
-        name.to_owned()
-    }
 }

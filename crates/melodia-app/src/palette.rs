@@ -14,7 +14,7 @@ use crate::{
     preferences::PaletteState,
     text::Text,
     theme,
-    tool::{Choice, DURATIONS, Item, MODIFIERS, TOOLS},
+    tool::{Choice, DURATIONS, EDIT, FILE, Item, Look, MODIFIERS, RESTS, TOOLS, VIEW},
 };
 
 const BUTTON: f32 = 28.0;
@@ -80,6 +80,15 @@ impl Palette {
         }
     }
 
+    /// One that waits in the Window menu until someone wants it.
+    fn closed(name: &'static str, items: &'static [Item], place: Place) -> Self {
+        Self {
+            place,
+            open: false,
+            ..Self::new(name, items)
+        }
+    }
+
     fn id(&self) -> Id {
         Id::unique(self.name)
     }
@@ -89,7 +98,7 @@ impl Palette {
         &mut self,
         ui: &mut Ui,
         text: &Text,
-        is_on: &dyn Fn(Choice) -> bool,
+        look: &dyn Fn(Choice) -> Look,
         columns: usize,
     ) -> Option<Choice> {
         let builder = UiBuilder::new()
@@ -101,13 +110,13 @@ impl Palette {
             if columns >= self.items.len() {
                 ui.horizontal(|ui| {
                     self.grip(ui, text, vec2(GRIP, BUTTON));
-                    self.buttons(ui, text, is_on, columns)
+                    self.buttons(ui, text, look, columns)
                 })
                 .inner
             } else {
                 ui.vertical(|ui| {
                     self.grip(ui, text, vec2(grid_size(columns, columns).x, GRIP));
-                    self.buttons(ui, text, is_on, columns)
+                    self.buttons(ui, text, look, columns)
                 })
                 .inner
             }
@@ -198,7 +207,7 @@ impl Palette {
         &mut self,
         ui: &mut Ui,
         text: &Text,
-        is_on: &dyn Fn(Choice) -> bool,
+        look: &dyn Fn(Choice) -> Look,
         columns: usize,
     ) -> Option<Choice> {
         let columns = columns.min(self.items.len());
@@ -216,9 +225,10 @@ impl Palette {
                 Sense::CLICK
             };
             let button = ui.interact(rect, id, sense);
-            let on = is_on(item.choice);
+            let look = look(item.choice);
+            let (on, enabled) = (look == Look::On, look != Look::Disabled);
             let name = text.get(item.name);
-            button.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &name));
+            button.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, &name));
 
             if button.has_focus() {
                 ui.memory_mut(|memory| {
@@ -231,7 +241,7 @@ impl Palette {
                 });
                 next_stop = arrow_target(ui.ctx(), index, columns, self.items.len());
             }
-            if button.clicked() {
+            if button.clicked() && enabled {
                 picked = Some(item.choice);
                 self.tab_stop = index;
             }
@@ -240,6 +250,8 @@ impl Palette {
             let (fill, color) = if on {
                 let selection = &ui.visuals().selection;
                 (Some(selection.bg_fill), selection.stroke.color)
+            } else if !enabled {
+                (None, ui.visuals().weak_text_color().gamma_multiply(0.5))
             } else if button.hovered() {
                 (
                     Some(widgets.hovered.weak_bg_fill),
@@ -281,6 +293,10 @@ impl Palettes {
                 "palette-simple-entry",
                 DURATIONS.iter().chain(MODIFIERS).filter(ready),
             ),
+            Palette::closed("palette-rests", RESTS, Place::Left),
+            Palette::closed("palette-file", FILE, Place::Top),
+            Palette::closed("palette-edit", EDIT, Place::Top),
+            Palette::closed("palette-view", VIEW, Place::Top),
         ];
         palettes.retain(|palette| !palette.items.is_empty());
         for palette in &mut palettes {
@@ -308,7 +324,7 @@ impl Palettes {
         &mut self,
         ui: &mut Ui,
         text: &Text,
-        is_on: &dyn Fn(Choice) -> bool,
+        look: &dyn Fn(Choice) -> Look,
     ) -> Option<Choice> {
         let mut picked = None;
         // A palette that moves during this frame shows in its new place in the
@@ -336,7 +352,7 @@ impl Palettes {
                 panel.exact_size(width).show(ui, |ui| {
                     ScrollArea::vertical().show(ui, |ui| {
                         for palette in docked {
-                            picked = picked.or(palette.show(ui, text, is_on, NARROW));
+                            picked = picked.or(palette.show(ui, text, look, NARROW));
                             ui.add_space(6.0);
                         }
                     });
@@ -345,7 +361,7 @@ impl Palettes {
                 panel.show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for palette in docked {
-                            picked = picked.or(palette.show(ui, text, is_on, usize::MAX));
+                            picked = picked.or(palette.show(ui, text, look, usize::MAX));
                         }
                     });
                 });
@@ -360,7 +376,7 @@ impl Palettes {
                     .current_pos(position);
                 area.show(ui.ctx(), |ui| {
                     Frame::window(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                        picked = picked.or(palette.show(ui, text, is_on, FLOATING));
+                        picked = picked.or(palette.show(ui, text, look, FLOATING));
                     });
                 });
             }

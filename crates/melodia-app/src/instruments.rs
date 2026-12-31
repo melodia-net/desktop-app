@@ -1,9 +1,11 @@
 //! The instruments that Melodia knows, and ready-made ensembles. Their names are
 //! in the translation files.
 
-use melodia_model::{Clef, Family, Interval, NewInstrument, Sound};
+use std::{collections::HashMap, sync::OnceLock};
 
-use crate::text::Text;
+use melodia_model::{Clef, Family, Instrument, Interval, NewInstrument, Sound};
+
+use crate::text::{LANGUAGES, Text};
 
 /// An instrument, as it is before anyone changes it.
 #[derive(Debug, PartialEq, Eq)]
@@ -19,7 +21,7 @@ pub(crate) struct Known {
     /// A General MIDI program, or none for unpitched percussion.
     program: Option<u8>,
     /// The lowest and the highest sounding note of a good player, as MIDI keys.
-    range: Option<(u8, u8)>,
+    pub(crate) range: Option<(u8, u8)>,
 }
 
 impl Known {
@@ -53,6 +55,49 @@ impl Known {
 /// Finds an instrument by its key.
 pub(crate) fn find(key: &str) -> Option<&'static Known> {
     INSTRUMENTS.iter().find(|known| known.key == key)
+}
+
+type Names = HashMap<String, Vec<&'static Known>>;
+
+/// The names in all languages, in small letters. Scores come from everywhere.
+fn names() -> &'static Names {
+    static NAMES: OnceLock<Names> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names = Names::new();
+        for language in LANGUAGES {
+            let text = Text::new(&[language.code.to_owned()]);
+            for known in INSTRUMENTS {
+                let name = known.name(&text).to_lowercase();
+                names.entry(name).or_default().push(known);
+            }
+        }
+        names
+    })
+}
+
+/// The known instrument that one in a score is, going by its name and its
+/// sound. The model does not tell, because files from elsewhere do not.
+pub(crate) fn guess(text: &Text, instrument: &Instrument) -> Option<&'static Known> {
+    let has_sound = |known: &&&Known| match instrument.sound {
+        Sound::Program(program) => known.program == Some(program),
+        Sound::Percussion => known.program.is_none(),
+        Sound::Unset => false,
+    };
+    let name = instrument.name.to_plain().to_lowercase();
+    let name = name.trim().trim_end_matches(|c: char| c.is_ascii_digit());
+    let name = name.trim_end();
+    if let Some(all) = names().get(name) {
+        // An alto sings in English, and is also a viola in French.
+        let is_here = |known: &&&Known| known.name(text).to_lowercase() == name;
+        let best = all.iter().find(has_sound);
+        let best = best.or_else(|| all.iter().find(is_here));
+        return best.or(all.first()).copied();
+    }
+    let Interval { steps, semitones } = instrument.transposition;
+    let mut all = INSTRUMENTS.iter();
+    all.find(|known| {
+        known.program.is_some() && has_sound(&known) && known.transposition == (steps, semitones)
+    })
 }
 
 /// The number of each instrument that is there more than once, such as Violin 1
@@ -787,6 +832,7 @@ pub(crate) const INSTRUMENTS: &[Known] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use melodia_model::Document;
 
     #[test]
     fn everything_is_known_and_named() {
@@ -806,6 +852,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn instruments_from_elsewhere_are_known() {
+        let text = Text::new(&["fr".to_owned()]);
+        let guessed = |name: &str, sound| {
+            let mut document = Document::with_instrument(name, &[Clef::TREBLE], 1);
+            let instrument = &mut document.pieces[0].instruments[0];
+            instrument.sound = sound;
+            guess(&text, instrument).map(|known| known.key)
+        };
+        assert_eq!(guessed("Violin 2", Sound::Unset), Some("violin"));
+        assert_eq!(guessed(" flûte ", Sound::Unset), Some("flute"));
+        assert_eq!(guessed("Alto", Sound::Program(41)), Some("viola"));
+        assert_eq!(guessed("Alto", Sound::Program(52)), Some("alto"));
+        assert_eq!(guessed("Solo", Sound::Program(68)), Some("oboe"));
+        assert_eq!(guessed("Solo", Sound::Unset), None);
+        assert_eq!(guessed("", Sound::Percussion), None);
     }
 
     #[test]

@@ -654,3 +654,65 @@ fn keys_and_clefs_come_from_their_dialogs() {
     assert_eq!(clefs[0].at, half);
     assert_eq!(clefs[0].clef, melodia_model::Clef::TENOR);
 }
+
+fn right_click(window: &mut Window, at: egui::Pos2) {
+    window.hover_at(at);
+    window.run();
+    for pressed in [true, false] {
+        window.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    window.run();
+}
+
+#[test]
+fn the_right_button_offers_what_suits_the_place() {
+    let (mut window, disk) = with_a_tune();
+    let score = document(&mut window, &disk);
+    let choose = |window: &mut Window, name: &str| {
+        window.get_by_label_contains(name).click();
+        window.run();
+    };
+    let tune = music(&score);
+    // The measure under the mouse is selected.
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    let at = on_staff(&window, &score, 0, 0.7, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Up an octave");
+    let higher = music(&document(&mut window, &disk));
+    assert_ne!(higher, tune);
+    let at = on_staff(&window, &score, 0, 0.7, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Down an octave");
+    let at = on_staff(&window, &score, 1, 0.5, 8);
+    right_click(&mut window, at);
+    choose(&mut window, "Insert a measure before");
+    let count = |document: &Document| document.pieces[0].measures.len();
+    assert_eq!(count(&document(&mut window, &disk)), count(&score) + 1);
+    press(&mut window, Modifiers::COMMAND, Key::Z);
+
+    // The keyboard opens the same menu, and goes on in it.
+    press(&mut window, Modifiers::SHIFT, Key::F10);
+    window.get_by_label("Change clef…");
+    let focused = window.query_all_by_label_contains("Cut").next();
+    assert!(focused.expect("the first item").is_focused());
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(window.query_by_label("Change clef…").is_none());
+
+    // A note has a menu of its own.
+    click(&mut window, "Simple Entry");
+    let note = over_note(&window, &score, 0, 5);
+    right_click(&mut window, note);
+    choose(&mut window, "Delete note");
+    assert_ne!(music(&document(&mut window, &disk)), tune);
+
+    // Beside the paper, there is the view.
+    let corner = window.get_by_label("Page 1 of 1").rect().left_top();
+    right_click(&mut window, corner - egui::vec2(30.0, -60.0));
+    choose(&mut window, "Fit width");
+}
