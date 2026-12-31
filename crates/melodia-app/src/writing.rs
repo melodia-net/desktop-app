@@ -278,11 +278,13 @@ impl App {
             }
             return;
         }
-        self.edited = Some(match self.edited.take() {
-            Some(before) => before.and(changed),
-            None => changed,
-        });
-        self.strips_are_old = true;
+        for edited in [&mut self.edited, &mut self.strips_edited] {
+            let changed = changed.clone();
+            *edited = Some(match edited.take() {
+                Some(before) => before.and(changed),
+                None => changed,
+            });
+        }
         if let Some(player) = &mut self.player {
             player.score_changed(self.editor.document());
         }
@@ -294,21 +296,15 @@ impl App {
         self.keep_to_layout();
         let document = self.editor.document();
         let scroll = self.in_scroll_view();
-        if scroll && self.strips_are_old {
-            let new = document
-                .layout(self.layout)
-                .map_or_else(Vec::new, |layout| {
-                    melodia_engrave::strips_of(document, layout)
-                });
-            let count = new.len();
-            let is_other = |index: &usize| self.strips.get(*index) != new.get(*index);
-            let changed: Vec<_> = (0..count).filter(is_other).collect();
-            self.scroll_view.show_edited(&changed, count);
-            self.strips = new;
-            self.strips_are_old = false;
-        } else if !scroll && let Some(edited) = self.edited.take() {
-            let changed = self.pages.update(document, self.layout, &edited);
-            self.page_view.show_edited(&changed, self.pages.all().len());
+        let (edited, pages, view) = if scroll {
+            let edited = &mut self.strips_edited;
+            (edited, &mut self.strips, &mut self.scroll_view)
+        } else {
+            (&mut self.edited, &mut self.pages, &mut self.page_view)
+        };
+        if let Some(edited) = edited.take() {
+            let changed = pages.update(document, self.layout, &edited);
+            view.show_edited(&changed, pages.all().len());
         }
         if std::mem::take(&mut self.reveals) {
             let (document, pages) = (self.editor.document(), self.shown());

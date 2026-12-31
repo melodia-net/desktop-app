@@ -59,28 +59,28 @@ pub struct Layouter {
 type Contents = (usize, Vec<(u64, Point)>);
 
 /// What is known about a piece from the last time.
-struct Known {
-    piece: PieceId,
+pub(crate) struct Known<S = Drawn> {
+    pub(crate) piece: PieceId,
     staves: Vec<StaffId>,
     measures: Vec<Measure>,
     /// The staves with lyrics.
     sung: HashSet<StaffId>,
-    spans: HashSet<Span>,
-    systems: Vec<Drawn>,
+    pub(crate) spans: HashSet<Span>,
+    pub(crate) systems: Vec<S>,
 }
 
 /// The measures from the first to the last end of a line, or from a syllable to
 /// the next.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct Span {
+pub(crate) struct Span {
     line: Option<MarkId>,
-    from: usize,
-    to: usize,
+    pub(crate) from: usize,
+    pub(crate) to: usize,
 }
 
 /// What is known about a measure.
 #[derive(Clone)]
-struct Measure {
+pub(crate) struct Measure {
     id: MeasureId,
     start: melodia_model::Fraction,
     ending: Option<Ending>,
@@ -90,7 +90,7 @@ struct Measure {
 }
 
 /// A system as it was drawn.
-struct Drawn {
+pub(crate) struct Drawn {
     number: u64,
     measures: Range<usize>,
     width: Length,
@@ -166,32 +166,10 @@ impl Layouter {
         before: Option<Known>,
         changed: Changed<'_>,
     ) -> Known {
-        let piece = score.context.piece;
-        let sung: HashSet<StaffId> = score.context.song.keys().copied().collect();
-        let spans = spans(score);
-        let before = before.filter(|before| before.fits(score, &sung));
-        let is_old = match (&before, changed) {
-            (Some(before), Changed::Measures(changed)) => before.untouched(score, &spans, changed),
-            _ => vec![false; piece.measures.len()],
-        };
-        let (old, mut systems) =
-            before.map_or_else(Default::default, |known| (known.measures, known.systems));
-        let measures = piece.measures.iter().enumerate();
-        let measures: Vec<Measure> = measures
-            .map(|(index, own)| match old.get(index) {
-                Some(old) if is_old[index] => old.clone(),
-                _ => Measure {
-                    id: own.id,
-                    start: score.context.starts[index],
-                    ending: own.ending.clone(),
-                    states: score.states[index].clone(),
-                    joined: score.joined[index],
-                    fit: score.fit(index),
-                },
-            })
-            .collect();
+        let (mut known, is_old) = Known::follow(score, before, changed, |index| score.fit(index));
+        let mut systems = std::mem::take(&mut known.systems);
 
-        let fits: Vec<Fit> = measures.iter().map(|own| own.fit).collect();
+        let fits: Vec<Fit> = known.measures.iter().map(|own| own.fit).collect();
         let lines = Lines::new(score, paper);
         let rows = score.lines(&fits, lines.widths());
         systems.retain(|system| is_old[system.measures.clone()].iter().all(|&old| old));
@@ -220,14 +198,7 @@ impl Layouter {
         });
         let mut systems: Vec<Drawn> = systems.collect();
         lines.set_distances(score, &mut systems, self.pieces.is_empty());
-        Known {
-            piece: piece.id,
-            staves: score.context.staves.clone(),
-            measures,
-            sung,
-            spans,
-            systems,
-        }
+        Known { systems, ..known }
     }
 
     /// Puts all systems on pages. Pages that stay the same are kept.
@@ -286,7 +257,50 @@ impl Layouter {
     }
 }
 
-impl Known {
+impl<S> Known<S> {
+    /// What is known about a piece now, and which of its measures look the same
+    /// as before. The systems are still the old ones.
+    pub(crate) fn follow(
+        score: &Score<'_>,
+        before: Option<Self>,
+        changed: Changed<'_>,
+        fit: impl Fn(usize) -> Fit,
+    ) -> (Self, Vec<bool>) {
+        let piece = score.context.piece;
+        let sung: HashSet<StaffId> = score.context.song.keys().copied().collect();
+        let spans = spans(score);
+        let before = before.filter(|before| before.fits(score, &sung));
+        let is_old = match (&before, changed) {
+            (Some(before), Changed::Measures(changed)) => before.untouched(score, &spans, changed),
+            _ => vec![false; piece.measures.len()],
+        };
+        let (old, systems) =
+            before.map_or_else(Default::default, |known| (known.measures, known.systems));
+        let measures = piece.measures.iter().enumerate();
+        let measures = measures
+            .map(|(index, own)| match old.get(index) {
+                Some(old) if is_old[index] => old.clone(),
+                _ => Measure {
+                    id: own.id,
+                    start: score.context.starts[index],
+                    ending: own.ending.clone(),
+                    states: score.states[index].clone(),
+                    joined: score.joined[index],
+                    fit: fit(index),
+                },
+            })
+            .collect();
+        let known = Self {
+            piece: piece.id,
+            staves: score.context.staves.clone(),
+            measures,
+            sung,
+            spans,
+            systems,
+        };
+        (known, is_old)
+    }
+
     /// Whether the piece still has the same measures and staves, so that this
     /// can be of use.
     fn fits(&self, score: &Score<'_>, sung: &HashSet<StaffId>) -> bool {

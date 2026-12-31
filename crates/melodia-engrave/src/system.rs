@@ -1,5 +1,6 @@
 //! Puts a line of measures on its staves.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::ops::Range;
 
@@ -16,6 +17,7 @@ use crate::beam;
 use crate::chord::{Chord, rest_position, rest_symbol};
 use crate::excerpt::Cut;
 use crate::ink::{Ink, Profile, Rect, Run, STAFF_HEIGHT, sp, symbol_box, text_box, y_of};
+use crate::page::Size;
 use crate::rests::{self, Joined};
 use crate::signature::{BarlineLook, clef_box, draw_clef, draw_key, draw_time, key_width};
 use crate::spacing::{Need, Row, Stop, StopKind, Stretch, Stretches, break_lines, space_for};
@@ -44,6 +46,9 @@ pub(crate) struct Score<'a> {
     cut: Option<Cut>,
     /// What each measure has to do with long rests.
     pub(crate) joined: Vec<Joined>,
+    /// How large the staves of each measure are in the system that was set last
+    /// before it, in percent of their own size. Empty when that is all of it.
+    system_sizes: Vec<Vec<u16>>,
 }
 
 /// A note, chord or rest with its place in the system.
@@ -97,12 +102,14 @@ impl Placed<'_> {
     }
 }
 
-/// A staff in a system. Heights are from its top line.
+/// A staff in a system. Heights are from its top line. Everything on it is
+/// measured as if it had full size, except its own place.
 pub(crate) struct StaffDrawing<'a> {
     pub(crate) id: StaffId,
     /// Its place among all staves.
     index: usize,
     pub(crate) attributes: StaffAttributes,
+    size: Size,
     pub(crate) notes: Vec<Placed<'a>>,
     pub(crate) ink: Ink,
     pub(crate) above: Profile,
@@ -123,6 +130,24 @@ impl StaffDrawing<'_> {
         self.below.add(area);
     }
 
+    pub(crate) const fn size(&self) -> Size {
+        self.size
+    }
+
+    /// The distance between its outer lines in the system.
+    pub(crate) fn height(&self) -> Length {
+        self.size().on_paper(STAFF_HEIGHT)
+    }
+
+    /// The outline of what is above or below it, as large as in the system.
+    pub(crate) fn outline(&self, above: bool) -> Cow<'_, Profile> {
+        let own = self.profile(above);
+        match self.size() {
+            Size::FULL => Cow::Borrowed(own),
+            size => Cow::Owned(own.map(|length| size.on_paper(length))),
+        }
+    }
+
     pub(crate) const fn profile(&self, above: bool) -> &Profile {
         if above { &self.above } else { &self.below }
     }
@@ -133,6 +158,9 @@ impl StaffDrawing<'_> {
 pub(crate) struct System<'a> {
     pub(crate) measures: Range<usize>,
     pub(crate) width: Length,
+    /// Whether a line starts and ends here. In between, an endless line goes on.
+    starts_line: bool,
+    ends_line: bool,
     pub(crate) staves: Vec<StaffDrawing<'a>>,
     /// Where the beats are, by the time from the start of the piece.
     pub(crate) columns: Vec<(Fraction, Length)>,
@@ -147,6 +175,76 @@ pub(crate) struct System<'a> {
     /// Where time signatures are, by their measure.
     pub(crate) times: Vec<(usize, Length)>,
     pub(crate) ink: Ink,
+}
+
+impl System<'_> {
+    /// Does something with all places measured as on staves of some size.
+    pub(crate) fn at_size<T>(&mut self, size: Size, action: impl FnOnce(&mut Self) -> T) -> T {
+        if size == Size::FULL {
+            return action(self);
+        }
+        let columns = self.columns.clone();
+        let lists = [self.ends.clone(), self.closes.clone(), self.repeats.clone()];
+        let times = self.times.clone();
+        let (start, width) = (self.music_start, self.width);
+        let tops: Vec<Length> = self.staves.iter().map(|staff| staff.top).collect();
+        let ink = std::mem::take(&mut self.ink);
+
+        let own = |length: &mut Length| *length = size.in_music(*length);
+        self.columns.iter_mut().for_each(|(_, x)| own(x));
+        for list in [&mut self.ends, &mut self.closes, &mut self.repeats] {
+            list.iter_mut().for_each(own);
+        }
+        self.times.iter_mut().for_each(|(_, x)| own(x));
+        self.staves.iter_mut().for_each(|staff| own(&mut staff.top));
+        own(&mut self.music_start);
+        own(&mut self.width);
+        let result = action(self);
+
+        self.columns = columns;
+        [self.ends, self.closes, self.repeats] = lists;
+        self.times = times;
+        (self.music_start, self.width) = (start, width);
+        for (staff, top) in self.staves.iter_mut().zip(tops) {
+            staff.top = top;
+        }
+        let added = std::mem::replace(&mut self.ink, ink);
+        self.ink
+            .append(added.scaled(size.0), Length::ZERO, Length::ZERO);
+        result
+    }
+
+    /// Does something with the size of one of its staves.
+    pub(crate) fn on_staff<T>(&mut self, index: usize, action: impl FnOnce(&mut Self) -> T) -> T {
+        self.at_size(self.staves[index].size(), action)
+    }
+
+    /// Draws above the first staff what belongs to the whole system, which has
+    /// full size even where that staff is small.
+    pub(crate) fn above_first(&mut self, action: impl FnOnce(&mut Self)) {
+        let Some(size) = self.staves.first().map(StaffDrawing::size) else {
+            return;
+        };
+        if size == Size::FULL {
+            action(self);
+            return;
+        }
+        let first = &mut self.staves[0];
+        first.above = first.above.map(|length| size.on_paper(length));
+        let ink = std::mem::take(&mut first.ink);
+        action(self);
+        let first = &mut self.staves[0];
+        first.above = first.above.map(|length| size.in_music(length));
+        let added = std::mem::replace(&mut first.ink, ink);
+        // The first staff starts where the system does.
+        self.ink.append(added, Length::ZERO, Length::ZERO);
+    }
+}
+
+/// The size of a staff that has some percent of its own size.
+fn staff_size(attributes: &StaffAttributes, percent: u16) -> Size {
+    let size = u32::from(attributes.size) * u32::from(percent) / 100;
+    Size(u16::try_from(size.clamp(10, 400)).unwrap_or(100))
 }
 
 impl<'a> Score<'a> {
@@ -184,10 +282,38 @@ impl<'a> Score<'a> {
             states,
             numbers,
             is_endless: false,
+            system_sizes: Vec::new(),
             cut: None,
         };
         score.joined = rests::find(&score);
+        score.system_sizes = score.find_system_sizes();
         score
+    }
+
+    /// The size of a staff in the system that starts at a measure, in percent of
+    /// its own.
+    fn size_in_system(&self, measure: usize, staff: usize) -> u16 {
+        let own = self.settings(measure);
+        let own = own.and_then(|own| own.staves.get(&self.context.staves[staff]));
+        own.and_then(|own| own.size).unwrap_or(100)
+    }
+
+    fn find_system_sizes(&self) -> Vec<Vec<u16>> {
+        let staves = 0..self.context.staves.len();
+        let mut all = Vec::new();
+        let mut now = vec![100; staves.len()];
+        for measure in 0..self.bars.len() {
+            if self.settings(measure).is_some() {
+                let sizes = staves.clone();
+                let sizes = sizes.map(|staff| self.size_in_system(measure, staff));
+                now = sizes.collect();
+            }
+            all.push(now.clone());
+        }
+        if all.iter().flatten().all(|&size| size == 100) {
+            all.clear();
+        }
+        all
     }
 
     /// A measure, ready to be spaced.
@@ -217,6 +343,7 @@ impl<'a> Score<'a> {
     /// Leaves out everything that was set for single systems.
     pub(crate) fn endless(mut self) -> Self {
         self.is_endless = true;
+        self.system_sizes.clear();
         self
     }
 
@@ -261,10 +388,15 @@ impl<'a> Score<'a> {
         }
     }
 
-    /// The whole piece as one system, as wide as the music likes to be.
-    pub(crate) fn whole(&self) -> System<'a> {
-        // No music is as wide as this, so it keeps its natural width.
-        self.system(0..self.bars.len(), sp(100_000_000))
+    /// Whether everything is on one endless line. An excerpt has lines too.
+    const fn is_one_line(&self) -> bool {
+        self.is_endless && self.cut.is_none()
+    }
+
+    /// A part of an endless line, as wide as the music likes to be. It starts at
+    /// the left of the barline before it.
+    pub(crate) fn part(&self, measures: Range<usize>) -> System<'a> {
+        self.system(measures, Length::ZERO)
     }
 
     /// What was set by hand for the system that starts at a measure.
@@ -309,7 +441,7 @@ impl<'a> Score<'a> {
         let mut all = Vec::new();
         let mut first = 0;
         for (index, stop) in stops.iter().enumerate() {
-            if stop.kind != StopKind::Barline {
+            if stop.kind != StopKind::Barline || stop.measure < measures.start {
                 continue;
             }
             let own = &stops[first..=index];
@@ -430,7 +562,7 @@ impl<'a> Score<'a> {
         let tall = Rect::new(Length::ZERO, sp(-5_000), width, sp(5_000));
         let boxes = (0..self.context.staves.len())
             .map(|staff| {
-                let mut boxes = vec![tall];
+                let mut boxes = Vec::new();
                 if self.context.song.contains_key(&self.context.staves[staff]) {
                     boxes.push(lyrics::barline_box(width));
                 }
@@ -440,8 +572,12 @@ impl<'a> Score<'a> {
                 {
                     let size = self.context.engraving().small_clef_size;
                     let own = clef_box(clef, size);
+                    let size = self.staff_size(staff, measure);
+                    let tall = tall.map(|length| size.in_music(length));
                     boxes.push(own.moved(small_clef_place(&[tall], own), Length::ZERO));
                 }
+                let mut boxes = self.sized(boxes, staff, measure);
+                boxes.insert(0, tall);
                 (staff, boxes)
             })
             .collect();
@@ -451,6 +587,23 @@ impl<'a> Score<'a> {
             spring: Length::ZERO,
             fixed: width,
             boxes,
+        }
+    }
+
+    fn staff_size(&self, staff: usize, measure: usize) -> Size {
+        let own = &self.context.attributes(staff, measure);
+        let in_system = self.system_sizes.get(measure);
+        staff_size(own, in_system.map_or(100, |sizes| sizes[staff]))
+    }
+
+    /// Boxes on a staff as large as they are in the system.
+    fn sized(&self, boxes: Vec<Rect>, staff: usize, measure: usize) -> Vec<Rect> {
+        match self.staff_size(staff, measure) {
+            Size::FULL => boxes,
+            size => {
+                let own = |area: Rect| area.map(|length| size.on_paper(length));
+                boxes.into_iter().map(own).collect()
+            }
         }
     }
 
@@ -475,7 +628,12 @@ impl<'a> Score<'a> {
     fn add_opening(&self, stops: &mut Vec<Stop>, measure: usize, starts_line: bool) {
         let bar = self.bar(measure);
         let engraving = self.context.engraving();
-        let mut add = |kind, boxes: Vec<(usize, Vec<Rect>)>| {
+        let mut add = |kind, mut boxes: Vec<(usize, Vec<Rect>)>| {
+            if kind != StopKind::RepeatStart {
+                for (staff, boxes) in &mut boxes {
+                    *boxes = self.sized(std::mem::take(boxes), *staff, measure);
+                }
+            }
             let right = boxes
                 .iter()
                 .flat_map(|(_, boxes)| boxes)
@@ -634,7 +792,10 @@ impl<'a> Score<'a> {
             let share = (next - at) / shortest;
             let thousandths = i32::try_from((share * 1000).floor()).unwrap_or(1000);
             let boxes = (0..bar.staves.len())
-                .map(|staff| (staff, self.beat_boxes(measure, staff, at)))
+                .map(|staff| {
+                    let boxes = self.beat_boxes(measure, staff, at);
+                    (staff, self.sized(boxes, staff, measure))
+                })
                 .filter(|(_, boxes)| !boxes.is_empty())
                 .collect();
             stops.push(Stop {
@@ -759,12 +920,18 @@ impl<'a> Score<'a> {
     pub(crate) fn system(&self, measures: Range<usize>, width: Length) -> System<'a> {
         let context = &self.context;
         let mut stops = Vec::new();
+        let starts_line = !self.is_one_line() || measures.start == 0;
+        let ends_line = !self.is_one_line() || measures.end == self.bars.len();
+        if !starts_line {
+            let before = measures.start - 1;
+            stops.push(self.barline_stop(before, self.barline(before, false), None));
+        }
         for measure in measures.clone() {
             if self.joined[measure] == Joined::Within {
                 continue;
             }
-            let starts = measure == measures.start;
-            let ends = self.last_of(measure) + 1 == measures.end;
+            let starts = starts_line && measure == measures.start;
+            let ends = ends_line && self.last_of(measure) + 1 == measures.end;
             self.add_measure(&mut stops, measure, starts, ends);
         }
         stops.push(Stop {
@@ -797,7 +964,8 @@ impl<'a> Score<'a> {
             spacing.fill_last_line
         };
         let fills = natural >= width.scale(i32::from(least), 100);
-        let width = if is_last && !fills { natural } else { width };
+        let is_natural = self.is_one_line() || (is_last && !fills);
+        let width = if is_natural { natural } else { width };
         let places = match &set {
             Some(set) => set.places(width),
             None => row.places(width),
@@ -805,20 +973,27 @@ impl<'a> Score<'a> {
 
         let staves = shown
             .into_iter()
-            .map(|index| StaffDrawing {
-                id: context.staves[index],
-                index,
-                attributes: self.context.attributes(index, measures.start),
-                notes: Vec::new(),
-                ink: Ink::default(),
-                above: Profile::new(true),
-                below: Profile::new(false),
-                top: Length::ZERO,
+            .map(|index| {
+                let attributes = context.attributes(index, measures.start);
+                let in_system = self.size_in_system(measures.start, index);
+                StaffDrawing {
+                    id: context.staves[index],
+                    index,
+                    size: staff_size(&attributes, in_system),
+                    attributes,
+                    notes: Vec::new(),
+                    ink: Ink::default(),
+                    above: Profile::new(true),
+                    below: Profile::new(false),
+                    top: Length::ZERO,
+                }
             })
             .collect();
         let mut system = System {
             measures,
             width,
+            starts_line,
+            ends_line,
             staves,
             columns: Vec::new(),
             ends: Vec::new(),
@@ -829,6 +1004,7 @@ impl<'a> Score<'a> {
             ink: Ink::default(),
         };
         for staff in &mut system.staves {
+            let width = staff.size().in_music(width);
             for line in staff_lines(&staff.attributes) {
                 let y = y_of(line);
                 let (from, to) = (Point { x: Length::ZERO, y }, Point { x: width, y });
@@ -839,13 +1015,17 @@ impl<'a> Score<'a> {
         }
         let mut music_start = None;
         for (stop, &x) in row.stops.iter().zip(&places) {
+            if stop.measure < system.measures.start {
+                // The barline before belongs to what is before.
+                continue;
+            }
             match stop.kind {
                 StopKind::Beat(at) => {
                     music_start.get_or_insert(x);
                     system.columns.push((context.starts[stop.measure] + at, x));
                 }
                 StopKind::Barline => {
-                    let last = stop.measure + 1 == system.measures.end;
+                    let last = system.ends_line && stop.measure + 1 == system.measures.end;
                     let look = self.barline(stop.measure, last);
                     // The measures of a long rest all end here.
                     let count = stop.measure + 1 - system.measures.start;
@@ -869,7 +1049,7 @@ impl<'a> Score<'a> {
         }
         system.music_start = music_start.unwrap_or_default();
         for index in 0..system.staves.len() {
-            self.draw_notes(&mut system, index);
+            system.on_staff(index, |system| self.draw_notes(system, index));
         }
         system
     }
@@ -879,11 +1059,17 @@ impl<'a> Score<'a> {
         let engraving = self.context.engraving();
         let small = engraving.small_clef_size;
         let bar = self.bar(stop.measure);
-        let starts_line = stop.measure == system.measures.start;
+        let starts_line = system.starts_line && stop.measure == system.measures.start;
         for (index, boxes) in &stop.boxes {
             let Some(staff) = system.staves.iter_mut().find(|staff| staff.index == *index) else {
                 continue;
             };
+            let size = staff.size();
+            let x = size.in_music(x);
+            let boxes: Vec<Rect> = boxes
+                .iter()
+                .map(|area| area.map(|length| size.in_music(length)))
+                .collect();
             let own = &bar.staves[*index];
             let measure = self.context.piece.measures[stop.measure].id;
             let element = Element::Signature(own.id, measure);
@@ -1059,10 +1245,13 @@ impl<'a> Score<'a> {
         let engraving = self.context.engraving();
         let staves: Vec<StaffId> = system.staves.iter().map(|staff| staff.id).collect();
         let tops: Vec<Length> = system.staves.iter().map(|staff| staff.top).collect();
-        let (Some(&top), Some(&bottom)) = (tops.first(), tops.last()) else {
+        let feet = system.staves.iter().map(|staff| staff.top + staff.height());
+        let feet: Vec<Length> = feet.collect();
+        let sizes = system.staves.iter().map(StaffDrawing::size);
+        let sized: Vec<(Length, Size)> = tops.iter().copied().zip(sizes).collect();
+        let (Some(&top), Some(&bottom)) = (tops.first(), feet.last()) else {
             return;
         };
-        let bottom = bottom + STAFF_HEIGHT;
         // Where barlines go on to the next staff.
         let mut goes_on = vec![false; tops.len()];
         let shown = || piece.groups_at(system.measures.start);
@@ -1089,17 +1278,21 @@ impl<'a> Score<'a> {
             if self.joined.get(measure + 1) == Some(&Joined::Within) {
                 continue;
             }
-            let look = self.barline(measure, measure + 1 == system.measures.end);
+            let is_last = system.ends_line && measure + 1 == system.measures.end;
+            let look = self.barline(measure, is_last);
             for &(first, last) in &spans {
-                let heights = (tops[first], tops[last] + STAFF_HEIGHT);
-                look.draw(ink, x, heights, &tops[first..=last], engraving);
+                let heights = (tops[first], feet[last]);
+                look.draw(ink, x, heights, &sized[first..=last], engraving);
             }
         }
         for &x in &system.repeats {
             for &(first, last) in &spans {
-                let heights = (tops[first], tops[last] + STAFF_HEIGHT);
-                START_REPEAT.draw(ink, x, heights, &tops[first..=last], engraving);
+                let heights = (tops[first], feet[last]);
+                START_REPEAT.draw(ink, x, heights, &sized[first..=last], engraving);
             }
+        }
+        if !system.starts_line {
+            return;
         }
         let thin = engraving.thin_barline;
         if tops.len() > 1 {
@@ -1109,7 +1302,7 @@ impl<'a> Score<'a> {
             let Some((first, last)) = self.members(&staves, group.first, group.last) else {
                 continue;
             };
-            let heights = (tops[first], tops[last] + STAFF_HEIGHT);
+            let heights = (tops[first], feet[last]);
             draw_group(
                 ink,
                 Element::Group(group.id),
@@ -1131,7 +1324,7 @@ impl<'a> Score<'a> {
             right -= sp(40);
             for name in names {
                 let (first, last) = name.staves;
-                let middle = (tops[first] + tops[last] + STAFF_HEIGHT) / 2;
+                let middle = (tops[first] + feet[last]) / 2;
                 let heights = name.lines.iter().map(|line| words::line_height(line));
                 let mut y = middle - heights.sum::<Length>() / 2;
                 for line in &name.lines {
@@ -1148,7 +1341,7 @@ impl<'a> Score<'a> {
             }
             right -= width + sp(60);
         }
-        self.draw_number(system);
+        system.above_first(|system| self.draw_number(system));
     }
 
     fn draw_number(&self, system: &mut System<'a>) {

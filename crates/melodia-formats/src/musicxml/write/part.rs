@@ -336,7 +336,7 @@ impl<'a> Part<'_, 'a> {
                     write_clef(xml, (all > 1).then_some(staff), clef, hidden);
                 }
                 if is_start {
-                    self.staff_lines(xml);
+                    self.staff_details(xml);
                 }
                 for_staves(&transposed, all, |number, by| {
                     write_transpose(xml, number, *by);
@@ -353,16 +353,22 @@ impl<'a> Part<'_, 'a> {
         (context, later)
     }
 
-    fn staff_lines(&self, xml: &mut Xml) {
+    fn staff_details(&self, xml: &mut Xml) {
         let staves = &self.instrument.staves;
         for (staff, id) in staves.iter().enumerate() {
             let staff_of_piece = self.writer.piece.staff(*id);
-            let lines = staff_of_piece.map_or(5, |staff| staff.attributes.lines);
-            if lines != 5 {
+            let own = staff_of_piece.map(|staff| staff.attributes.clone());
+            let own = own.unwrap_or_default();
+            if own.lines != 5 || own.size != 100 {
                 let number = (staff + 1).to_string();
                 let number = (staves.len() > 1).then_some(number.as_str());
                 xml.element("staff-details", &[("number", number)], |xml| {
-                    xml.text("staff-lines", &[], lines);
+                    if own.lines != 5 {
+                        xml.text("staff-lines", &[], own.lines);
+                    }
+                    if own.size != 100 {
+                        xml.text("staff-size", &[], own.size);
+                    }
                 });
             }
         }

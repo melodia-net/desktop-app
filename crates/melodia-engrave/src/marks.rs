@@ -17,26 +17,30 @@ use crate::{strokes, words};
 /// Draws everything that belongs to notes, from the notes outwards.
 pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>) {
     for index in 0..system.staves.len() {
-        strokes::draw_tremolos(&mut system.staves[index], score.context.engraving());
-        strokes::draw_slides(score, system, index);
-        draw_ties(score, system, index);
-        let is_main =
-            |system: &System<'_>, note: usize| !system.staves[index].notes[note].chord.is_extra;
-        for note in 0..system.staves[index].notes.len() {
-            if !is_main(system, note) {
-                continue;
-            }
-            draw_near_marks(&mut system.staves[index], note);
+        system.on_staff(index, |system| draw_at_notes(score, system, index));
+    }
+}
+
+fn draw_at_notes(score: &Score<'_>, system: &mut System<'_>, index: usize) {
+    strokes::draw_tremolos(&mut system.staves[index], score.context.engraving());
+    strokes::draw_slides(score, system, index);
+    draw_ties(score, system, index);
+    let is_main =
+        |system: &System<'_>, note: usize| !system.staves[index].notes[note].chord.is_extra;
+    for note in 0..system.staves[index].notes.len() {
+        if !is_main(system, note) {
+            continue;
         }
-        draw_tuplets(score, &mut system.staves[index]);
-        draw_slurs(score, system, index);
-        let is_lowest = index > 0 && index + 1 == system.staves.len();
-        for note in 0..system.staves[index].notes.len() {
-            if !is_main(system, note) {
-                continue;
-            }
-            draw_far_marks(score, &mut system.staves[index], note, is_lowest);
+        draw_near_marks(&mut system.staves[index], note);
+    }
+    draw_tuplets(score, &mut system.staves[index]);
+    draw_slurs(score, system, index);
+    let is_lowest = index > 0 && index + 1 == system.staves.len();
+    for note in 0..system.staves[index].notes.len() {
+        if !is_main(system, note) {
+            continue;
         }
+        draw_far_marks(score, &mut system.staves[index], note, is_lowest);
     }
 }
 

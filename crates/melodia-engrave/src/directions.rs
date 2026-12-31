@@ -56,77 +56,90 @@ pub(crate) struct Floating {
 pub(crate) fn draw_on_staves(score: &Score<'_>, system: &mut System<'_>) -> Vec<Floating> {
     let mut floating = Vec::new();
     for index in 0..system.staves.len() {
-        let id = system.staves[index].id;
-        draw_octave_lines(score, system, index, id);
-        let texts = draw_staff_texts(score, system, index, id);
-        draw_long_marks(score, system, index, id, &texts);
-        for above in [false, true] {
-            let mut items = row_items(score, system, index, above);
-            for item in items.extract_if(.., |item| item.by_hand.is_some()) {
-                let Some((by, own, above)) = item.by_hand else {
-                    continue;
-                };
-                // The foot of the letters is under the middle of the row.
-                let y = line_by_hand(above) - sp(50);
-                let staff = &mut system.staves[own];
-                for area in item.areas {
-                    staff.block(area.moved(by.x, y + by.y));
-                }
-                staff.ink.append(item.ink, Length::ZERO, y);
+        let own = system.on_staff(index, |system| draw_on_staff(score, system, index));
+        floating.extend(own);
+    }
+    floating
+}
+
+fn draw_on_staff(score: &Score<'_>, system: &mut System<'_>, index: usize) -> Vec<Floating> {
+    let mut floating = Vec::new();
+    let id = system.staves[index].id;
+    draw_octave_lines(score, system, index, id);
+    let texts = draw_staff_texts(score, system, index, id);
+    draw_long_marks(score, system, index, id, &texts);
+    for above in [false, true] {
+        let mut items = row_items(score, system, index, above);
+        for item in items.extract_if(.., |item| item.by_hand.is_some()) {
+            let Some((by, own, above)) = item.by_hand else {
+                continue;
+            };
+            // The foot of the letters is under the middle of the row.
+            let y = line_by_hand(above) - sp(50);
+            let staff = &mut system.staves[own];
+            for area in item.areas {
+                staff.block(area.moved(by.x, y + by.y));
             }
-            for chain in chains(items) {
-                let shared = !above && shares_instrument(score, system, index);
-                let least = row_height(system, index, &chain, (above, shared));
-                let staff = &mut system.staves[index];
-                for item in &chain {
-                    for area in &item.areas {
-                        staff.block(area.moved(Length::ZERO, least));
-                    }
+            staff.ink.append(item.ink, Length::ZERO, y);
+        }
+        for chain in chains(items) {
+            let shared = !above && shares_instrument(score, system, index);
+            let least = row_height(system, index, &chain, (above, shared));
+            let staff = &mut system.staves[index];
+            for item in &chain {
+                for area in &item.areas {
+                    staff.block(area.moved(Length::ZERO, least));
                 }
-                if shared {
-                    floating.push(Floating {
-                        staff: index,
-                        items: chain,
-                        least,
-                    });
-                } else {
-                    for item in chain {
-                        staff.ink.append(item.ink, Length::ZERO, least);
-                    }
+            }
+            if shared {
+                floating.push(Floating {
+                    staff: index,
+                    items: chain,
+                    least,
+                });
+            } else {
+                for item in chain {
+                    staff.ink.append(item.ink, Length::ZERO, least);
                 }
             }
         }
-        lyrics::draw(score, system, index);
-        harmony::draw(score, system, index);
-        draw_pedals(score, system, index, id);
     }
+    lyrics::draw(score, system, index);
+    harmony::draw(score, system, index);
+    draw_pedals(score, system, index, id);
     floating
 }
 
 /// Draws the dynamics between staves, halfway where there is room.
 pub(crate) fn draw_floating(system: &mut System<'_>, floating: Vec<Floating>) {
-    for Floating {
+    for own in floating {
+        system.on_staff(own.staff, |system| place_floating(system, own));
+    }
+}
+
+fn place_floating(
+    system: &mut System<'_>,
+    Floating {
         staff,
         items,
         least,
-    } in floating
-    {
-        let distance = system.staves[staff + 1].top - system.staves[staff].top;
-        let lower = &system.staves[staff + 1].above;
-        let limits = items.iter().flat_map(|item| &item.areas).map(|area| {
-            let edge = lower.edge(area.left - ROW_SIDE, area.right + ROW_SIDE);
-            distance + edge.unwrap_or(Length::ZERO).min(Length::ZERO) - ROW_GAP - area.bottom
-        });
-        let most = limits.min().unwrap_or(distance);
-        let middle = (STAFF_HEIGHT + distance) / 2;
-        let y = if most < least {
-            (most + least) / 2
-        } else {
-            middle.clamp(least, most)
-        };
-        for item in items {
-            system.staves[staff].ink.append(item.ink, Length::ZERO, y);
-        }
+    }: Floating,
+) {
+    let distance = system.staves[staff + 1].top - system.staves[staff].top;
+    let lower = &system.staves[staff + 1].above;
+    let limits = items.iter().flat_map(|item| &item.areas).map(|area| {
+        let edge = lower.edge(area.left - ROW_SIDE, area.right + ROW_SIDE);
+        distance + edge.unwrap_or(Length::ZERO).min(Length::ZERO) - ROW_GAP - area.bottom
+    });
+    let most = limits.min().unwrap_or(distance);
+    let middle = (STAFF_HEIGHT + distance) / 2;
+    let y = if most < least {
+        (most + least) / 2
+    } else {
+        middle.clamp(least, most)
+    };
+    for item in items {
+        system.staves[staff].ink.append(item.ink, Length::ZERO, y);
     }
 }
 
