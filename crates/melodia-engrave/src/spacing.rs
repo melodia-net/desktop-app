@@ -111,6 +111,11 @@ impl Row {
             }
         }
         let mut places = self.places_at(low);
+        squeeze(
+            &mut places,
+            |places| *places.last().unwrap_or(&width),
+            width,
+        );
         // What is left is less than anyone can see, but the edge must be exact.
         if let Some(last) = places.last_mut() {
             *last = (*last).max(width);
@@ -180,7 +185,17 @@ impl Stretches {
     pub(crate) fn places(&self, width: Length) -> Vec<Length> {
         let mut places = Vec::new();
         let mut left = Length::ZERO;
-        for (own, width) in self.all.iter().zip(self.widths(width)) {
+        let mut widths = self.widths(width);
+        // A score that was set tighter than notes should be stays on its page.
+        let room = (width - self.rest.natural_width()).max(Length::ZERO);
+        squeeze(&mut widths, |widths| widths.iter().copied().sum(), room);
+        for (own, width) in self.all.iter().zip(widths) {
+            let mut own_places = own.row.places(width);
+            squeeze(
+                &mut own_places,
+                |places| *places.last().unwrap_or(&width),
+                width,
+            );
             places.truncate(own.stops.start);
             places.extend(own.row.places(width).into_iter().map(|x| left + x));
             left += width;
@@ -192,6 +207,16 @@ impl Stretches {
         let left = left.max(width - last);
         places.extend(rest.into_iter().map(|x| left + x));
         places
+    }
+}
+
+/// Makes lengths smaller together when they reach further than they may.
+fn squeeze(lengths: &mut [Length], reach: impl Fn(&[Length]) -> Length, most: Length) {
+    let reach = reach(lengths);
+    if reach > most {
+        for length in lengths {
+            *length = length.scale(most.units(), reach.units());
+        }
     }
 }
 
@@ -262,7 +287,8 @@ pub(crate) fn break_lines(
         for end in start + 1..=count {
             natural += needs[end - 1].natural;
             least += needs[end - 1].least;
-            if end > start + 1 && least > room {
+            // Measures that were put on one line are squeezed instead.
+            if end > start + 1 && least > room && !needs[end - 1].keep {
                 break;
             }
             if end < count && needs[end].keep && !needs[end].breaks {
@@ -345,6 +371,22 @@ mod tests {
                     .all(|pair| pair[1] - pair[0] >= head.right)
             );
         }
+    }
+
+    #[test]
+    fn measures_that_were_put_on_a_line_stay_there() {
+        let need = |keep| Need {
+            natural: sp(1000),
+            least: sp(700),
+            breaks: false,
+            keep,
+        };
+        let mut needs = [need(true); 8];
+        needs[0].keep = false;
+        let lines = break_lines(&needs, |_| sp(4100));
+        assert_eq!((lines.len(), &lines[0]), (1, &(0..8)));
+        needs[4].keep = false;
+        assert_eq!(break_lines(&needs, |_| sp(4100)), [0..4, 4..8]);
     }
 
     #[test]
