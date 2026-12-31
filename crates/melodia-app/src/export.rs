@@ -9,6 +9,7 @@ use melodia_model::Document;
 use crate::{
     App, News, Notice,
     dialog::{self, Button},
+    feature::Feature,
     file::{Inbox, Kind, Message, Write},
     part::{Measures, Part, PartChoice, measures_of},
     recipe::{Exported, Format, Picture, Recipe, Sharpness, Words, number},
@@ -153,6 +154,15 @@ pub(crate) struct WordDialog {
     part: PartChoice,
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    show: |app, ui| app.export_dialogs(ui.ctx()),
+    forget: |app| {
+        app.exported.clear();
+        app.again = None;
+    },
+    ..Feature::NONE
+};
+
 impl App {
     /// Exports the whole score in a format that has nothing to choose.
     pub(crate) fn export_whole(&self, format: Format) {
@@ -175,7 +185,7 @@ impl App {
         measures_of(self.editor.document(), &region)
     }
 
-    pub(crate) fn export_dialogs(&mut self, ctx: &Context) {
+    fn export_dialogs(&mut self, ctx: &Context) {
         self.again_dialog(ctx);
         if !self.pictures.is_open && !self.markdown.is_open && !self.word.is_open {
             return;

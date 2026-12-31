@@ -4,6 +4,7 @@ use egui::{Event, Key, KeyboardShortcut, Modifiers};
 use melodia_model::LyricSide;
 
 use crate::{
+    feature::{self, OwnAction},
     shortcuts::{Keys, Place, Shortcuts},
     tool::{Choice, TOOLS, Tool},
 };
@@ -77,9 +78,6 @@ pub(crate) enum Action {
     PreviousPart,
     /// The part that was open before.
     LastPart,
-    ManageParts,
-    LinkAgain,
-    PageFormat,
     FitMeasures,
     LockSystems,
     UnlockSystems,
@@ -90,8 +88,6 @@ pub(crate) enum Action {
     BlankPages,
     SpaceSystems,
     DocumentOptions,
-    ScoreManager,
-    LyricsWindow,
     /// Clicks give notes their words.
     ClickAssignment,
     /// Moves words on by a note, all of them or up to a note without one.
@@ -117,6 +113,8 @@ pub(crate) enum Action {
     Tool(Tool),
     /// Puts the open tool on a function key.
     AssignTool(Key),
+    /// What a feature brings along in its own file. New actions go there.
+    Own(&'static OwnAction),
 }
 
 const CTRL: Modifiers = Modifiers::COMMAND;
@@ -128,8 +126,7 @@ const fn keys(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(modifiers, key)
 }
 
-/// Finale's shortcuts, from docs/finale-features/keyboard-shortcuts.md. Ones
-/// with more modifiers come first, because Ctrl also matches Ctrl+Alt.
+/// Finale's shortcuts, from docs/finale-features/keyboard-shortcuts.md.
 const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL_ALT, Key::A), Action::DocumentOptions),
     (keys(CTRL_ALT, Key::Period), Action::NextPart),
@@ -146,7 +143,6 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL, Key::Z), Action::Undo),
     (keys(CTRL, Key::Y), Action::Redo),
     (keys(CTRL, Key::I), Action::Insert),
-    (keys(CTRL, Key::K), Action::ScoreManager),
     (keys(CTRL, Key::A), Action::SelectAll),
     (keys(Modifiers::NONE, Key::Space), Action::Play),
     (keys(CTRL, Key::E), Action::SwitchView),
@@ -168,6 +164,19 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(Modifiers::NONE, Key::Home), Action::ScreenLeft),
     (keys(Modifiers::NONE, Key::End), Action::ScreenRight),
 ];
+
+/// These and those of the features.
+fn all_shortcuts() -> impl Iterator<Item = (KeyboardShortcut, Action)> {
+    let own = feature::actions();
+    let own = own.filter_map(|action| Some((action.shortcut?, Action::Own(action))));
+    // Ctrl also matches Ctrl+Alt, so the ones with more modifiers come first.
+    let (first, last): (Vec<_>, Vec<_>) = SHORTCUTS
+        .iter()
+        .copied()
+        .chain(own)
+        .partition(|(keys, _)| keys.modifiers.alt || keys.modifiers.shift);
+    first.into_iter().chain(last)
+}
 
 /// The window turns these into messages about the clipboard, so they are only
 /// for the menus to show, and nobody can give them away.
@@ -241,8 +250,6 @@ impl Action {
         Self::BreakPage,
         Self::BlankPages,
         Self::SpaceSystems,
-        Self::PageFormat,
-        Self::LinkAgain,
         Self::Play,
         Self::Rewind,
         Self::Preferences,
@@ -268,10 +275,7 @@ impl Action {
         Self::NextPart,
         Self::PreviousPart,
         Self::LastPart,
-        Self::ManageParts,
         Self::DocumentOptions,
-        Self::ScoreManager,
-        Self::LyricsWindow,
         Self::ClickAssignment,
         Self::LyricsLater,
         Self::LyricsLaterToGap,
@@ -290,7 +294,10 @@ impl Action {
     pub(crate) fn only_looks(self) -> bool {
         matches!(
             self,
-            Self::SwitchView
+            Self::Own(OwnAction {
+                only_looks: true,
+                ..
+            }) | Self::SwitchView
                 | Self::PagesSingle
                 | Self::PagesFacing
                 | Self::PagesRows
@@ -310,7 +317,6 @@ impl Action {
                 | Self::LastPage
                 | Self::GoToPage
                 | Self::Shortcuts
-                | Self::LyricsWindow
                 | Self::About
         )
     }
@@ -379,9 +385,6 @@ impl Action {
             Self::NextPart => "part-next",
             Self::PreviousPart => "part-previous",
             Self::LastPart => "part-last",
-            Self::ManageParts => "parts-manage",
-            Self::LinkAgain => "part-link-again",
-            Self::PageFormat => "page-format",
             Self::FitMeasures => "layout-fit",
             Self::LockSystems => "layout-lock",
             Self::UnlockSystems => "layout-unlock",
@@ -392,8 +395,6 @@ impl Action {
             Self::BlankPages => "layout-blank-pages",
             Self::SpaceSystems => "layout-space",
             Self::DocumentOptions => "document-options",
-            Self::ScoreManager => "window-score-manager",
-            Self::LyricsWindow => "lyrics-window",
             Self::ClickAssignment => "lyrics-click",
             Self::LyricsLater => "lyrics-later",
             Self::LyricsLaterToGap => "lyrics-later-gap",
@@ -413,6 +414,7 @@ impl Action {
             Self::About => "help-about",
             Self::Shortcuts => "edit-shortcuts",
             Self::AssignTool(_) => "shortcuts-assign-tool",
+            Self::Own(action) => action.name,
             Self::Tool(tool) => TOOLS
                 .iter()
                 .find(|item| item.choice == Choice::Tool(tool))
@@ -436,12 +438,12 @@ impl Action {
         }
         // AltGr counts as Ctrl+Alt on Windows. It types € and more, but on many
         // keyboards it is also the only way to [ and ].
-        let all = SHORTCUTS.iter().filter(|(keys, _)| {
+        let all = all_shortcuts().filter(|(keys, _)| {
             keys.logical_key == key
                 && modifiers.matches_logically(keys.modifiers)
                 && (!modifiers.alt || keys.modifiers.alt || is_bracket(key))
         });
-        all.map(|(_, action)| *action).next()
+        all.map(|(_, action)| action).next()
     }
 }
 
@@ -508,8 +510,9 @@ mod tests {
 
     #[test]
     fn no_shortcut_hides_a_later_one() {
-        for (index, (first, _)) in SHORTCUTS.iter().enumerate() {
-            for (second, action) in &SHORTCUTS[index + 1..] {
+        let all: Vec<_> = all_shortcuts().collect();
+        for (index, (first, _)) in all.iter().enumerate() {
+            for (second, action) in &all[index + 1..] {
                 let hidden = first.logical_key == second.logical_key
                     && second.modifiers.matches_logically(first.modifiers);
                 assert!(!hidden, "{action:?} never runs");

@@ -8,6 +8,7 @@ use melodia_model::{Alteration, NoteValue, Step};
 
 use crate::{
     action::Action,
+    feature,
     keys::{self, LENGTHS},
     selecting,
     shortcuts::{Keys, Place},
@@ -168,7 +169,9 @@ impl Does for Action {
         let zooms = numbers("shortcuts-zoom", 1..=3, |number| {
             Self::Zoom(usize::try_from(number - 1).unwrap_or_default())
         });
-        let actions = Self::ALL.iter().map(|action| one(action.name(), *action));
+        let own = feature::actions().map(Self::Own);
+        let actions = Self::ALL.iter().copied().chain(own);
+        let actions = actions.map(|action| one(action.name(), action));
         actions.chain(zooms).chain(tools).collect()
     }
 }

@@ -10,7 +10,8 @@ use melodia_model::{Alteration, Step};
 
 use crate::{
     App,
-    canvas::{Gesture, Touch},
+    canvas::{Gesture, Pointer, Touch},
+    feature::{Feature, Hands},
     ink,
     keys::{KEYPAD, KEYPAD_CHARACTERS, LENGTHS, digit},
     shortcuts::Shortcuts,
@@ -244,6 +245,23 @@ fn on_keypad(index: usize, ctrl: bool, alt: bool, shift: bool) -> Option<SpeedyS
     })
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    hands: Some(Hands {
+        tools: &[Tool::SpeedyEntry],
+        knows_keypad: true,
+        pointer: |_| Pointer::Write,
+        press: App::press_speedy,
+        touch: App::click_speedy,
+        draw: |app, pages, _| {
+            let frame = app.speedy.frame();
+            let ink = frame.map(|frame| ink::of_speedy_entry(app.editor.document(), pages, &frame));
+            ink.unwrap_or_default()
+        },
+    }),
+    forget: |app| app.speedy.forget(),
+    ..Feature::NONE
+};
+
 impl App {
     /// Whether keys and clicks belong to Speedy Entry.
     pub(crate) fn is_speedy(&self) -> bool {
@@ -251,7 +269,7 @@ impl App {
     }
 
     /// Takes the keys of this frame.
-    pub(crate) fn press_speedy(&mut self, ctx: &Context) {
+    fn press_speedy(&mut self, ctx: &Context) {
         for press in pressed(ctx, &mut self.letters, &self.preferences.shortcuts) {
             self.stay();
             match press {
@@ -276,7 +294,7 @@ impl App {
 
     /// A click moves the frame, the bar and the crossbar. The second one of a
     /// double-click adds a note there. One beside the staves closes the frame.
-    pub(crate) fn click_speedy(&mut self, touch: Touch) {
+    fn click_speedy(&mut self, touch: Touch) {
         if !matches!(touch.gesture, Gesture::Click | Gesture::DoubleClick) {
             return;
         }

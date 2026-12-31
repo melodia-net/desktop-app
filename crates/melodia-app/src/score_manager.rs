@@ -3,7 +3,10 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{Align, ComboBox, Context, DragValue, Grid, Layout, ScrollArea, TextEdit, Ui, Vec2};
+use egui::{
+    Align, ComboBox, Context, DragValue, Grid, Key, KeyboardShortcut, Layout, Modifiers,
+    ScrollArea, TextEdit, Ui, Vec2,
+};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{Command, InstrumentEdit, Refusal, StaffEdit};
 use melodia_model::{
@@ -13,6 +16,7 @@ use melodia_model::{
 use crate::{
     App,
     dialog::choose,
+    feature::{Feature, OwnAction},
     instruments::{self, FAMILIES, INSTRUMENTS, Known},
     signing::CLEFS,
     text::Text,
@@ -491,8 +495,22 @@ fn add(text: &Text, piece: &Piece, known: &'static Known) -> (Vec<Command>, usiz
     (commands, at)
 }
 
+pub(crate) const SCORE_MANAGER: OwnAction = OwnAction {
+    shortcut: Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::K)),
+    ..OwnAction::new("window-score-manager", |app, _| {
+        app.score_manager.is_open = !app.score_manager.is_open;
+    })
+};
+
+pub(crate) const FEATURE: Feature = Feature {
+    actions: &[&SCORE_MANAGER],
+    show: |app, ui| app.show_score_manager(ui.ctx()),
+    forget: |app| app.score_manager.forget(),
+    ..Feature::NONE
+};
+
 impl App {
-    pub(crate) fn show_score_manager(&mut self, ctx: &Context) {
+    fn show_score_manager(&mut self, ctx: &Context) {
         if !self.score_manager.is_open {
             self.take_names();
             return;

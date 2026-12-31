@@ -7,6 +7,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. It has the commands and the rules
 - [docs/plan/ARCHITECTURE.md](docs/plan/ARCHITECTURE.md) says which crate each job belongs to and why each technology was chosen. Change the document in the same pull request when a decision changes.
 - Dependencies between crates point downwards. `deny.toml` lists the allowed directions.
 - Only `melodia-app` builds interface elements. `melodia-desktop` and `melodia-web` stay thin.
+- A tool or window keeps everything about itself in its own file in `crates/melodia-app/src`, and tells the app about it in the lists in `feature.rs`. Its menu actions and shortcuts are `OwnAction`s in that file. `lib.rs` and `action.rs` do not have to know it, and `menu.rs` only says where in a menu an action stands. Its pictures have a file in `crates/melodia-app/tests/pictures`.
 - `melodia-model`, `melodia-edit`, `melodia-engrave`, `melodia-text` and `melodia-play` never touch windows, disks, clocks or sound cards, and must build for the web.
 - Shared dependency versions belong in the root `Cargo.toml`.
 

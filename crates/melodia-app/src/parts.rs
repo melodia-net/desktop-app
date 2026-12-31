@@ -10,6 +10,7 @@ use melodia_model::{Document, Element, Layout, LayoutId, PieceId, StaffId, Text 
 use crate::{
     App,
     dialog::{self, Button},
+    feature::{Feature, OwnAction},
     file::Pages,
     text::Text,
 };
@@ -283,6 +284,23 @@ fn staff_name(
     text.get_with("parts-staff-of", &values)
 }
 
+pub(crate) const MANAGE_PARTS: OwnAction = OwnAction::new("parts-manage", |app, _| {
+    if app.proof.is_none() {
+        app.open_parts_dialog();
+    }
+});
+pub(crate) const LINK_AGAIN: OwnAction = OwnAction {
+    is_possible: |app| !app.moved_in_part().is_empty(),
+    ..OwnAction::new("part-link-again", |app, _| app.link_again())
+};
+
+pub(crate) const FEATURE: Feature = Feature {
+    actions: &[&MANAGE_PARTS, &LINK_AGAIN],
+    show: |app, ui| app.show_parts_dialog(ui.ctx()),
+    forget: |app| (app.last_layout, app.parts_dialog) = (None, None),
+    ..Feature::NONE
+};
+
 impl App {
     /// The score, or the part that is open.
     pub(crate) fn open_layout(&self) -> Option<&Layout> {
@@ -412,7 +430,7 @@ impl App {
         self.parts_dialog = Some(PartsDialog::new(self.editor.document(), self.layout));
     }
 
-    pub(crate) fn show_parts_dialog(&mut self, ctx: &Context) {
+    fn show_parts_dialog(&mut self, ctx: &Context) {
         let Some(dialog) = &mut self.parts_dialog else {
             return;
         };

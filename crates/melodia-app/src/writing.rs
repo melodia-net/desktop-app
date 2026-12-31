@@ -12,11 +12,12 @@ use web_time::Instant;
 
 use crate::{
     App, NAME,
-    canvas::{Gesture, Touch},
+    canvas::{Gesture, Pointer, Touch},
     dialog::{self, Button},
+    feature::{Feature, Hands},
     file::LaidOut,
     ink,
-    keys::Press,
+    keys::{self, Press},
     metatool::{self, Meaning},
     on_note,
     player::Player,
@@ -41,6 +42,39 @@ pub(crate) struct Leaving {
     /// Whether it is being saved now. Nobody is asked any more then.
     is_saving: bool,
 }
+
+/// Simple Entry.
+pub(crate) const FEATURE: Feature = Feature {
+    hands: Some(Hands {
+        tools: &[Tool::SimpleEntry],
+        knows_keypad: true,
+        pointer: |_| Pointer::Write,
+        press: |app, ctx| {
+            if app.waits.is_some() {
+                app.press_waiting(ctx);
+            }
+            for press in keys::pressed(ctx, true, &app.preferences.shortcuts) {
+                app.stay();
+                app.press(press);
+            }
+        },
+        touch: App::click,
+        draw: |app, pages, hovered| {
+            ink::of_simple_entry(
+                app.editor.document(),
+                pages,
+                &app.simple,
+                app.erases,
+                hovered,
+            )
+        },
+    }),
+    forget: |app| {
+        app.simple.forget();
+        app.chords = Chords::default();
+    },
+    ..Feature::NONE
+};
 
 impl App {
     /// Whether keys and clicks write music.
@@ -165,7 +199,7 @@ impl App {
 
     /// Takes the key that says what to write with the note, and what is on it in
     /// another tool.
-    pub(crate) fn press_waiting(&mut self, ctx: &Context) {
+    fn press_waiting(&mut self, ctx: &Context) {
         let Some(tool) = self.waits else {
             return;
         };

@@ -7,6 +7,7 @@ use melodia_model::{LayoutId, Length, PageFormat};
 use crate::{
     App,
     dialog::{self, Button},
+    feature::{Feature, OwnAction},
     measure::Unit,
     options::length_field,
     text::Text,
@@ -205,6 +206,19 @@ impl PageDialog {
     }
 }
 
+pub(crate) const PAGE_FORMAT: OwnAction = OwnAction::new("page-format", |app, _| {
+    if app.proof.is_none() {
+        app.open_page_dialog();
+    }
+});
+
+pub(crate) const FEATURE: Feature = Feature {
+    actions: &[&PAGE_FORMAT],
+    show: |app, ui| app.show_page_dialog(ui.ctx()),
+    forget: |app| app.page_dialog = None,
+    ..Feature::NONE
+};
+
 impl App {
     pub(crate) fn open_page_dialog(&mut self) {
         let Some(layout) = self.open_layout() else {
@@ -218,7 +232,7 @@ impl App {
         });
     }
 
-    pub(crate) fn show_page_dialog(&mut self, ctx: &Context) {
+    fn show_page_dialog(&mut self, ctx: &Context) {
         let has_parts = self.has_parts();
         let Some(dialog) = &mut self.page_dialog else {
             return;

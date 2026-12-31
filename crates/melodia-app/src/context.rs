@@ -4,7 +4,10 @@ use egui::{Context, Key, Modifiers, Popup, PopupCloseBehavior, Pos2, SetOpenComm
 use melodia_edit::{Command, NoteEdit, Refusal, Region, Stroke};
 use melodia_model::{Alteration, Piece};
 
-use crate::{App, action::Action, canvas::Touch, ink, keys, menu::name_of_keys, tool::Tool};
+use crate::{
+    App, action::Action, canvas::Touch, feature::Feature, ink, keys, menu::name_of_keys,
+    score_manager, tool::Tool,
+};
 
 /// What a menu is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +81,11 @@ pub(crate) fn pressed(ctx: &Context) -> bool {
     })
 }
 
+pub(crate) const FEATURE: Feature = Feature {
+    show: |app, ui| app.show_context_menu(ui),
+    ..Feature::NONE
+};
+
 impl App {
     /// Opens the menu for what is under the mouse, and selects that.
     pub(crate) fn open_menu(&mut self, ctx: &Context, touch: Touch) {
@@ -129,7 +137,7 @@ impl App {
         });
     }
 
-    pub(crate) fn show_context_menu(&mut self, ui: &Ui) {
+    fn show_context_menu(&mut self, ui: &Ui) {
         let Some(menu) = self.context_menu else {
             return;
         };
@@ -190,7 +198,7 @@ impl App {
         }
         items.push(&[Action::FitPage, Action::FitWidth, Action::ZoomTo]);
         if self.proof.is_none() {
-            items.push(&[Action::FileInfo, Action::ScoreManager]);
+            items.push(&[Action::FileInfo, Action::Own(&score_manager::SCORE_MANAGER)]);
         }
         items
     }

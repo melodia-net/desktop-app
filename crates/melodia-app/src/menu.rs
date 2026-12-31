@@ -6,8 +6,9 @@ use fluent_bundle::FluentArgs;
 use crate::{
     App, NAME,
     action::Action,
+    format,
     keys::KEYPAD_CHARACTERS,
-    selecting,
+    parts, score_manager, selecting,
     sheet::Arrangement,
     shortcuts::{Button, Keys},
     text::Text,
@@ -93,9 +94,12 @@ impl App {
                 self.items(
                     ui,
                     &[
-                        &[Action::PageFormat],
+                        &[Action::Own(&format::PAGE_FORMAT)],
                         &step,
-                        &[Action::ManageParts, Action::LinkAgain],
+                        &[
+                            Action::Own(&parts::MANAGE_PARTS),
+                            Action::Own(&parts::LINK_AGAIN),
+                        ],
                     ],
                     &mut chosen,
                 );
@@ -139,7 +143,11 @@ impl App {
             });
             self.lyrics_menu(ui, &mut chosen);
             ui.menu_button(self.text.get("menu-window"), |ui| {
-                self.items(ui, &[&[Action::ScoreManager]], &mut chosen);
+                self.items(
+                    ui,
+                    &[&[Action::Own(&score_manager::SCORE_MANAGER)]],
+                    &mut chosen,
+                );
                 ui.separator();
                 self.palettes.menu(ui, &self.text);
                 if self.player.is_some() {
@@ -247,7 +255,7 @@ impl App {
             | Action::BlankPages
             | Action::SpaceSystems => self.can_arrange(action),
             Action::LastPart => self.last_layout().is_some(),
-            Action::LinkAgain => !self.moved_in_part().is_empty(),
+            Action::Own(own) => (own.is_possible)(self),
             Action::Cut
             | Action::Copy
             | Action::Paste
@@ -283,7 +291,7 @@ impl App {
         let arrangement = match action {
             Action::BreakPage => return Some(self.breaks_page()),
             Action::SwitchView => return Some(self.preferences.scroll_view),
-            Action::LyricsWindow => return Some(self.lyrics.is_open),
+            Action::Own(own) => return (own.is_on)(self),
             action if self.is_lyric_choice(action).is_some() => {
                 return self.is_lyric_choice(action);
             }

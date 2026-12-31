@@ -15,8 +15,9 @@ use melodia_text::Font;
 use crate::{
     App,
     action::{self, Action},
-    canvas::{Gesture, Touch},
+    canvas::{Gesture, Pointer, Touch},
     cursor::Line,
+    feature::{Feature, Hands},
     lyrics, page, theme,
     tool::Tool,
     words::{self, Field},
@@ -83,6 +84,29 @@ const SUFFIXES: [&str; 24] = [
 fn field_id() -> Id {
     Id::unique("words in the score")
 }
+
+pub(crate) const FEATURE: Feature = Feature {
+    hands: Some(Hands {
+        tools: &[Tool::Lyrics, Tool::Chord],
+        knows_keypad: false,
+        pointer: |_| Pointer::Type,
+        // The field takes the keys itself.
+        press: |_, _| {},
+        touch: |app, touch| {
+            if app.is_assigning() {
+                app.assign_words(touch);
+            } else {
+                app.click_to_type(touch);
+            }
+        },
+        // The field for the words is no drawing.
+        draw: |_, _, _| Vec::new(),
+    }),
+    show: App::show_typing,
+    status: App::lyric_lines,
+    forget: |app| app.typing = None,
+    ..Feature::NONE
+};
 
 impl App {
     /// Whether clicks choose where to type.
@@ -212,7 +236,7 @@ impl App {
     }
 
     /// Puts the field where someone clicked.
-    pub(crate) fn click_to_type(&mut self, touch: Touch) {
+    fn click_to_type(&mut self, touch: Touch) {
         let clicks = matches!(touch.gesture, Gesture::Click | Gesture::DoubleClick);
         let Some(spot) = touch.spot.filter(|_| clicks) else {
             return;
@@ -280,7 +304,7 @@ impl App {
     }
 
     /// Shows the field, and does what was typed in it.
-    pub(crate) fn show_typing(&mut self, ui: &mut Ui) {
+    fn show_typing(&mut self, ui: &mut Ui) {
         if !self.is_typing_tool() {
             return;
         }
@@ -382,7 +406,7 @@ impl App {
     }
 
     /// Chooses the line of lyrics to type in, in the status bar.
-    pub(crate) fn lyric_lines(&mut self, ui: &mut Ui) {
+    fn lyric_lines(&mut self, ui: &mut Ui) {
         if !self.is_typing_tool() || self.tool != Tool::Lyrics || self.lyrics.is_open {
             return;
         }
