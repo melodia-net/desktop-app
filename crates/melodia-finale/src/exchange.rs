@@ -232,6 +232,9 @@ exchange! {
     }
     struct Measure {
         id: i64,
+        /// From barline to barline, without the signatures at its start and
+        /// before the system is stretched.
+        width: i64,
         /// Empty time at the start, which is how Finale used to write pickups.
         pickup_spacer: Option<Time>,
         key: Key,
@@ -471,6 +474,8 @@ exchange! {
         pages: Vec<Page>,
         systems: Vec<System>,
         texts: Vec<PageText>,
+        /// Measures with another width than in the score: number and width.
+        widths: Vec<[i64; 2]>,
     }
     /// All in 1/64 EVPU, as printed.
     struct Page {

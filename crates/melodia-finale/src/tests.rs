@@ -714,9 +714,10 @@ fn linked_parts_have_their_own_staves() {
             "staves": [{"id": 1, "clef": 0, "lines": 5}, {"id": 2, "clef": 1, "lines": 5}],
             "instruments": [[1], [2]],
             "parts": [
-                {"id": 3, "name": "Cello", "staves": [2]},
-                {"id": 0, "name": "Score", "staves": [1, 2]},
+                {"id": 3, "name": "Cello", "staves": [2], "layout_known": true, "widths": [[2, 480]]},
+                {"id": 0, "name": "Score", "staves": [1, 2], "layout_known": true},
             ],
+            "measures": [{"id": 1, "width": 300}, {"id": 2, "width": 360}],
         }),
     );
     let [score, cello] = import.document.layouts.as_slice() else {
@@ -729,6 +730,15 @@ fn linked_parts_have_their_own_staves() {
     assert_eq!(staves(score), None);
     assert_eq!(staves(cello), Some(vec![piece(&import).staves[1].id]));
     assert_eq!(cello.name.to_plain(), "Cello");
+    let widths = |layout: &melodia_model::Layout| {
+        let widths = layout
+            .pieces
+            .values()
+            .flat_map(|in_piece| &in_piece.measure_widths);
+        widths.map(|(_, &width)| width).collect::<Vec<_>>()
+    };
+    assert_eq!(widths(score), [300, 360].map(Length::from_evpu));
+    assert_eq!(widths(cello), [300, 480].map(Length::from_evpu));
 }
 
 #[test]

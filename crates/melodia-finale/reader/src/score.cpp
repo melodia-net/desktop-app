@@ -1553,6 +1553,9 @@ private:
                 list("pages", [&] { pages(id); });
                 list("systems", [&] { systems(id); });
                 list("texts", [&] { pageTexts(id); });
+                if (id != SCORE_PARTID) {
+                    list("widths", [&] { widths(id); });
+                }
                 list("multirests", [&] {
                     for (const auto& rest : m_doc->getOthers()->getArray<others::MultimeasureRest>(id)) {
                         m_json.open('[');
@@ -1562,6 +1565,20 @@ private:
                     }
                 });
             });
+        }
+    }
+
+    // The widths of the measures that a part spaces in its own way.
+    void widths(Cmper part)
+    {
+        for (const auto& measure : m_doc->getOthers()->getArray<others::Measure>(part)) {
+            const auto score = m_doc->getOthers()->get<others::Measure>(SCORE_PARTID, measure->getCmper());
+            if (!score || score->width != measure->width) {
+                m_json.open('[');
+                m_json.value(measure->getCmper());
+                m_json.value(measure->width);
+                m_json.close(']');
+            }
         }
     }
 
