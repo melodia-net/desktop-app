@@ -6,12 +6,17 @@ use melodia_model::{
     ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
     LyricConnection, LyricLine, MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout,
     Pitch, Placement, Position, Scope, Segment, StaffGroup, Step, Syllable, SystemSettings,
-    SystemStaff, SystemStart, Tempo, Text, Tie,
+    SystemStaff, SystemStart, Tempo, Text, Tie, TimeSignature,
 };
 
 use std::collections::BTreeSet;
 
-use crate::{Changed, Instruction, Layouter, Page, PathStep, Point, Shape, layout, strips};
+use melodia_text::smufl;
+
+use crate::{
+    Changed, Cropped, Excerpt, Instruction, Layouter, Page, PathStep, Point, Shape, excerpt,
+    layout, lines_of, strips,
+};
 
 const fn pitch(step: Step, octave: i8) -> Pitch {
     Pitch::new(step, Alteration::NATURAL, octave)
@@ -874,4 +879,75 @@ fn marks_placed_by_hand_keep_their_distance_from_the_staff() {
     let ends: Vec<_> = ends.collect();
     near((ends[0].0 + ends[1].0) / 2, 433);
     near((ends[0].1 + ends[1].1) / 2, 533);
+}
+
+#[test]
+fn an_excerpt_shows_only_its_measures_and_what_was_asked_for() {
+    let mut document = piano(12, &[NoteValue::Quarter; 4]);
+    let piece = &mut document.pieces[0];
+    piece.measures[0].time = Some(TimeSignature::new(4, NoteValue::Quarter));
+    // What comes after the excerpt must not be announced in it.
+    piece.measures[6].time = Some(TimeSignature::new(3, NoteValue::Quarter));
+    let mut asked = Excerpt {
+        piece: piece.id,
+        first: piece.measures[4].id,
+        last: piece.measures[5].id,
+        staves: Vec::new(),
+        time: false,
+        barline: false,
+        names: false,
+        numbers: false,
+    };
+    let layout = document.score().unwrap();
+    let draw = |asked: &Excerpt| excerpt(&document, layout, asked, Length::ZERO);
+    let count = |lines: &[Cropped], symbol: char| {
+        let items = lines.iter().flat_map(|line| &line.page.instructions);
+        let texts = items.filter(|item| match &item.shape {
+            Shape::Glyphs(run) => run.text == symbol.to_string(),
+            _ => false,
+        });
+        texts.count()
+    };
+    let digit = |digit| smufl::nth(smufl::TIME_0, digit);
+
+    let lines = draw(&asked);
+    assert_eq!(lines.len(), 1);
+    let shown: Vec<_> = lines[0].page.measures.iter().map(|own| own.index).collect();
+    assert_eq!(shown, [4, 5]);
+    assert_eq!(count(&lines, digit(4)) + count(&lines, digit(3)), 0);
+    assert!(lines[0].page.width < layout.page.width / 2, "not stretched");
+
+    asked.time = true;
+    asked.barline = true;
+    asked.numbers = true;
+    let full = draw(&asked);
+    assert_eq!(count(&full, digit(4)), 4, "4/4 on two staves");
+    assert_eq!(count(&full, digit(3)), 0);
+    assert_eq!(count(&full, '5'), 1, "the number of the first measure");
+    let bare = lines[0].page.instructions.len();
+    assert!(full[0].page.instructions.len() > bare + 5);
+
+    asked.staves = vec![document.pieces[0].staves[1].id];
+    assert_eq!(count(&draw(&asked), digit(4)), 2);
+    asked.last = MeasureId::from(9_999);
+    assert_eq!(draw(&asked), []);
+}
+
+#[test]
+fn lines_are_those_of_the_pages_and_stand_below_each_other() {
+    let document = piano(60, &[NoteValue::Eighth; 8]);
+    let layout = document.score().unwrap();
+    let lines = lines_of(&document, layout, Length::from_mm(1));
+    let pages = crate::layout(&document);
+    let mut placed = pages.iter().flat_map(|page| &page.measures);
+    for line in &lines {
+        assert_eq!(line.page.width, lines[0].page.width);
+        assert_eq!(line.at.x, lines[0].at.x);
+        for own in &line.page.measures {
+            let on_page = placed.next().unwrap();
+            assert_eq!(own.measure, on_page.measure);
+            assert_eq!(own.top_left.x + line.at.x, on_page.top_left.x);
+        }
+    }
+    assert!(placed.next().is_none());
 }

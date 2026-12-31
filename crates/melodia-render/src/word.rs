@@ -8,12 +8,12 @@ use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 
 use melodia_engrave::{Cropped, Page};
-use melodia_model::Length;
+use melodia_model::{Length, Margins, PageFormat};
 use zip::write::SimpleFileOptions;
 
 use crate::{ImageOptions, RenderError, png, svg};
 
-/// White around the music. It keeps the edges of a picture off the ink.
+/// White around the music in [`word`]. It keeps the edges of a picture off the ink.
 const MARGIN: Length = Length::from_mm(1);
 /// Room below a picture. A line of text is always a little higher than the
 /// picture in it, and must still fit on the page.
@@ -42,7 +42,7 @@ pub fn word(
             Some(cropped) => pictures.add(&cropped.page, &describe(index), options)?,
             None => String::new(),
         };
-        let section = section(page, cropped.as_ref());
+        let section = page_section(page, cropped.as_ref());
         // A section ends with its last paragraph, and the last one with the text.
         let (inside, after) = if index + 1 == pages.len() {
             ("", section.as_str())
@@ -59,15 +59,84 @@ pub fn word(
     pictures.finish(&body, title)
 }
 
+/// Words above the music in a Word file, as text that can be changed there. The
+/// title is a heading of the first level, so Word can list it in a table of
+/// contents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "the names say it all")]
+pub enum Heading<'a> {
+    Title(&'a str),
+    Subtitle(&'a str),
+    /// The composer and the like.
+    Name(&'a str),
+}
+
+/// Makes a Word file in which each line of music is a picture of its own, at its
+/// true size, so that text can go in between and lines can move to the next
+/// page. The paper and its margins are those of `format`, and the staves start
+/// where they do in the score.
+///
+/// Empty headings are left out. `describe` and `options` are as in [`word`].
+///
+/// # Errors
+/// When a line is too large or the file cannot be put together.
+pub fn word_lines(
+    lines: &[Cropped],
+    format: &PageFormat,
+    title: &str,
+    headings: &[Heading<'_>],
+    describe: impl Fn(usize) -> String,
+    options: &ImageOptions,
+) -> Result<Vec<u8>, RenderError> {
+    let mut body = String::new();
+    for heading in headings {
+        let (style, text) = match heading {
+            Heading::Title(text) => ("Heading1", text),
+            Heading::Subtitle(text) => ("Subtitle", text),
+            Heading::Name(text) => ("Composer", text),
+        };
+        if !text.trim().is_empty() {
+            let text = escaped(text);
+            push(
+                &mut body,
+                format_args!(
+                    "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr>\
+                     <w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>"
+                ),
+            );
+        }
+    }
+    let mut pictures = Pictures::default();
+    for (index, line) in lines.iter().enumerate() {
+        let run = pictures.add(&line.page, &describe(index), options)?;
+        let left = twips(line.at.x - format.margins.left);
+        push(
+            &mut body,
+            format_args!(
+                "<w:p><w:pPr><w:pStyle w:val=\"MusicLine\"/><w:ind w:left=\"{left}\"/></w:pPr>{run}</w:p>"
+            ),
+        );
+    }
+    let margins = format.margins;
+    let paper = (format.width, format.height);
+    body.push_str(&section(paper, margins));
+    pictures.finish(&body, title)
+}
+
 /// The paper of a page, with margins that put the picture where the music is.
-fn section(page: &Page, cropped: Option<&Cropped>) -> String {
-    let (left, top, right, bottom) =
-        cropped.map_or_else(Default::default, |Cropped { page: own, at }| {
-            let right = page.width - at.x - own.width;
-            let bottom = page.height - at.y - own.height - BELOW;
-            (at.x, at.y, right, bottom.max(Length::ZERO))
-        });
-    let turned = if page.width > page.height {
+fn page_section(page: &Page, cropped: Option<&Cropped>) -> String {
+    let margins = cropped.map(|Cropped { page: own, at }| Margins {
+        top: at.y,
+        bottom: (page.height - at.y - own.height - BELOW).max(Length::ZERO),
+        left: at.x,
+        right: page.width - at.x - own.width,
+    });
+    let margins = margins.unwrap_or(Margins::all(Length::ZERO));
+    section((page.width, page.height), margins)
+}
+
+fn section((width, height): (Length, Length), margins: Margins) -> String {
+    let turned = if width > height {
         " w:orient=\"landscape\""
     } else {
         ""
@@ -75,12 +144,12 @@ fn section(page: &Page, cropped: Option<&Cropped>) -> String {
     format!(
         "<w:sectPr><w:pgSz w:w=\"{}\" w:h=\"{}\"{turned}/><w:pgMar w:top=\"{}\" w:right=\"{}\" \
          w:bottom=\"{}\" w:left=\"{}\" w:header=\"0\" w:footer=\"0\" w:gutter=\"0\"/></w:sectPr>",
-        twips(page.width),
-        twips(page.height),
-        twips(top),
-        twips(right),
-        twips(bottom),
-        twips(left),
+        twips(width),
+        twips(height),
+        twips(margins.top),
+        twips(margins.right),
+        twips(margins.bottom),
+        twips(margins.left),
     )
 }
 
@@ -225,17 +294,65 @@ fn package() -> String {
     )
 }
 
-/// The letters beside a picture are as small as Word allows, because they decide
-/// how far the line reaches below it.
+/// The styles that people find in Word's list. Those of text have the names that
+/// Word knows, so it shows them in the language of the person.
 fn styles() -> String {
+    const PICTURE: &str = "<w:sz w:val=\"2\"/><w:szCs w:val=\"2\"/>";
+    let mut styles = String::new();
+    // The sizes are in half points and the space after a line in 1/20 point. The
+    // letters beside a picture are as small as Word allows, because they decide
+    // how far the line reaches below it.
+    let texts = [
+        (
+            "Heading1",
+            "heading 1",
+            60,
+            "<w:jc w:val=\"center\"/><w:outlineLvl w:val=\"0\"/>",
+            "<w:sz w:val=\"44\"/>",
+        ),
+        (
+            "Subtitle",
+            "Subtitle",
+            60,
+            "<w:jc w:val=\"center\"/>",
+            "<w:sz w:val=\"28\"/>",
+        ),
+        (
+            "Composer",
+            "Composer",
+            60,
+            "<w:jc w:val=\"right\"/>",
+            "<w:sz w:val=\"22\"/>",
+        ),
+        ("Music", "Music", 0, "", PICTURE),
+        ("MusicLine", "Music Line", 240, "", PICTURE),
+    ];
+    for (id, name, after, place, letters) in texts {
+        let own = if matches!(id, "Heading1" | "Subtitle") {
+            ""
+        } else {
+            " w:customStyle=\"1\""
+        };
+        let next = if place.is_empty() {
+            ""
+        } else {
+            "<w:keepNext/>"
+        };
+        push(
+            &mut styles,
+            format_args!(
+                "<w:style w:type=\"paragraph\"{own} w:styleId=\"{id}\"><w:name w:val=\"{name}\"/>\
+                 <w:basedOn w:val=\"Normal\"/><w:qFormat/><w:pPr>{next}<w:spacing w:before=\"0\" \
+                 w:after=\"{after}\" w:line=\"240\" w:lineRule=\"auto\"/>{place}</w:pPr>\
+                 <w:rPr>{letters}</w:rPr></w:style>"
+            ),
+        );
+    }
     format!(
         "{DECLARATION}<w:styles xmlns:w=\"{WORD}\">\
          <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\">\
-         <w:name w:val=\"Normal\"/><w:qFormat/></w:style>\
-         <w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Music\">\
-         <w:name w:val=\"Music\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/>\
-         <w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>\
-         <w:rPr><w:sz w:val=\"2\"/><w:szCs w:val=\"2\"/></w:rPr></w:style></w:styles>"
+         <w:name w:val=\"Normal\"/><w:qFormat/><w:rPr><w:sz w:val=\"22\"/></w:rPr></w:style>\
+         {styles}</w:styles>"
     )
 }
 
@@ -277,8 +394,8 @@ fn escaped(text: &str) -> String {
 mod tests {
     use std::io::Read;
 
-    use melodia_engrave::layout;
-    use melodia_model::{Document, Margins};
+    use melodia_engrave::{layout, lines_of};
+    use melodia_model::{Clef, Document};
 
     use super::*;
 
@@ -331,6 +448,32 @@ mod tests {
         assert!(drawing.starts_with("<svg ") && drawing.contains("<path"));
         let links = part(&file, "word/_rels/document.xml.rels");
         assert!(links.contains("Id=\"svg2\"") && links.contains("media/music2.png"));
+    }
+
+    #[test]
+    fn lines_start_where_they_do_in_the_score() {
+        let document = Document::with_instrument("Piano", &[Clef::TREBLE, Clef::BASS], 30);
+        let layout = document.score().unwrap();
+        let lines = lines_of(&document, layout, MARGIN);
+        assert!(lines.len() > 1);
+        let headings = [
+            Heading::Title("A & B"),
+            Heading::Subtitle(" "),
+            Heading::Name("C"),
+        ];
+        let options = ImageOptions {
+            dots_per_inch: 50,
+            transparent: false,
+        };
+        let describe = |index| format!("Line {index}");
+        let file = word_lines(&lines, &layout.page, "", &headings, describe, &options).unwrap();
+        let text = part(&file, "word/document.xml");
+        assert_eq!(text.matches("<w:drawing>").count(), lines.len());
+        assert!(text.contains(">A &amp; B</w:t>") && !text.contains("\"Subtitle\""));
+        // The brace reaches out to the left of the margin.
+        let left: Vec<_> = text.split("<w:ind ").skip(1).collect();
+        assert!(left.iter().all(|left| left.starts_with("w:left=\"-")));
+        assert_eq!(numbers(&text, "w:left").last(), Some(&850), "15 mm");
     }
 
     #[test]

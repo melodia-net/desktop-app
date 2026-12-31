@@ -19,7 +19,7 @@ pub use pdf::pdf;
 #[cfg(windows)]
 pub use printer::{PageSize, PrintError, PrintOptions, Printers};
 pub use svg::svg;
-pub use word::word;
+pub use word::{Heading, word, word_lines};
 
 /// Why a page could not be drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
