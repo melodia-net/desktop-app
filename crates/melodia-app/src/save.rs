@@ -120,6 +120,7 @@ fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
             LeftOut::Line => "left-out-line",
             LeftOut::Note => "left-out-note",
             LeftOut::HiddenMark => "left-out-hidden-mark",
+            LeftOut::Mix => "left-out-mix",
             LeftOut::Symbol => "left-out-symbol",
             LeftOut::TextSymbol => "left-out-text-symbol",
             LeftOut::StaffStyle => "left-out-staff-style",

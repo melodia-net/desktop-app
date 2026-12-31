@@ -182,6 +182,10 @@ left-out-hidden-mark = { $count ->
     [one] One hidden playback mark was left out.
    *[other] { $count } hidden playback marks were left out.
 }
+left-out-mix = { $count ->
+    [one] The reverb, mute or solo of one instrument was left out.
+   *[other] The reverb, mute or solo of { $count } instruments was left out.
+}
 left-out-symbol = { $count ->
     [one] One special symbol on a note was left out.
    *[other] { $count } special symbols on notes were left out.

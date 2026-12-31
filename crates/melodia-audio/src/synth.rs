@@ -16,6 +16,8 @@ const ROOM: f32 = 0.035;
 const EXTRA_ROOM: f32 = 0.4;
 /// How fast a volume change is followed, as a part of the way for each step.
 const SMOOTHING: f32 = 0.12;
+/// A voice below this counts as silent.
+const INAUDIBLE: f32 = 1e-9;
 
 /// Plays the instruments of a performance. It never asks for memory after it is
 /// made, so it can run on the sound thread.
@@ -145,9 +147,11 @@ impl Synth {
             let level = self.parts[voice.part].level;
             voice.loudness() * level.left.max(level.right)
         };
+        // Nobody hears what is muted, also while its keys are down.
+        let is_missed = |voice: &Voice| !voice.is_released() && loudness(voice) > INAUDIBLE;
         let least = self.voices.iter().enumerate().min_by(|(_, a), (_, b)| {
-            (!a.is_released(), loudness(a))
-                .partial_cmp(&(!b.is_released(), loudness(b)))
+            (is_missed(a), loudness(a))
+                .partial_cmp(&(is_missed(b), loudness(b)))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         if let Some((index, _)) = least {

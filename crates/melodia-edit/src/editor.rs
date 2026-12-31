@@ -131,6 +131,11 @@ impl Editor {
         let Some(mut step) = self.done.pop() else {
             return self.run(command);
         };
+        if step.changed.is_unseen() {
+            // Someone used the mixer in between, which is undone by itself.
+            self.done.push(step);
+            return self.run(command);
+        }
         let result = self.change(std::slice::from_ref(command));
         let result = result.map(|(log, done)| {
             step.logs.push(log);

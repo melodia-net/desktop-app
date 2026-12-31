@@ -182,6 +182,10 @@ left-out-hidden-mark = { $count ->
     [one] { $count } indication de lecture cachée a été laissée de côté.
    *[other] { $count } indications de lecture cachées ont été laissées de côté.
 }
+left-out-mix = { $count ->
+    [one] La réverbération, le muet ou le solo de { $count } instrument a été laissé de côté.
+   *[other] La réverbération, le muet ou le solo de { $count } instruments a été laissé de côté.
+}
 left-out-symbol = { $count ->
     [one] { $count } symbole spécial sur une note a été laissé de côté.
    *[other] { $count } symboles spéciaux sur des notes ont été laissés de côté.
