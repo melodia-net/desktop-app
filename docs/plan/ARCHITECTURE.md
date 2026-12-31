@@ -103,7 +103,7 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 | Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
 | Markdown | Write. Text with linked pictures |
 
-**Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices.
+**Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. What it cannot hold is counted, as with Finale files. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices.
 
 **Finale files.** [finale-mus-reader](https://github.com/openmusx/finale-mus-reader) (MIT) says it reads `.mus` files from Finale 1 to 2012, with ossias the only score content it does not yet read. [musxdom](https://github.com/openmusx/musxdom) and [denigma](https://github.com/openmusx/denigma) (both MIT) cover `.musx` and already run in browsers. We read their document model directly rather than converting through MusicXML, because that keeps manual positions, page layout and staff styles.
 

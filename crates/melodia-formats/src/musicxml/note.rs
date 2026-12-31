@@ -69,8 +69,9 @@ pub(super) fn read(
     };
     let mut entry = Entry::rest(reader.document.ids.next(), duration);
     entry.hidden = node.attribute("print-object") == Some("no");
-    let is_small = child(node, "type").and_then(|kind| kind.attribute("size")) == Some("cue");
-    if child(node, "cue").is_some() || (is_small && grace.is_none()) {
+    let size = child(node, "type").and_then(|kind| kind.attribute("size"));
+    let is_small = size == Some("cue") && grace.is_none();
+    if is_small || (child(node, "cue").is_some() && size != Some("full")) {
         entry.size = CUE_SIZE;
     }
     entry.silent = child(node, "cue").is_some();
@@ -100,6 +101,10 @@ pub(super) fn read(
         length,
         staff: part.staff(child_number(node, "staff").unwrap_or(1)),
         beams_before: beams_before(node),
+        beam_goes_on: node.children().any(|beam| {
+            let state = beam.text().map(str::trim);
+            beam.has_tag_name("beam") && matches!(state, Some("begin" | "continue"))
+        }),
         rest_on,
     };
     add_to_chord(reader, part, node, &mut placed);
@@ -222,6 +227,8 @@ fn notation(reader: &mut Reader, part: &mut Part<'_>, node: Node<'_, '_>, placed
                             entry.id,
                         );
                     }
+                    // The sign before a wavy line is part of that line.
+                    "trill-mark" if starts_wavy_line(node) => {}
                     _ => match articulation(mark) {
                         Some(kind) => add_mark(reader, entry, kind, placement(mark)),
                         None => reader.leave_out(mark),
@@ -264,6 +271,12 @@ fn add_mark(reader: &mut Reader, entry: &mut Entry, kind: Kind, placement: Place
             placement,
         });
     }
+}
+
+fn starts_wavy_line(ornaments: Node<'_, '_>) -> bool {
+    ornaments
+        .children()
+        .any(|node| node.has_tag_name("wavy-line") && node.attribute("type") == Some("start"))
 }
 
 fn articulation(node: Node<'_, '_>) -> Option<Kind> {
@@ -363,7 +376,12 @@ fn started_tuplets(
                 let side = child(start, name)?;
                 let count = child_number::<u16>(side, "tuplet-number").filter(|&n| n > 0)?;
                 let value = child_text(side, "tuplet-type").and_then(note_value);
-                Some((count, value.map_or(unit, Duration::from)))
+                let dots = side.children().filter(|dot| dot.has_tag_name("tuplet-dot"));
+                let dots = u8::try_from(dots.count()).unwrap_or(0);
+                Some((
+                    count,
+                    value.map_or(unit, |value| Duration::dotted(value, dots)),
+                ))
             };
             let mut tuplet = Tuplet::new(actual, normal, unit);
             if let (Some(actual), Some(normal)) = (side("tuplet-actual"), side("tuplet-normal")) {
@@ -468,10 +486,12 @@ fn read_lyric(node: Node<'_, '_>) -> Option<Syllable> {
     let number = node.attribute("number").unwrap_or("1");
     let digits: String = number.chars().filter(char::is_ascii_digit).collect();
     let number_value = digits.parse().unwrap_or(1);
-    let is_chorus = number.to_ascii_lowercase().contains("chorus");
+    let name = number.to_ascii_lowercase();
     Some(Syllable {
-        line: if is_chorus {
+        line: if name.contains("chorus") {
             LyricLine::Chorus(number_value)
+        } else if name.contains("section") {
+            LyricLine::Section(number_value)
         } else {
             LyricLine::Verse(number_value)
         },
