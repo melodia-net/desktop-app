@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+image.workspace = true
 image-webp.workspace = true
 krilla.workspace = true
 kurbo.workspace = true
@@ -19,6 +20,7 @@ melodia-engrave.workspace = true
 melodia-model.workspace = true
 melodia-text.workspace = true
 png.workspace = true
+tiff.workspace = true
 vello_cpu.workspace = true
 zip.workspace = true
 

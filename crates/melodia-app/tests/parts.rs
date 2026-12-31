@@ -252,6 +252,17 @@ fn score_and_parts_are_printed_and_exported() {
         "song-Violin 2.pdf",
     ];
     assert_eq!(files, expected);
+
+    // Both of these can be made again.
+    disk.0.borrow_mut().clear();
+    click(&mut window, "File");
+    click(&mut window, "Export");
+    click(&mut window, "Export Again…");
+    window.get_by_label("the score and all parts");
+    click(&mut window, "OK");
+    let again = disk.0.borrow().iter().map(|file| file.0.clone()).collect();
+    let again: std::collections::BTreeSet<String> = again;
+    assert_eq!(again.len(), expected.len());
 }
 
 #[test]
