@@ -126,6 +126,7 @@ impl NewScore {
                     joined_barlines,
                     name: Text::default(),
                     short_name: Text::default(),
+                    measures: None,
                 });
             }
         }
