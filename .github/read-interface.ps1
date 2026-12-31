@@ -75,7 +75,7 @@ try {
     Start-Sleep -Seconds 1
     Send-Key 0x11, 0x12, 0x41
     $fonts = Find-Control 'Fonts'
-    $fonts.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $fonts.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     $field = Find-Control 'Lyrics: font' 'Edit'
     Write-Host "The dialog opens, and its fields have names and values: '$(Get-Text $field)'"
 
