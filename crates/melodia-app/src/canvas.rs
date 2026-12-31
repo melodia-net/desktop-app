@@ -71,7 +71,7 @@ impl Canvas {
         self.scale
     }
 
-    /// The page in the middle of the window, counted from 0.
+    /// The page that someone is looking at, counted from 0.
     pub(crate) fn current_page(&self) -> usize {
         self.current_page
     }
@@ -145,7 +145,7 @@ impl Canvas {
                 self.draw(ui, text, pages, &sheet, view, content.min);
             });
             self.offset = output.state.clamped_offset();
-            self.current_page = sheet.page_nearest(self.offset.y + self.window.y / 2.0);
+            self.current_page = sheet.current_page(self.offset.y, self.window.y);
         });
     }
 
@@ -337,6 +337,17 @@ impl Sheet {
         self.pages
             .partition_point(|paper| paper.bottom() + PAGE_GAP / 2.0 < y)
             .min(self.pages.len().saturating_sub(1))
+    }
+
+    /// The page in the middle of the window, or the first one that is mostly
+    /// visible when several fit.
+    fn current_page(&self, top: f32, window: f32) -> usize {
+        let first = self.page_nearest(top);
+        let half = self
+            .pages
+            .get(first)
+            .map_or(0.0, |paper| paper.height() / 2.0);
+        self.page_nearest(top + half.min(window / 2.0))
     }
 
     /// Finds a point as a page and a fraction of its size, which stays the

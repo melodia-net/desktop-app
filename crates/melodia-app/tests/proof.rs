@@ -188,6 +188,19 @@ fn moves_through_a_hundred_pages() {
 }
 
 #[test]
+fn next_page_skips_none_when_several_are_visible() {
+    let mut window = open("en");
+    for _ in 0..5 {
+        press(&mut window, Modifiers::COMMAND, Key::Minus);
+    }
+    press(&mut window, Modifiers::COMMAND, Key::Home);
+    for page in 2..8 {
+        press(&mut window, Modifiers::COMMAND, Key::PageDown);
+        window.get_by_label(&format!("{page} of 100"));
+    }
+}
+
+#[test]
 fn every_control_has_a_name() {
     // The harness checks this after every run, so visit all there is to see.
     for (language, pages) in [
