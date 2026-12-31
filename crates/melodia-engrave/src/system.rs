@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use melodia_model::{
     Barline, Duration, Element, Fraction, GroupSymbol, Handle, Interval, Length, LineKind, MarkId,
-    MeasureId, NoteValue, Offset, ShowNumbers, StaffAttributes, StaffId, SystemSettings,
-    SystemStart, TimeSignature, TimeSymbol,
+    MeasureId, NoteValue, NumberedStaves, Offset, ShowNumbers, StaffAttributes, StaffId,
+    SystemSettings, SystemStart, TimeSignature, TimeSymbol,
 };
 use melodia_text::smufl;
 
@@ -156,6 +156,11 @@ impl<'a> Score<'a> {
         context
             .document
             .adjustment(context.layout, Element::Mark(mark), Handle::Whole)
+    }
+
+    /// Whether this layout shows an expression or a text.
+    pub(crate) fn shows(&self, mark: MarkId) -> bool {
+        !self.context.layout.hidden_marks.contains(&mark)
     }
 
     pub(crate) fn new(context: Context<'a>) -> Self {
@@ -1148,43 +1153,76 @@ impl<'a> Score<'a> {
             }
             right -= width + sp(60);
         }
-        self.draw_number(system);
+        self.draw_numbers(system);
     }
 
-    fn draw_number(&self, system: &mut System<'a>) {
-        let measure = system.measures.start;
-        let (Some(number), Some(id)) = (self.numbers[measure], self.measure_id(measure)) else {
-            return;
-        };
+    fn draw_numbers(&self, system: &mut System<'a>) {
         let piece = self.context.piece;
-        let region = piece.numbering.iter().rfind(|region| {
-            piece
-                .measure_index(region.start)
-                .is_some_and(|start| start <= measure)
-        });
-        let show = region.map_or(ShowNumbers::default(), |region| region.show);
-        // Whoever asks for the numbers of an excerpt wants to find it in the score.
-        let is_shown = match &self.cut {
-            Some(cut) => cut.numbers,
-            None => show != ShowNumbers::Never && measure > 0,
-        };
-        if !is_shown {
-            return;
-        }
-        let prefix = region.map_or("", |region| region.prefix.as_str());
         let look = &self.context.document.styles.texts.measure_number;
-        let run = [words::plain(&format!("{prefix}{number}"), look)];
-        let area = text_box(&run);
-        let Some(staff) = system.staves.first_mut() else {
-            return;
-        };
-        let edge = staff.above.edge(area.left, area.right).unwrap_or_default();
-        let at = Point {
-            x: Length::ZERO,
-            y: edge.min(Length::ZERO) - sp(70),
-        };
-        let area = staff.ink.text(Some(Element::MeasureNumber(id)), &run, at);
-        staff.above.add(area);
+        for (place, measure) in system.measures.clone().enumerate() {
+            let (Some(number), Some(id)) = (self.numbers[measure], self.measure_id(measure)) else {
+                continue;
+            };
+            let region = piece.numbering.iter().rfind(|region| {
+                piece
+                    .measure_index(region.start)
+                    .is_some_and(|start| start <= measure)
+            });
+            let is_shown = match region.map_or(ShowNumbers::default(), |region| region.show) {
+                ShowNumbers::Never => false,
+                ShowNumbers::Systems => place == 0,
+                ShowNumbers::Every(count) => number % i32::from(count.max(1)) == 0,
+            };
+            // Whoever asks for the numbers of an excerpt wants to find it in the
+            // score. Elsewhere nobody needs to be told where the music starts.
+            let is_shown = match &self.cut {
+                Some(cut) => cut.numbers && place == 0,
+                None => is_shown && measure > 0,
+            };
+            if !is_shown {
+                continue;
+            }
+            let before = place
+                .checked_sub(1)
+                .and_then(|place| system.ends.get(place));
+            let left = before.copied().unwrap_or(Length::ZERO);
+            // Measures within a rest for many of them have no room of their own.
+            if system.ends.get(place).is_none_or(|&end| end <= left) {
+                continue;
+            }
+            let prefix = region.map_or("", |region| region.prefix.as_str());
+            let run = [words::plain(&format!("{prefix}{number}"), look)];
+            let staves = region.map_or(NumberedStaves::default(), |region| region.staves);
+            let by_hand = region.and_then(|region| region.place);
+            let last = system.staves.len().saturating_sub(1);
+            for (index, staff) in system.staves.iter_mut().enumerate() {
+                use NumberedStaves::{Bottom, Top, TopAndBottom};
+                let is_top = index == 0;
+                let is_here = (is_top
+                    && (self.cut.is_some() || matches!(staves, Top | TopAndBottom)))
+                    || (index == last && matches!(staves, Bottom | TopAndBottom))
+                    || self.context.attributes(index, measure).measure_numbers;
+                if !is_here {
+                    continue;
+                }
+                let at = by_hand.map_or_else(
+                    || {
+                        let area = text_box(&run).moved(left, Length::ZERO);
+                        let edge = staff.above.edge(area.left, area.right).unwrap_or_default();
+                        Point {
+                            x: left,
+                            y: edge.min(Length::ZERO) - sp(70),
+                        }
+                    },
+                    |by| Point {
+                        x: left + by.x,
+                        y: by.y,
+                    },
+                );
+                let area = staff.ink.text(Some(Element::MeasureNumber(id)), &run, at);
+                staff.above.add(area);
+            }
+        }
     }
 }
 

@@ -4,9 +4,10 @@ use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam, ChordNote,
     ChordSymbol, Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression,
     ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
-    LyricConnection, LyricLine, MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout,
-    Pitch, Placement, Position, Scope, Segment, StaffGroup, Step, Syllable, SystemSettings,
-    SystemStaff, SystemStart, Tempo, Text, Tie, TimeSignature,
+    LyricConnection, LyricLine, MeasureId, MeasureText, Note, NoteId, NoteValue, NumberRegion,
+    NumberedStaves, Offset, PageHand, PieceLayout, Pitch, Placement, Position, Scope, Segment,
+    ShowNumbers, StaffGroup, Step, Stroke, Syllable, SystemSettings, SystemStaff, SystemStart,
+    Tempo, Text, Tie, TimeSignature,
 };
 
 use std::collections::BTreeSet;
@@ -946,6 +947,107 @@ fn marks_placed_by_hand_keep_their_distance_from_the_staff() {
     let ends: Vec<_> = ends.collect();
     near((ends[0].0 + ends[1].0) / 2, 433);
     near((ends[0].1 + ends[1].1) / 2, 533);
+}
+
+#[test]
+fn a_layout_can_hide_a_mark_and_a_staff_can_have_its_own_tempo() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let lower = document.pieces[0].staves[1].id;
+    let ids = [Scope::Piece, Scope::Staff(lower)].map(|scope| {
+        let id = document.ids.next();
+        document.pieces[0].measures[0].expressions.push(Expression {
+            id,
+            scope,
+            at: Fraction::ZERO,
+            kind: ExpressionKind::Tempo(Tempo {
+                words: Some("Largo".into()),
+                ..Tempo::default()
+            }),
+            placement: Placement::Above,
+            hidden: false,
+        });
+        Element::Mark(id)
+    });
+    let height = |document: &Document, element| {
+        let pages = layout(document);
+        let found = of(&pages, element).into_iter();
+        found
+            .filter_map(|item| match &item.shape {
+                Shape::Glyphs(run) => Some(run.glyphs[0].at.y),
+                _ => None,
+            })
+            .next()
+    };
+    let [first, second] = ids.map(|id| height(&document, id).unwrap());
+    // It stands above the lower staff, not over the other one.
+    assert!(
+        second > first + Length::from_evpu(96),
+        "{first:?} {second:?}"
+    );
+    let Element::Mark(id) = ids[1] else {
+        unreachable!()
+    };
+    document.layouts[0].hidden_marks.insert(id);
+    assert_eq!(height(&document, ids[1]), None);
+    assert!(height(&document, ids[0]).is_some());
+}
+
+#[test]
+fn a_drawing_is_drawn_from_the_place_of_its_text() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let id = document.ids.next();
+    let scope = Scope::Staff(document.pieces[0].staves[0].id);
+    let place = |x, y| Offset {
+        x: Length::from_evpu(x),
+        y: Length::from_evpu(y),
+    };
+    document.pieces[0].measures[0].texts.push(MeasureText {
+        id,
+        scope,
+        at: Fraction::ZERO,
+        text: Text::default(),
+        placement: Placement::Above,
+        strokes: vec![Stroke {
+            from: place(0, 0),
+            to: place(100, -30),
+            thickness: Length::from_evpu(8),
+        }],
+    });
+    let pages = layout(&document);
+    let [line] = of(&pages, Element::Mark(id))[..] else {
+        panic!("one line");
+    };
+    let Shape::Line { from, to, .. } = line.shape else {
+        panic!("a line");
+    };
+    // Scaling may round by less than anything can print.
+    let rise = (to.x - from.x).scale(30, 100);
+    assert!((from.y - to.y - rise).abs() < Length::from_units(4));
+    assert!(from.y < pages[0].measures[0].top_left.y);
+}
+
+#[test]
+fn measure_numbers_stand_on_the_staves_that_show_them() {
+    let mut document = piano(4, &[NoteValue::Quarter; 4]);
+    let second = document.pieces[0].measures[1].id;
+    let numbers = |document: &Document| of(&layout(document), Element::MeasureNumber(second)).len();
+    assert_eq!(numbers(&document), 0);
+    let region = NumberRegion {
+        start: document.pieces[0].measures[0].id,
+        first_number: 1,
+        prefix: String::new(),
+        show: ShowNumbers::Every(2),
+        staves: NumberedStaves::Top,
+        place: None,
+    };
+    document.pieces[0].numbering.push(region);
+    assert_eq!(numbers(&document), 1);
+    document.pieces[0].staves[1].attributes.measure_numbers = true;
+    assert_eq!(numbers(&document), 2);
+    document.pieces[0].numbering[0].staves = NumberedStaves::None;
+    assert_eq!(numbers(&document), 1);
+    document.pieces[0].numbering[0].show = ShowNumbers::Every(3);
+    assert_eq!(numbers(&document), 0);
 }
 
 #[test]

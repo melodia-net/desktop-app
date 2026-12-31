@@ -68,6 +68,7 @@ fn sample() -> Document {
             barlines: Some(false),
             stems: Some(false),
             rests: Some(false),
+            measure_numbers: Some(true),
             transposition: Some(Interval::UNISON),
         },
     });
@@ -87,6 +88,7 @@ fn sample() -> Document {
         barlines: true,
         stems: true,
         rests: false,
+        measure_numbers: true,
         transposition: Some(Interval::UNISON),
     };
     piece.staves[0].styles.push(StyleRegion {
@@ -99,6 +101,11 @@ fn sample() -> Document {
         first_number: 10,
         prefix: "A".to_owned(),
         show: ShowNumbers::Every(5),
+        staves: NumberedStaves::Bottom,
+        place: Some(Offset {
+            x: Length::from_evpu(6),
+            y: Length::from_evpu(-44),
+        }),
     });
 
     let triplet = Tuplet {
@@ -264,6 +271,14 @@ fn sample() -> Document {
             at: Fraction::ZERO,
             text: text(TextContent::Music("\u{E520}".to_owned())),
             placement: Placement::Above,
+            strokes: vec![Stroke {
+                from: Offset::default(),
+                to: Offset {
+                    x: Length::from_evpu(48),
+                    y: Length::from_evpu(-12),
+                },
+                thickness: Length::from_evpu(8),
+            }],
         }],
         music: BTreeMap::from([(upper, music)]),
     };
@@ -339,6 +354,8 @@ fn sample() -> Document {
     moves.set(line, Handle::ControlStart, by(-3, 64));
     moves.set(Element::Note(head), Handle::Whole, by(0, 0));
     moves.set(Element::Tuplet(from, 0), Handle::End, by(1, 2));
+    let mark = document.ids.next();
+    score.hidden_marks.insert(mark);
     let part = document.ids.next();
     document.layouts.push(Layout::new(part, "Part"));
     document

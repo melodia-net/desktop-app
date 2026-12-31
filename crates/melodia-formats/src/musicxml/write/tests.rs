@@ -480,6 +480,11 @@ fn a_hidden_tempo_keeps_its_moment() {
     let found = &again(&score).measures[0].expressions[0];
     assert_eq!((found.at, &found.kind), (tempo.at, &tempo.kind));
     assert!(found.hidden);
+
+    // A mark for only the parts is no mark of the score either.
+    score.pieces[0].measures[0].expressions[0].hidden = false;
+    score.layouts[0].hidden_marks.insert(tempo.id);
+    assert!(again(&score).measures[0].expressions[0].hidden);
 }
 
 #[test]
