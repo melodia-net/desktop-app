@@ -203,7 +203,16 @@ mod tests {
 
         // A crash takes the lock away and nothing else.
         drop(own);
-        assert_eq!(offered(&folder.0), [b"2"]);
+        // A program that another test starts at this moment shares the lock until
+        // it runs.
+        let copies = (0..100).find_map(|_| {
+            let copies = offered(&folder.0);
+            if copies.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            (!copies.is_empty()).then_some(copies)
+        });
+        assert_eq!(copies.unwrap_or_default(), [b"2"]);
 
         // The next program takes it over, and removes it in the end.
         let found = find(&folder.0, |_, _| true).expect("the copy");
