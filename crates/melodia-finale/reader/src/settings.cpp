@@ -177,11 +177,20 @@ std::string others()
             + element("otherRestOffset", -4) + element("stemReversal", -4) + element("topRepeatDotOff", -3) + element("botRepeatDotOff", -5));
     xml += numbered("ssLineStyle", 1, element("lineStyle", "solid") + element("solidParams", element("lineWidth", 128)));
 
-    constexpr std::array categories{"dynamics", "tempoMarks", "tempoAlts", "expressiveText", "techniqueText", "rehearsalMarks", "misc"};
+    struct Category
+    {
+        Text type;
+        int size;
+        Text effect;
+    };
+    constexpr std::array categories{Category{"dynamics", 12, ""}, Category{"tempoMarks", 14, "bold"}, Category{"tempoAlts", 12, "italic"},
+        Category{"expressiveText", 12, "italic"}, Category{"techniqueText", 12, ""}, Category{"rehearsalMarks", 14, "bold"}, Category{"misc", 12, ""}};
     for (std::size_t i = 0; i < categories.size(); ++i) {
-        const auto face = [](int id, int size) { return element("fontID", id) + element("fontSize", size); };
+        const auto& [type, size, effect] = categories[i];
+        const auto face = [](int id, int points) { return element("fontID", id) + element("fontSize", points); };
+        const auto words = face(textFont, size) + (effect.empty() ? std::string() : element("efx", "<" + std::string(effect) + "/>"));
         xml += numbered("markingsCategory", static_cast<int>(i) + 1,
-            element("categoryType", categories[i]) + element("textFont", face(textFont, 12)) + element("musicFont", face(musicFont, 24))
+            element("categoryType", type) + element("textFont", words) + element("musicFont", face(musicFont, 24))
                 + element("numberFont", face(textFont, 12)));
     }
     return xml;
