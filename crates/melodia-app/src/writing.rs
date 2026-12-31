@@ -54,6 +54,8 @@ impl App {
         let extras = &self.simple.extras;
         match choice {
             Choice::Tool(tool) => self.tool == tool,
+            Choice::Rest(duration) => extras.rest && self.simple.value == duration.value(),
+            Choice::Action(action) => self.is_on(action) == Some(true),
             Choice::Duration(duration) => self.simple.value == duration.value(),
             Choice::Shape(shape) => self.shape == shape,
             Choice::Modifier(modifier) => match modifier {
@@ -76,6 +78,13 @@ impl App {
         let extras = &mut self.simple.extras;
         match choice {
             Choice::Tool(tool) => return self.pick_tool(tool),
+            // These need the window.
+            Choice::Action(_) => return,
+            Choice::Rest(duration) => {
+                extras.rest = !is_on;
+                self.simple.value = duration.value();
+                self.erases = false;
+            }
             Choice::Shape(shape) => {
                 self.shape = shape;
                 return self.pick_tool(Tool::SmartShape);
@@ -308,7 +317,7 @@ impl App {
         });
     }
 
-    fn write(
+    pub(crate) fn write(
         &mut self,
         write: impl FnOnce(&mut SimpleEntry, &mut Editor) -> Result<Reaction, Refusal>,
     ) {
@@ -364,19 +373,19 @@ impl App {
             }
             return;
         }
-        self.edited = Some(match self.edited.take() {
-            Some(before) => before.and(changed),
-            None => changed,
-        });
-        self.strips_are_old = true;
+        for edited in [&mut self.edited, &mut self.strips_edited] {
+            let changed = changed.clone();
+            *edited = Some(match edited.take() {
+                Some(before) => before.and(changed),
+                None => changed,
+            });
+        }
         self.marking.look_again();
         if let Some(player) = &mut self.player {
             player.score_changed(self.editor.document());
         }
     }
 
-    /// Lays out what is about to be shown, if it was edited. The other view waits
-    /// until someone looks at it.
     /// Lays out what changed since the last time.
     pub(crate) fn update_pages(&mut self) {
         if let Some(edited) = self.edited.take() {
@@ -386,24 +395,18 @@ impl App {
         }
     }
 
+    /// Lays out what is about to be shown, if it was edited. The other view waits
+    /// until someone looks at it.
     pub(crate) fn lay_out(&mut self) {
         self.keep_to_layout();
         let document = self.editor.document();
         let scroll = self.in_scroll_view();
-        if scroll && self.strips_are_old {
-            let new = document
-                .layout(self.layout)
-                .map_or_else(Vec::new, |layout| {
-                    melodia_engrave::strips_of(document, layout)
-                });
-            let count = new.len();
-            let is_other = |index: &usize| self.strips.get(*index) != new.get(*index);
-            let changed: Vec<_> = (0..count).filter(is_other).collect();
-            self.scroll_view.show_edited(&changed, count);
-            self.strips = new;
-            self.strips_are_old = false;
-        } else if !scroll {
+        if !scroll {
             self.update_pages();
+        } else if let Some(edited) = self.strips_edited.take() {
+            let changed = self.strips.update(document, self.layout, &edited);
+            self.scroll_view
+                .show_edited(&changed, self.strips.all().len());
         }
         if std::mem::take(&mut self.reveals) {
             let (document, pages) = (self.editor.document(), self.shown());

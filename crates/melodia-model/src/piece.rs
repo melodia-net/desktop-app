@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Articulation, ArticulationKind, Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument,
-    InstrumentId, Interval, KeySignature, Layer, Line, LyricLine, MarkId, Measure, MeasureId, Mix,
-    Offset, PieceId, Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text,
-    TimeSignature, is_default, timed,
+    Articulation, ArticulationKind, Barline, Clef, Entry, EntryId, Fraction, GroupSymbol, Ids,
+    Instrument, InstrumentId, Interval, KeySignature, Layer, Line, LyricLine, MarkId, Measure,
+    MeasureId, Mix, NewInstrument, Offset, PieceId, Sound, Staff, StaffAttributes, StaffGroup,
+    StaffId, Styles, Text, TimeSignature, is_default, timed,
 };
 
 /// One piece of music, such as a song or a movement.
@@ -171,6 +171,43 @@ impl Piece {
             staves: staves.iter().map(|staff| staff.id).collect(),
         });
         self.staves.extend(staves);
+        id
+    }
+
+    /// Puts an instrument before the one at a place, or after the last, and
+    /// returns its identity. Several staves get a brace.
+    pub fn insert_instrument(
+        &mut self,
+        ids: &mut Ids,
+        at: usize,
+        new: &NewInstrument,
+    ) -> InstrumentId {
+        let at = at.min(self.instruments.len());
+        let below = self.instruments[at..]
+            .iter()
+            .find_map(|instrument| instrument.staves.first());
+        let place = below.and_then(|id| self.staves.iter().position(|staff| staff.id == *id));
+        let place = place.unwrap_or(self.staves.len());
+
+        let id = self.add_instrument(ids, Text::plain(&new.name), &new.clefs);
+        let Some(mut instrument) = self.instruments.pop() else {
+            return id;
+        };
+        instrument.short_name = Text::plain(&new.short_name);
+        instrument.transposition = new.transposition;
+        instrument.sound = new.sound;
+        let count = instrument.staves.len();
+        let from = self.staves.len() - count;
+        for staff in &mut self.staves[from..] {
+            staff.attributes.lines = new.lines;
+        }
+        self.staves[place..].rotate_right(count);
+        if let [first, .., last] = instrument.staves[..] {
+            let mut brace = StaffGroup::new(ids.next(), first, last, GroupSymbol::Brace);
+            brace.joined_barlines = true;
+            self.groups.push(brace);
+        }
+        self.instruments.insert(at, instrument);
         id
     }
 

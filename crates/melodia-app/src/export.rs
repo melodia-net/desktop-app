@@ -314,7 +314,7 @@ impl App {
         &mut self,
         name: String,
         path: Option<String>,
-        from: (u64, &Arc<Recipe>),
+        from: (u64, Option<Arc<Recipe>>),
         result: Result<Vec<Message>, Message>,
     ) {
         self.news = None;
@@ -322,6 +322,7 @@ impl App {
         // Another file can be on its way while a round goes on.
         if let Some(round) = &mut self.round
             && let Some(current) = &round.current
+            && let Some(recipe) = &recipe
             && Arc::ptr_eq(current, recipe)
         {
             match result {
@@ -330,10 +331,10 @@ impl App {
             }
             return self.go_round();
         }
-        if let (Some(path), Ok(_)) = (path, &result)
+        if let (Some(path), Some(recipe), Ok(_)) = (path, recipe, &result)
             && score == self.inbox.score
         {
-            let recipe = Recipe::clone(recipe);
+            let recipe = Recipe::clone(&recipe);
             self.remember(Exported { path, recipe });
         }
         match result {

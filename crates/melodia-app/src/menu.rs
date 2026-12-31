@@ -1,9 +1,17 @@
 //! The menu bar.
 
-use egui::{Context, Key, KeyboardShortcut, ModifierNames, Ui, os::OperatingSystem};
+use egui::{Context, Key, ModifierNames, Modifiers, Ui, os::OperatingSystem};
 use fluent_bundle::FluentArgs;
 
-use crate::{App, NAME, action::Action, sheet::Arrangement};
+use crate::{
+    App, NAME,
+    action::Action,
+    keys::KEYPAD_CHARACTERS,
+    selecting,
+    sheet::Arrangement,
+    shortcuts::{Button, Keys},
+    text::Text,
+};
 
 impl App {
     pub(crate) fn menu(&mut self, ui: &mut Ui) {
@@ -54,8 +62,9 @@ impl App {
                         &[Action::Undo, Action::Redo],
                         &[Action::Cut, Action::Copy, Action::Paste, Action::Insert],
                         &[Action::Clear, Action::DeleteMeasures],
+                        &[Action::InsertMeasure, Action::AddMeasure],
                         &[Action::SelectAll],
-                        &[Action::Preferences],
+                        &[Action::Shortcuts, Action::Preferences],
                     ],
                     &mut chosen,
                 );
@@ -96,7 +105,7 @@ impl App {
             } else {
                 &[Action::PagesSingle, Action::PagesFacing, Action::PagesRows]
             };
-            let switch: &[Action] = if self.strips.is_empty() {
+            let switch: &[Action] = if self.strips.all().is_empty() {
                 &[]
             } else {
                 &[Action::SwitchView]
@@ -130,6 +139,8 @@ impl App {
             });
             self.lyrics_menu(ui, &mut chosen);
             ui.menu_button(self.text.get("menu-window"), |ui| {
+                self.items(ui, &[&[Action::ScoreManager]], &mut chosen);
+                ui.separator();
                 self.palettes.menu(ui, &self.text);
                 if self.player.is_some() {
                     ui.separator();
@@ -159,8 +170,16 @@ impl App {
         Some(self.text.get_with("test-build", &values))
     }
 
-    /// Shows menu items in groups, with their shortcuts.
-    pub(crate) fn items(&self, ui: &mut Ui, groups: &[&[Action]], chosen: &mut Option<Action>) {
+    /// Shows menu items in groups, with their shortcuts, and returns the first
+    /// one that can be chosen.
+    pub(crate) fn items(
+        &self,
+        ui: &mut Ui,
+        groups: &[&[Action]],
+        chosen: &mut Option<Action>,
+    ) -> Option<egui::Id> {
+        let mut first = None;
+        let keys = self.shortcut_names();
         let groups = groups.iter().filter(|group| !group.is_empty());
         for (index, group) in groups.enumerate() {
             if index > 0 {
@@ -172,39 +191,34 @@ impl App {
                 if let Some(on) = self.is_on(*action) {
                     item = egui::Button::selectable(on, self.name_of(*action));
                 }
-                if let Some(shortcut) = action.shortcut() {
-                    item = item.shortcut_text(self.name_of_keys(ui.ctx(), shortcut));
+                if let Some(keys) = keys(*action) {
+                    item = item.shortcut_text(name_of_keys(&self.text, ui.ctx(), keys));
                 }
-                if ui.add_enabled(self.is_possible(*action), item).clicked() {
+                let item = ui.add_enabled(self.is_possible(*action), item);
+                if item.enabled() {
+                    first = first.or(Some(item.id));
+                }
+                if item.clicked() {
                     *chosen = Some(*action);
                 }
             }
         }
+        first
     }
 
-    fn name_of_keys(&self, ctx: &Context, shortcut: KeyboardShortcut) -> String {
-        let key = match shortcut.logical_key {
-            Key::PageUp => self.text.get("key-page-up"),
-            Key::PageDown => self.text.get("key-page-down"),
-            Key::ArrowUp => self.text.get("key-arrow-up"),
-            Key::ArrowDown => self.text.get("key-arrow-down"),
-            Key::Home => self.text.get("key-home"),
-            Key::End => self.text.get("key-end"),
-            Key::Backspace => self.text.get("key-backspace"),
-            Key::Delete => self.text.get("key-delete"),
-            key => key.symbol_or_name().to_owned(),
-        };
-        let mac = matches!(ctx.os(), OperatingSystem::Mac | OperatingSystem::IOS);
-        let (names, plus) = if mac {
-            (ModifierNames::SYMBOLS, "")
-        } else {
-            (ModifierNames::NAMES, "+")
-        };
-        let modifiers = names.format(&shortcut.modifiers, mac);
-        if modifiers.is_empty() {
-            key
-        } else {
-            format!("{modifiers}{plus}{key}")
+    /// Finds the keys that menus show for an action.
+    fn shortcut_names(&self) -> impl Fn(Action) -> Option<Keys> {
+        let shortcuts = &self.preferences.shortcuts;
+        let program = shortcuts.list::<Action>();
+        let selection = shortcuts.list::<selecting::Press>();
+        move |action| {
+            let own = program.iter().find(|(_, does)| *does == action);
+            let run = selecting::Press::Run(action);
+            let selected = selection.iter().find(|(_, does)| *does == run);
+            action
+                .fixed_keys()
+                .or(own.map(|(keys, _)| *keys))
+                .or(selected.map(|(keys, _)| *keys))
         }
     }
 
@@ -217,7 +231,7 @@ impl App {
         self.text.get_with(action.name(), &values)
     }
 
-    fn is_possible(&self, action: Action) -> bool {
+    pub(crate) fn is_possible(&self, action: Action) -> bool {
         match action {
             Action::Undo => self.editor.undo_steps().len() > 0,
             Action::Redo => self.editor.redo_steps().len() > 0,
@@ -241,6 +255,17 @@ impl App {
             | Action::Clear
             | Action::DeleteMeasures
             | Action::SelectAll => self.can_edit(action),
+            Action::AddMeasure
+            | Action::InsertMeasure
+            | Action::ChangeClef
+            | Action::ChangeKey
+            | Action::ChangeTime
+            | Action::OctaveUp
+            | Action::OctaveDown
+            | Action::StepUp
+            | Action::StepDown
+            | Action::PlayHere
+            | Action::EditInstrument => self.can_act(action),
             Action::LyricsLater
             | Action::LyricsLaterToGap
             | Action::LyricsEarlier
@@ -254,7 +279,7 @@ impl App {
     }
 
     /// Whether a choice in the menu is the current one.
-    fn is_on(&self, action: Action) -> Option<bool> {
+    pub(crate) fn is_on(&self, action: Action) -> Option<bool> {
         let arrangement = match action {
             Action::BreakPage => return Some(self.breaks_page()),
             Action::SwitchView => return Some(self.preferences.scroll_view),
@@ -288,5 +313,54 @@ impl App {
         if let Some(path) = open {
             self.load(&path);
         }
+    }
+}
+
+/// The name of keys, as it is printed on them.
+pub(crate) fn name_of_keys(text: &Text, ctx: &Context, keys: Keys) -> String {
+    let mac = matches!(ctx.os(), OperatingSystem::Mac | OperatingSystem::IOS);
+    let key = match keys.button {
+        Button::Digit(digit) => digit.to_string(),
+        Button::Keypad(index) => {
+            let mut values = FluentArgs::new();
+            values.set("key", &KEYPAD_CHARACTERS[index..=index]);
+            text.get_with("key-keypad", &values)
+        }
+        Button::Key(key) => match key {
+            Key::PageUp => text.get("key-page-up"),
+            Key::PageDown => text.get("key-page-down"),
+            Key::Home => text.get("key-home"),
+            Key::End => text.get("key-end"),
+            Key::Backspace => text.get("key-backspace"),
+            Key::Delete => text.get("key-delete"),
+            Key::Insert => text.get("key-insert"),
+            Key::Enter => text.get("key-enter"),
+            Key::Space => text.get("key-space"),
+            Key::Tab => text.get("key-tab"),
+            Key::ArrowUp => text.get("key-arrow-up"),
+            Key::ArrowDown => text.get("key-arrow-down"),
+            Key::ArrowLeft => text.get("key-arrow-left"),
+            Key::ArrowRight => text.get("key-arrow-right"),
+            key => key.symbol_or_name().to_owned(),
+        },
+    };
+    let (names, plus) = if mac {
+        (ModifierNames::SYMBOLS, "")
+    } else {
+        (ModifierNames::NAMES, "+")
+    };
+    let modifiers = Modifiers {
+        alt: keys.alt,
+        ctrl: keys.ctrl && !mac,
+        shift: keys.shift,
+        mac_cmd: keys.ctrl && mac,
+        command: keys.ctrl,
+    };
+    let modifiers = names.format(&modifiers, mac);
+    let modifiers = modifiers.replace("Shift", &text.get("key-shift"));
+    if modifiers.is_empty() {
+        key
+    } else {
+        format!("{modifiers}{plus}{key}")
     }
 }

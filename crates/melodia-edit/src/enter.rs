@@ -8,7 +8,7 @@ use crate::change::Change;
 use crate::command::{Command, NewEntry, Refusal};
 use crate::find::{self, Slot};
 use crate::nodes::{Group, Node, Room};
-use crate::{Place, clip, lines, marks, measures, modify, pages, signatures};
+use crate::{Place, clip, instruments, lines, marks, measures, modify, pages, signatures};
 
 /// The entry and the note that a command was about.
 pub(crate) type Written = (Option<EntryId>, Option<NoteId>);
@@ -73,6 +73,20 @@ impl Command {
             Self::EditMarks { marks: ids, edit } => marks::edit(change, ids, edit),
             Self::DeleteMarks(ids) => marks::delete(change, ids),
             Self::DeleteMeasures(which) => measures::delete(change, which),
+            Self::AddInstrument {
+                piece,
+                at,
+                instrument,
+                beside,
+            } => instruments::add(change, *piece, *at, instrument, *beside),
+            Self::RemoveInstruments(which) => instruments::remove(change, which),
+            Self::MoveInstrument { instrument, to } => {
+                instruments::move_to(change, *instrument, *to)
+            }
+            Self::EditInstrument { instrument, edit } => {
+                instruments::edit(change, *instrument, edit)
+            }
+            Self::EditStaff { staff, edit } => instruments::edit_staff(change, *staff, edit),
             Self::SetPages(all) => pages::set_pages(change, all),
             Self::Words(edit) => edit.apply(change),
             Self::EditLayout { layout, edit } => pages::edit(change, *layout, edit),

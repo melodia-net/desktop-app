@@ -4,9 +4,7 @@
 use std::sync::Arc;
 
 use egui::{Context, Event, Key};
-use melodia_edit::{
-    Clip, Command, Corner, Editor, Extend, NoteEdit, Refusal, Region, Selection, Stretch,
-};
+use melodia_edit::{Clip, Command, Corner, Editor, Extend, Refusal, Region, Selection, Stretch};
 use melodia_model::StaffId;
 
 use crate::{
@@ -15,6 +13,7 @@ use crate::{
     canvas::{Gesture, Spot, Touch},
     ink,
     keys::digit,
+    shortcuts::Shortcuts,
     tool::Tool,
 };
 
@@ -41,7 +40,6 @@ enum Drag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Press {
     Extend(Extend),
-    Transpose(NoteEdit),
     Run(Action),
     Escape,
 }
@@ -99,7 +97,7 @@ fn landing(editor: &Editor, region: &Region, corner: Corner) -> Option<Corner> {
 }
 
 /// Takes the keys that work on a selection.
-pub(crate) fn pressed(ctx: &Context) -> Vec<Press> {
+pub(crate) fn pressed(ctx: &Context, shortcuts: &Shortcuts) -> Vec<Press> {
     ctx.input_mut(|input| {
         let mut all = Vec::new();
         input.events.retain(|event| {
@@ -115,9 +113,19 @@ pub(crate) fn pressed(ctx: &Context) -> Vec<Press> {
                     repeat,
                     modifiers,
                 } => {
-                    let press = meaning(*key, *physical_key, *modifiers);
+                    let press = shortcuts.meaning(*key, *physical_key, *modifiers);
                     // Only growing and moving go on while a key is held.
-                    let goes_on = matches!(press, Some(Press::Extend(_) | Press::Transpose(_)));
+                    let goes_on = match press {
+                        Some(Press::Extend(_)) => true,
+                        Some(Press::Run(action)) => matches!(
+                            action,
+                            Action::StepUp
+                                | Action::StepDown
+                                | Action::OctaveUp
+                                | Action::OctaveDown
+                        ),
+                        _ => false,
+                    };
                     if *repeat && press.is_some() && !goes_on {
                         return false;
                     }
@@ -132,18 +140,22 @@ pub(crate) fn pressed(ctx: &Context) -> Vec<Press> {
     })
 }
 
-fn meaning(key: Key, physical: Option<Key>, modifiers: egui::Modifiers) -> Option<Press> {
+pub(crate) fn meaning(
+    key: Key,
+    physical: Option<Key>,
+    modifiers: egui::Modifiers,
+) -> Option<Press> {
     let (ctrl, alt, shift) = (modifiers.command, modifiers.alt, modifiers.shift);
     if alt {
         return None;
     }
     // As in Simple Entry, digits go by their place.
     if !shift && let Some(digit) = digit(key, physical) {
-        return Some(Press::Transpose(match digit {
-            6 => NoteEdit::Steps(-1),
-            7 => NoteEdit::Steps(1),
-            8 => NoteEdit::Octaves(-1),
-            9 => NoteEdit::Octaves(1),
+        return Some(Press::Run(match digit {
+            6 => Action::StepDown,
+            7 => Action::StepUp,
+            8 => Action::OctaveDown,
+            9 => Action::OctaveUp,
             _ => return None,
         }));
     }
@@ -206,15 +218,6 @@ impl App {
                     self.reveals = true;
                 }
             }
-            Press::Transpose(edit) => {
-                let Some(region) = self.selecting.region(&self.editor) else {
-                    return;
-                };
-                let notes = region.notes(self.editor.document());
-                if !notes.is_empty() {
-                    self.edit(&Command::EditNotes { notes, edit });
-                }
-            }
         }
     }
 
@@ -260,6 +263,7 @@ impl App {
                     self.select(Some(new));
                 }
             }
+            Gesture::Menu => {}
             Gesture::End => {
                 let drag = self.selecting.drag.take();
                 if let (Some(Drag::Carry(clip)), Some(corner)) = (drag, corner) {
@@ -340,6 +344,24 @@ impl App {
             selection.whole_measures(document)
         };
         self.select(wider);
+    }
+
+    pub(crate) fn selected(&self) -> Option<Region> {
+        self.selecting.region(&self.editor)
+    }
+
+    /// Selects what the right button is on, unless it is selected already, and
+    /// tells whether there is music.
+    pub(crate) fn select_for_menu(&mut self, touch: Touch) -> bool {
+        let Some(corner) = touch.spot.and_then(|spot| self.corner(spot)) else {
+            return false;
+        };
+        let region = self.selected();
+        if !region.is_some_and(|region| is_in(&region, &self.editor, corner)) {
+            let measure = self.stretch(Some(corner), true);
+            self.select(measure.map(Selection::new));
+        }
+        self.selected().is_some()
     }
 
     /// Selects the measure of a double-click, unless it is in what was selected.
@@ -525,7 +547,7 @@ mod tests {
 
     #[test]
     fn digits_transpose_on_french_keyboards_too() {
-        let down = Some(Press::Transpose(NoteEdit::Octaves(-1)));
+        let down = Some(Press::Run(Action::OctaveDown));
         let none = Modifiers::NONE;
         assert_eq!(meaning(Key::Num8, Some(Key::Num8), none), down);
         assert_eq!(meaning(Key::Minus, Some(Key::Num8), none), down);

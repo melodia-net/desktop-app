@@ -369,6 +369,7 @@ impl App {
 
     pub(crate) fn touch_system(&mut self, touch: Touch) {
         match touch.gesture {
+            Gesture::Menu => {}
             Gesture::Click | Gesture::DoubleClick | Gesture::Start => {
                 let hit = touch.spot.and_then(|spot| hit(&self.places(), spot));
                 self.placing.chosen = hit.map(|(place, _)| place.start);

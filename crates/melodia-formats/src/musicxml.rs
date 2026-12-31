@@ -14,7 +14,7 @@ use std::io::{Cursor, Read};
 
 use melodia_model::{
     Barline, Clef, ClefSign, Document, GroupSymbol, InstrumentId, MarkId, Mix, Piece, PieceInfo,
-    PieceLayout, Sound, StaffGroup, StaffId, SystemSettings, SystemStart, Text,
+    PieceLayout, Sound, StaffAttributes, StaffGroup, StaffId, SystemSettings, SystemStart, Text,
 };
 use roxmltree::{Node, ParsingOptions};
 
@@ -303,6 +303,12 @@ impl Reader {
         let clefs: Vec<Clef> = (1..=staves).map(|staff| first_clef(part, staff)).collect();
         let ids = &mut self.document.ids;
         let instrument = self.piece.add_instrument(ids, text("part-name"), &clefs);
+        let first = self.piece.staves.len() - staves;
+        for (number, own) in (1..).zip(&mut self.piece.staves[first..]) {
+            for details in first_attributes(part, "staff-details", number) {
+                read_staff_details(details, &mut own.attributes);
+            }
+        }
         if let Some(added) = self.piece.instruments.last_mut() {
             added.short_name = text("part-abbreviation");
             let midi = definition.and_then(|node| child(node, "midi-instrument"));
@@ -462,7 +468,18 @@ fn credits(root: Node<'_, '_>, info: &mut PieceInfo) {
 }
 
 fn first_clef(part: Node<'_, '_>, staff: usize) -> Clef {
-    // Only a clef before any music is the one the staff starts with.
+    first_attributes(part, "clef", staff)
+        .find_map(read_clef)
+        .unwrap_or(Clef::TREBLE)
+}
+
+/// What a part says about a staff before any music, which is what the staff
+/// starts with.
+fn first_attributes<'a, 'i>(
+    part: Node<'a, 'i>,
+    name: &'static str,
+    staff: usize,
+) -> impl Iterator<Item = Node<'a, 'i>> {
     let first = part.children().find(|node| node.has_tag_name("measure"));
     first
         .into_iter()
@@ -470,9 +487,35 @@ fn first_clef(part: Node<'_, '_>, staff: usize) -> Clef {
         .take_while(|node| !node.has_tag_name("note"))
         .filter(|node| node.has_tag_name("attributes"))
         .flat_map(|attributes| attributes.children())
-        .filter(|node| node.has_tag_name("clef") && staff_number(*node) == staff)
-        .find_map(read_clef)
-        .unwrap_or(Clef::TREBLE)
+        .filter(move |node| node.has_tag_name(name) && staff_number(*node) == staff)
+}
+
+/// Reads the size and the lines of a staff. Returns whether that is all there is.
+fn read_staff_details(node: Node<'_, '_>, attributes: &mut StaffAttributes) -> bool {
+    let mut is_all = node.attribute("print-object") != Some("no");
+    for item in node.children().filter(Node::is_element) {
+        let text = item.text().unwrap_or_default().trim();
+        match item.tag_name().name() {
+            "staff-lines" => {
+                if let Ok(lines) = text.parse::<u8>() {
+                    attributes.lines = lines.min(20);
+                }
+            }
+            "staff-size" => {
+                if let Some(size) = text.parse::<f32>().ok().filter(|size| *size > 0.0) {
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "the size is between the limits"
+                    )]
+                    let size = size.round().clamp(10.0, 400.0) as u16;
+                    attributes.size = size;
+                }
+            }
+            _ => is_all = false,
+        }
+    }
+    is_all
 }
 
 /// The staff that a clef, key or time is for, from its `number`.

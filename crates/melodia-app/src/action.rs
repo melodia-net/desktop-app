@@ -1,7 +1,12 @@
 //! Everything a menu item or a keyboard shortcut can do.
 
-use egui::{Key, KeyboardShortcut, Modifiers};
+use egui::{Event, Key, KeyboardShortcut, Modifiers};
 use melodia_model::LyricSide;
+
+use crate::{
+    shortcuts::{Keys, Place, Shortcuts},
+    tool::{Choice, TOOLS, Tool},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -29,6 +34,21 @@ pub(crate) enum Action {
     Clear,
     DeleteMeasures,
     SelectAll,
+    /// Adds a measure at the end.
+    AddMeasure,
+    /// Adds a measure before the selection.
+    InsertMeasure,
+    ChangeClef,
+    ChangeKey,
+    ChangeTime,
+    OctaveUp,
+    OctaveDown,
+    StepUp,
+    StepDown,
+    /// Plays from the selection.
+    PlayHere,
+    /// Opens the ScoreManager at the selected staff.
+    EditInstrument,
     /// Starts the music, or stops it where it is.
     Play,
     Rewind,
@@ -70,6 +90,7 @@ pub(crate) enum Action {
     BlankPages,
     SpaceSystems,
     DocumentOptions,
+    ScoreManager,
     LyricsWindow,
     /// Clicks give notes their words.
     ClickAssignment,
@@ -91,6 +112,11 @@ pub(crate) enum Action {
     LyricUsualPlace,
     Mixer,
     About,
+    /// Opens the shortcut editor.
+    Shortcuts,
+    Tool(Tool),
+    /// Puts the open tool on a function key.
+    AssignTool(Key),
 }
 
 const CTRL: Modifiers = Modifiers::COMMAND;
@@ -120,6 +146,7 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL, Key::Z), Action::Undo),
     (keys(CTRL, Key::Y), Action::Redo),
     (keys(CTRL, Key::I), Action::Insert),
+    (keys(CTRL, Key::K), Action::ScoreManager),
     (keys(CTRL, Key::A), Action::SelectAll),
     (keys(Modifiers::NONE, Key::Space), Action::Play),
     (keys(CTRL, Key::E), Action::SwitchView),
@@ -142,18 +169,12 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(Modifiers::NONE, Key::End), Action::ScreenRight),
 ];
 
-/// Shortcuts that arrive another way, only for the menus to show. The window
-/// turns the first three into messages about the clipboard. The others belong
-/// to the Selection tool.
-const SHOWN: &[(KeyboardShortcut, Action)] = &[
+/// The window turns these into messages about the clipboard, so they are only
+/// for the menus to show, and nobody can give them away.
+const CLIPBOARD: [(KeyboardShortcut, Action); 3] = [
     (keys(CTRL, Key::X), Action::Cut),
     (keys(CTRL, Key::C), Action::Copy),
     (keys(CTRL, Key::V), Action::Paste),
-    (keys(Modifiers::NONE, Key::Backspace), Action::Clear),
-    (keys(Modifiers::NONE, Key::Delete), Action::DeleteMeasures),
-    (keys(Modifiers::NONE, Key::U), Action::UnlockSystems),
-    (keys(Modifiers::NONE, Key::ArrowUp), Action::MeasuresUp),
-    (keys(Modifiers::NONE, Key::ArrowDown), Action::MeasuresDown),
 ];
 
 /// The keys that the Lyrics tool takes from the others while someone types.
@@ -182,6 +203,89 @@ pub(crate) const LYRIC_KEYS: &[(KeyboardShortcut, Action)] = &[
 ];
 
 impl Action {
+    /// What the shortcut editor lists, besides the zooms and the tools. The keys
+    /// of a selection have a place of their own.
+    pub(crate) const ALL: &[Self] = &[
+        Self::New,
+        Self::NewEmpty,
+        Self::Open,
+        Self::Save,
+        Self::SaveAs,
+        Self::ExportPdf,
+        Self::ExportAllPdfs,
+        Self::ExportWord,
+        Self::ExportPictures,
+        Self::ExportMusicXml,
+        Self::ExportMarkdown,
+        Self::ExportAgain,
+        Self::Print,
+        Self::FileInfo,
+        Self::Exit,
+        Self::Undo,
+        Self::Redo,
+        Self::Cut,
+        Self::Copy,
+        Self::Paste,
+        Self::Insert,
+        Self::SelectAll,
+        Self::AddMeasure,
+        Self::InsertMeasure,
+        Self::ChangeClef,
+        Self::ChangeKey,
+        Self::ChangeTime,
+        Self::PlayHere,
+        Self::EditInstrument,
+        Self::FitMeasures,
+        Self::LockSystems,
+        Self::RenewLayout,
+        Self::BreakPage,
+        Self::BlankPages,
+        Self::SpaceSystems,
+        Self::PageFormat,
+        Self::LinkAgain,
+        Self::Play,
+        Self::Rewind,
+        Self::Preferences,
+        Self::Mixer,
+        Self::SwitchView,
+        Self::PagesSingle,
+        Self::PagesFacing,
+        Self::PagesRows,
+        Self::ZoomIn,
+        Self::ZoomOut,
+        Self::ZoomTo,
+        Self::FitPage,
+        Self::FitWidth,
+        Self::NextScreen,
+        Self::PreviousScreen,
+        Self::ScreenLeft,
+        Self::ScreenRight,
+        Self::GoToPage,
+        Self::NextPage,
+        Self::PreviousPage,
+        Self::FirstPage,
+        Self::LastPage,
+        Self::NextPart,
+        Self::PreviousPart,
+        Self::LastPart,
+        Self::ManageParts,
+        Self::DocumentOptions,
+        Self::ScoreManager,
+        Self::LyricsWindow,
+        Self::ClickAssignment,
+        Self::LyricsLater,
+        Self::LyricsLaterToGap,
+        Self::LyricsEarlier,
+        Self::LyricsEarlierToGap,
+        Self::LyricNumber,
+        Self::NumberVerses,
+        Self::NumberChoruses,
+        Self::NumberSections,
+        Self::LyricUsualPlace,
+        Self::About,
+        Self::Shortcuts,
+    ];
+
     /// Whether it leaves the score alone, as zooming does.
     pub(crate) fn only_looks(self) -> bool {
         matches!(
@@ -205,6 +309,7 @@ impl Action {
                 | Self::FirstPage
                 | Self::LastPage
                 | Self::GoToPage
+                | Self::Shortcuts
                 | Self::LyricsWindow
                 | Self::About
         )
@@ -237,6 +342,17 @@ impl Action {
             Self::Clear => "edit-clear",
             Self::DeleteMeasures => "edit-delete-measures",
             Self::SelectAll => "edit-select-all",
+            Self::AddMeasure => "edit-add-measure",
+            Self::InsertMeasure => "edit-insert-measure",
+            Self::ChangeClef => "context-clef",
+            Self::ChangeKey => "context-key",
+            Self::ChangeTime => "context-time",
+            Self::OctaveUp => "context-octave-up",
+            Self::OctaveDown => "context-octave-down",
+            Self::StepUp => "context-step-up",
+            Self::StepDown => "context-step-down",
+            Self::PlayHere => "context-play",
+            Self::EditInstrument => "context-instrument",
             Self::Play => "play-start",
             Self::Rewind => "play-rewind",
             Self::Preferences => "edit-preferences",
@@ -276,6 +392,7 @@ impl Action {
             Self::BlankPages => "layout-blank-pages",
             Self::SpaceSystems => "layout-space",
             Self::DocumentOptions => "document-options",
+            Self::ScoreManager => "window-score-manager",
             Self::LyricsWindow => "lyrics-window",
             Self::ClickAssignment => "lyrics-click",
             Self::LyricsLater => "lyrics-later",
@@ -294,49 +411,84 @@ impl Action {
             Self::LyricNote(LyricSide::Right) => "lyrics-note-right",
             Self::LyricUsualPlace => "lyrics-usual-place",
             Self::About => "help-about",
+            Self::Shortcuts => "edit-shortcuts",
+            Self::AssignTool(_) => "shortcuts-assign-tool",
+            Self::Tool(tool) => TOOLS
+                .iter()
+                .find(|item| item.choice == Choice::Tool(tool))
+                .map_or("tool-selection", |item| item.name),
         }
     }
 
-    /// The shortcut that menus show.
-    pub(crate) fn shortcut(self) -> Option<KeyboardShortcut> {
-        SHORTCUTS
-            .iter()
-            .chain(SHOWN)
-            .chain(LYRIC_KEYS)
-            .find_map(|(keys, action)| (*action == self).then_some(*keys))
+    /// The keys that belong to the clipboard, or to the Lyrics tool.
+    pub(crate) fn fixed_keys(self) -> Option<Keys> {
+        let mut all = CLIPBOARD.iter().chain(LYRIC_KEYS);
+        let (keys, _) = all.find(|(_, action)| *action == self)?;
+        Some(Keys::of(keys.logical_key, None, keys.modifiers))
+    }
+
+    /// What the built-in shortcuts do.
+    pub(crate) fn usual(key: Key, modifiers: Modifiers) -> Option<Self> {
+        let is_shift = modifiers.shift && !modifiers.command && !modifiers.alt;
+        // Shift+F10 opens the menu of what is selected.
+        if is_shift && (Key::F2..=Key::F12).contains(&key) && key != Key::F10 {
+            return Some(Self::AssignTool(key));
+        }
+        // AltGr counts as Ctrl+Alt on Windows. It types € and more, but on many
+        // keyboards it is also the only way to [ and ].
+        let all = SHORTCUTS.iter().filter(|(keys, _)| {
+            keys.logical_key == key
+                && modifiers.matches_logically(keys.modifiers)
+                && (!modifiers.alt || keys.modifiers.alt || is_bracket(key))
+        });
+        all.map(|(_, action)| *action).next()
     }
 }
 
 /// Takes the shortcuts pressed since the last frame.
-pub(crate) fn pressed(ctx: &egui::Context, score_has_focus: bool) -> Vec<Action> {
-    // Space also presses the button that has the focus.
-    let has_space = score_has_focus || ctx.memory(|memory| memory.focused().is_none());
+pub(crate) fn pressed(
+    ctx: &egui::Context,
+    score_has_focus: bool,
+    shortcuts: &Shortcuts,
+) -> Vec<Action> {
+    // Space also presses the button that has the focus, and letters type.
+    let has_plain = score_has_focus || ctx.memory(|memory| memory.focused().is_none());
     // Page Up and Ctrl+Home belong to a text field while someone types in it.
     let typing = ctx.text_edit_focused();
     ctx.input_mut(|input| {
-        if has_space {
+        let mut all = Vec::new();
+        input.events.retain(|event| {
+            let Event::Key {
+                key,
+                physical_key,
+                pressed: true,
+                repeat,
+                modifiers,
+            } = event
+            else {
+                return true;
+            };
+            let keys = Keys::of(*key, *physical_key, *modifiers);
+            let types = keys.is_plain() && (typing || is_own(*key, shortcuts, keys));
+            if (types && !has_plain)
+                || (typing && (belongs_to_text(*key) || (modifiers.alt && is_bracket(*key))))
+            {
+                return true;
+            }
+            let action = shortcuts.meaning(*key, *physical_key, *modifiers);
             // Holding it down is still one press.
-            input.events.retain(|event| {
-                let egui::Event::Key { key, repeat, .. } = event else {
-                    return true;
-                };
-                *key != Key::Space || !repeat
-            });
-        }
-        // AltGr counts as Ctrl+Alt on Windows. It types € and more, but on many
-        // keyboards it is also the only way to [ and ].
-        let alt = input.modifiers.alt;
-        SHORTCUTS
-            .iter()
-            .filter(|(keys, _)| {
-                !alt || keys.modifiers.alt || (!typing && is_bracket(keys.logical_key))
-            })
-            .filter(|(keys, _)| has_space || keys.logical_key != Key::Space)
-            .filter(|(keys, _)| !(typing && belongs_to_text(keys.logical_key)))
-            .filter(|(keys, _)| input.consume_shortcut(keys))
-            .map(|(_, action)| *action)
-            .collect()
+            if !(*repeat && action == Some(Action::Play)) {
+                all.extend(action);
+            }
+            action.is_none()
+        });
+        all
     })
+}
+
+/// Whether a plain key belongs to what has the focus, such as a button.
+fn is_own(key: Key, shortcuts: &Shortcuts, keys: Keys) -> bool {
+    key == Key::Space || shortcuts.is_changed(Place::Program, keys)
 }
 
 fn is_bracket(key: Key) -> bool {

@@ -77,6 +77,14 @@ impl App {
 
     /// Does what the Lyrics menu asks for.
     pub(crate) fn run_lyrics(&mut self, action: Action) {
+        if self.tool != Tool::Lyrics {
+            // Someone may have given it a key that works with every tool.
+            self.pick_tool(Tool::Lyrics);
+            self.lyrics.is_open |= action == Action::LyricsWindow;
+            if action == Action::LyricsWindow {
+                return;
+            }
+        }
         let (later, to_gap) = match action {
             Action::LyricsWindow => {
                 self.lyrics.is_open = !self.lyrics.is_open;

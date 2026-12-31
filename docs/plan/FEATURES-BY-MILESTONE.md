@@ -12,7 +12,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
 | Milestone 1: Open and look | 38 | 22 | 0 |
-| Milestone 2: Write a piece | 12 | 19 | 12 |
+| Milestone 2: Write a piece | 17 | 18 | 8 |
 | Milestone 3: Everyday work | 10 | 6 | 22 |
 | Milestone 4: Book | 4 | 2 | 22 |
 | Milestone 5: Windows 1.0 | 3 | 5 | 26 |
@@ -98,15 +98,15 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | UI-05 | Simple Entry, rests, Smart Shape, Special Tools, file, edit, view and layout palettes | T1 | M | started |
 | UI-07 | Status bar that tells you what the current tool expects | T1 | S | started |
 | UI-08 | Handles on every object for selecting, dragging, nudging and double-clicking to edit | T1 | L | |
-| UI-09 | Right-click menus suited to the object | T1 | M | |
+| UI-09 | Right-click menus suited to the object | T1 | M | working |
 | UI-16 | Colours per layer and object type, on screen only | T1 | S | |
 | UI-17 | Show or hide hidden notes, margins, rulers, layout icons and the measure-number bar | T1 | S | |
-| KEY-02 | Document, window and layout shortcuts; F-keys programmable to tools | T1 | S | |
+| KEY-02 | Document, window and layout shortcuts; F-keys programmable to tools | T1 | S | started |
 | KEY-03 | Selection tool keys and drag modifiers | T1 | M | started |
 | KEY-04 | **Metatools:** user-programmable single keys that place a marking | T1 | M | working |
 | KEY-05 | Simple Entry keys: standard, laptop and tablature sets | T1 | M | started |
 | KEY-06 | Speedy Entry keys | T1 | M | started |
-| KEY-08 | Shortcut editor with sets you can copy, reset and share | T1 | M | |
+| KEY-08 | Shortcut editor with sets you can copy, reset and share | T1 | M | working |
 | KEY-09 | Correct behaviour on non-US keyboards, and on laptops without a keypad | T1 | M | started |
 | ENT-01 | **Simple Entry by mouse:** pick a length, click on the staff | T1 | M | working |
 | ENT-02 | **Simple Entry by keyboard:** a caret that shows the next pitch and length | T1 | L | working |
@@ -123,9 +123,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | EDT-07 | Transpose: chromatic, diatonic, by interval, by octave, up or down, keeping the original if wanted | T1 | M | started |
 | EDT-08 | Respell notes, with spelling preferences | T1 | M | |
 | EDT-13 | Stem direction for a region: up, down, automatic | T1 | S | |
-| SCO-01 | **ScoreManager:** add, delete, reorder and rename instruments, with sound, transposition, clef and notation style in one window | T1 | L | |
-| SCO-02 | Instrument library with names, clefs, ranges, transpositions and sounds | T1 | M | started |
-| MEA-01 | Add, insert, delete measures | T1 | S | started |
+| SCO-01 | **ScoreManager:** add, delete, reorder and rename instruments, with sound, transposition, clef and notation style in one window | T1 | L | working |
+| SCO-02 | Instrument library with names, clefs, ranges, transpositions and sounds | T1 | M | working |
+| MEA-01 | Add, insert, delete measures | T1 | S | working |
 | MEA-03 | Pickup measures, at the start and mid-piece | T1 | M | started |
 | MRK-01 | Articulations placed by click, by metatool, or on a region | T1 | M | working |
 | MRK-04 | **Expressions by category:** dynamics, tempo marks, tempo alterations, expressive text, technique text, rehearsal marks, miscellaneous | T1 | L | working |

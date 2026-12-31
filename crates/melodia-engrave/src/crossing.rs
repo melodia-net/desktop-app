@@ -12,6 +12,7 @@ use crate::chord::{Chord, ChordStem};
 use crate::curve::{ByHand, Curve, slur_height};
 use crate::ink::{Ink, Rect, sp, symbol_advance, symbol_box, y_of};
 use crate::marks::{self, SlurEnd};
+use crate::page::Size;
 use crate::system::{Score, StaffDrawing, System, draw_bars};
 
 /// The shortest stem to a beam between two staves.
@@ -112,11 +113,16 @@ pub(crate) fn room(score: &Score<'_>, system: &System<'_>, index: usize) -> Leng
 }
 
 /// Draws the stems and beams between staves, once those have their places.
-pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>) {
+/// Only those that start on staves of one size.
+pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>, size: Size) {
     let engraving = score.context.engraving();
     for measure in system.measures.clone() {
         for crossing in &score.bar(measure).crossings {
             let parts = parts_of(score, system, measure, crossing);
+            let first = parts.first().and_then(|chord| chord.first());
+            if first.is_none_or(|part| system.staves[part.staff].size() != size) {
+                continue;
+            }
             let mut ink = Ink::default();
             if crossing.is_beam {
                 draw_beam(score, system, &parts, &mut ink);
@@ -140,7 +146,7 @@ pub(crate) fn draw(score: &Score<'_>, system: &mut System<'_>) {
             system.ink.append(ink, Length::ZERO, Length::ZERO);
         }
     }
-    draw_slurs(score, system);
+    draw_slurs(score, system, size);
 }
 
 fn draw_beam(score: &Score<'_>, system: &mut System<'_>, parts: &[Vec<Part>], ink: &mut Ink) {
@@ -240,7 +246,7 @@ fn draw_tuplets(tips: &[Part], chords: &[Chord<'_>], areas: &[Rect], up: bool, i
 }
 
 /// Draws the slurs that start on one staff and end on another.
-fn draw_slurs(score: &Score<'_>, system: &mut System<'_>) {
+fn draw_slurs(score: &Score<'_>, system: &mut System<'_>, size: Size) {
     let context = &score.context;
     let engraving = context.engraving();
     let range = score.time_range(&system.measures);
@@ -268,6 +274,9 @@ fn draw_slurs(score: &Score<'_>, system: &mut System<'_>) {
         let (Some(start), Some(end)) = (find(*first, from), find(*last, to)) else {
             continue;
         };
+        if start.0.size() != size {
+            continue;
+        }
         let above = match line.placement {
             Placement::Above => true,
             Placement::Below => false,
