@@ -1,17 +1,17 @@
-//! Exports pages as PDF and as pictures.
+//! Exports pages and excerpts as PDF, as pictures and as Word files.
 
 use std::sync::Arc;
 
 use egui::{Context, DragValue, Grid};
-use melodia_engrave::Page;
+use melodia_engrave::{Excerpt, Page};
 use melodia_model::{Document, LayoutId};
-use melodia_render::{ImageOptions, RenderError};
+use melodia_render::{Heading, ImageOptions, RenderError};
 
 use crate::{
     App,
-    choice::Choice,
     dialog::{self, Button},
     file::{Kind, Message, More, Written},
+    part::{Part, PartChoice, describe, measures_of},
     parts,
     save::file_name,
     text::Text,
@@ -54,7 +54,7 @@ impl Format {
 pub(crate) struct PictureDialog {
     pub(crate) is_open: bool,
     format: Format,
-    pages: Choice,
+    part: PartChoice,
     options: ImageOptions,
 }
 
@@ -63,7 +63,7 @@ impl Default for PictureDialog {
         Self {
             is_open: false,
             format: Format::Png,
-            pages: Choice::default(),
+            part: PartChoice::default(),
             options: ImageOptions {
                 dots_per_inch: 300,
                 transparent: false,
@@ -73,7 +73,13 @@ impl Default for PictureDialog {
 }
 
 impl PictureDialog {
-    fn show(&mut self, ctx: &Context, text: &Text, count: usize) -> Option<Button> {
+    fn show(
+        &mut self,
+        ctx: &Context,
+        text: &Text,
+        count: usize,
+        selected: Option<&Excerpt>,
+    ) -> Option<Button> {
         dialog::show(ctx, text, "export-pictures", 400.0, |ui| {
             Grid::new("export-pictures").num_columns(2).show(ui, |ui| {
                 let label = ui.label(text.get("export-format"));
@@ -106,9 +112,16 @@ impl PictureDialog {
                 );
             }
             ui.separator();
-            self.pages.show(ui, text, count);
+            self.part.show(ui, text, count, selected, false);
         })
     }
+}
+
+/// What someone chose for a Word file. It keeps the choices for the next time.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WordDialog {
+    pub(crate) is_open: bool,
+    part: PartChoice,
 }
 
 impl App {
@@ -171,26 +184,75 @@ impl App {
         self.files.save_as(&suggestion, kinds, write, self.outbox());
     }
 
-    pub(crate) fn picture_dialog(&mut self, ctx: &Context) {
-        if !self.pictures.is_open {
+    /// The measures that are selected.
+    fn selected_measures(&self) -> Option<Excerpt> {
+        let region = self.selecting.region(&self.editor)?;
+        measures_of(self.editor.document(), &region)
+    }
+
+    pub(crate) fn export_dialogs(&mut self, ctx: &Context) {
+        if !self.pictures.is_open && !self.word.is_open {
             return;
         }
         let count = self.pages.all().len();
-        match self.pictures.show(ctx, &self.text, count) {
-            Some(Button::Cancel) => self.pictures.is_open = false,
+        let current = self.page_view.current_page();
+        let selected = self.selected_measures();
+        let (text, chosen) = (&self.text, selected.as_ref());
+        if self.pictures.is_open {
+            match self.pictures.show(ctx, text, count, chosen) {
+                Some(Button::Cancel) => self.pictures.is_open = false,
+                Some(_) => {
+                    // Pages that do not exist keep the dialog open, with the reason.
+                    if let Some(part) = self.pictures.part.part(current, count, selected) {
+                        self.pictures.is_open = false;
+                        self.export_pictures(part);
+                    }
+                }
+                None => {}
+            }
+            return;
+        }
+        let pressed = dialog::show(ctx, text, "export-word", 400.0, |ui| {
+            self.word.part.show(ui, text, count, chosen, true);
+            ui.separator();
+            ui.weak(text.get("export-word-hint"));
+        });
+        match pressed {
+            Some(Button::Cancel) => self.word.is_open = false,
             Some(_) => {
-                // Pages that do not exist keep the dialog open, with the reason.
-                let current = self.page_view.current_page();
-                if let Some(pages) = self.pictures.pages.pages(current, count) {
-                    self.pictures.is_open = false;
-                    self.export_pictures(pages);
+                if let Some(part) = self.word.part.part(current, count, selected) {
+                    self.word.is_open = false;
+                    self.export_word(part);
                 }
             }
             None => {}
         }
     }
 
-    fn export_pictures(&self, chosen: Vec<usize>) {
+    /// The name to suggest for a file with a part of the score.
+    fn name_for(&self, part: &Part) -> String {
+        let mut name = self.suggested_part_name();
+        if let Some(mark) = part.mark(self.editor.document()) {
+            name.push(' ');
+            name.push_str(&mark);
+        }
+        name
+    }
+
+    fn export_word(&self, part: Part) {
+        let kinds = vec![Kind {
+            name: self.text.get("export-word"),
+            extension: "docx",
+        }];
+        let name = self.name_for(&part);
+        let document = Arc::clone(self.editor.document());
+        let describe = describe(&self.text, title(&document), &part);
+        let layout = self.layout;
+        let write = Box::new(move |_: &str| word(&document, layout, &part, describe));
+        self.files.save_as(&name, kinds, write, self.outbox());
+    }
+
+    fn export_pictures(&self, part: Part) {
         let (format, options) = (self.pictures.format, self.pictures.options);
         let (name, extension) = format.details();
         let kinds = vec![Kind {
@@ -199,20 +261,20 @@ impl App {
         }];
         let number = |page: usize| format!("-{}", page + 1);
         let is_one = self.pages.all().len() == 1;
-        let mut suggestion = self.suggested_part_name();
-        if !is_one && let Some(first) = chosen.first() {
+        let mut suggestion = self.name_for(&part);
+        if let Part::Pages(chosen) = &part
+            && !is_one
+            && let Some(first) = chosen.first()
+        {
             suggestion.push_str(&number(*first));
         }
         let document = Arc::clone(self.editor.document());
         let layout = self.layout;
         let write = Box::new(move |_: &str| {
-            let pages = lay_out(&document, layout);
             let mut drawn = Vec::new();
-            for index in chosen {
-                if let Some(page) = pages.get(index) {
-                    let file = format.draw(page, &options);
-                    drawn.push((number(index), file.map_err(|error| reason(&error))?));
-                }
+            for (index, page) in part.pages(&document, layout) {
+                let file = format.draw(&page, &options);
+                drawn.push((number(index), file.map_err(|error| reason(&error))?));
             }
             let mut drawn = drawn.into_iter();
             let (first, contents) = drawn.next().ok_or(Message::new("save-nothing"))?;
@@ -230,6 +292,45 @@ impl App {
 pub(crate) fn lay_out(document: &Document, layout: LayoutId) -> Vec<Page> {
     let layout = document.layout(layout).or_else(|| document.score());
     layout.map_or_else(Vec::new, |own| melodia_engrave::layout_of(document, own))
+}
+
+fn word(
+    document: &Document,
+    layout: LayoutId,
+    part: &Part,
+    describe: impl Fn(usize) -> String,
+) -> Result<Written, Message> {
+    // Only for programs that cannot show the drawing beside it.
+    let copies = ImageOptions {
+        dots_per_inch: 300,
+        transparent: false,
+    };
+    let title = title(document);
+    let nothing = Message::new("save-nothing");
+    let file = if let Some(lines) = part.lines(document, layout) {
+        let layout = document.layout(layout).ok_or(nothing.clone())?;
+        if lines.is_empty() {
+            return Err(nothing);
+        }
+        let info = document.pieces.first().map(|piece| &piece.info);
+        let headings = match (part, info) {
+            (Part::Lines, Some(info)) => vec![
+                Heading::Title(&info.title),
+                Heading::Subtitle(&info.subtitle),
+                Heading::Name(&info.lyricist),
+                Heading::Name(&info.composer),
+                Heading::Name(&info.arranger),
+            ],
+            // An excerpt goes into a text that has its own.
+            _ => Vec::new(),
+        };
+        melodia_render::word_lines(&lines, &layout.page, title, &headings, describe, &copies)
+    } else {
+        let (numbers, pages): (Vec<_>, Vec<_>) = part.pages(document, layout).into_iter().unzip();
+        let describe = |index: usize| describe(numbers[index]);
+        melodia_render::word(&pages, title, describe, &copies)
+    };
+    Ok(Written::new(file.map_err(|error| reason(&error))?))
 }
 
 fn title(document: &Document) -> &str {

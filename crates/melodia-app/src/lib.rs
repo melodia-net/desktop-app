@@ -20,6 +20,7 @@ mod menu;
 mod options;
 mod page;
 mod palette;
+mod part;
 mod parts;
 mod placeholder;
 mod player;
@@ -46,7 +47,7 @@ use action::Action;
 use backup::Safety;
 use canvas::{Canvas, Move, Pointer};
 use egui::Ui;
-use export::PictureDialog;
+use export::{PictureDialog, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use melodia_edit::{
@@ -177,6 +178,7 @@ pub struct App {
     info_open: bool,
     test_build: Option<&'static str>,
     pictures: PictureDialog,
+    word: WordDialog,
     printers: Option<Box<dyn Printers>>,
     print_dialog: PrintDialog,
     news: Option<News>,
@@ -336,6 +338,7 @@ impl App {
             info_open: false,
             test_build: setup.test_build,
             pictures: PictureDialog::default(),
+            word: WordDialog::default(),
             printers: setup.printers,
             print_dialog: PrintDialog::default(),
             news: None,
@@ -562,6 +565,7 @@ impl App {
             }
             Action::ManageParts if self.proof.is_none() => self.open_parts_dialog(),
             Action::ManageParts => {}
+            Action::ExportWord => self.word.is_open = true,
             Action::ExportPictures => self.pictures.is_open = true,
             Action::ExportMusicXml => self.export_musicxml(),
             Action::Exit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -893,7 +897,7 @@ impl App {
             }
         }
         self.show_signing(ctx);
-        self.picture_dialog(ctx);
+        self.export_dialogs(ctx);
         self.show_parts_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);

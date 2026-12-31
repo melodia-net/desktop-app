@@ -4,9 +4,9 @@ use std::cell::OnceCell;
 use std::ops::Range;
 
 use melodia_model::{
-    Barline, Duration, Element, Fraction, GroupSymbol, Handle, Interval, Length, MarkId, MeasureId,
-    NoteValue, Offset, ShowNumbers, StaffAttributes, StaffId, SystemSettings, SystemStart,
-    TimeSymbol,
+    Barline, Duration, Element, Fraction, GroupSymbol, Handle, Interval, Length, LineKind, MarkId,
+    MeasureId, NoteValue, Offset, ShowNumbers, StaffAttributes, StaffId, SystemSettings,
+    SystemStart, TimeSignature, TimeSymbol,
 };
 use melodia_text::smufl;
 
@@ -14,6 +14,7 @@ use crate::Point;
 use crate::bar::{Bar, Context, StaffState};
 use crate::beam;
 use crate::chord::{Chord, rest_position, rest_symbol};
+use crate::excerpt::Cut;
 use crate::ink::{Ink, Profile, Rect, Run, STAFF_HEIGHT, sp, symbol_box, text_box, y_of};
 use crate::rests::{self, Joined};
 use crate::signature::{BarlineLook, clef_box, draw_clef, draw_key, draw_time, key_width};
@@ -39,6 +40,8 @@ pub(crate) struct Score<'a> {
     numbers: Vec<Option<i32>>,
     /// Lines and pages do not matter: everything goes on one endless line.
     is_endless: bool,
+    /// The part of the piece that is shown, when it is not all.
+    cut: Option<Cut>,
     /// What each measure has to do with long rests.
     pub(crate) joined: Vec<Joined>,
 }
@@ -181,6 +184,7 @@ impl<'a> Score<'a> {
             states,
             numbers,
             is_endless: false,
+            cut: None,
         };
         score.joined = rests::find(&score);
         score
@@ -214,6 +218,47 @@ impl<'a> Score<'a> {
     pub(crate) fn endless(mut self) -> Self {
         self.is_endless = true;
         self
+    }
+
+    /// Shows only a part of the piece. The ends of slurs from before it would be
+    /// scraps in front of the first note.
+    pub(crate) fn cut(mut self, cut: Cut) -> Self {
+        let start = self.context.starts[cut.measures.start];
+        let lines = &mut self.context.lines;
+        lines.retain(|placed| {
+            placed.start >= start || !matches!(placed.line.kind, LineKind::Slur(_))
+        });
+        self.cut = Some(cut);
+        self
+    }
+
+    /// Whether a system starts an excerpt.
+    pub(crate) fn starts_excerpt(&self, system: &System<'_>) -> bool {
+        let cut = self.cut.as_ref();
+        cut.is_some_and(|cut| cut.measures.start == system.measures.start)
+    }
+
+    /// The first measure that is shown.
+    fn first(&self) -> usize {
+        self.cut.as_ref().map_or(0, |cut| cut.measures.start)
+    }
+
+    /// The end of the measures that are shown.
+    fn end(&self) -> usize {
+        let count = self.bars.len();
+        self.cut.as_ref().map_or(count, |cut| cut.measures.end)
+    }
+
+    /// The time signature that is shown at the start of a measure.
+    fn time(&self, measure: usize) -> Option<&'a TimeSignature> {
+        match &self.cut {
+            Some(cut) if cut.measures.start == measure => {
+                let before = &self.context.piece.measures[..=measure];
+                let times = before.iter().rev();
+                times.filter(|_| cut.time).find_map(|own| own.time.as_ref())
+            }
+            _ => self.bar(measure).time,
+        }
     }
 
     /// The whole piece as one system, as wide as the music likes to be.
@@ -325,10 +370,11 @@ impl<'a> Score<'a> {
         (first, others): (Length, Length),
     ) -> Vec<Range<usize>> {
         let mut locked = false;
-        let needs = fits.iter().enumerate().map(|(index, fit)| {
+        let from = self.first();
+        let needs = (from..).zip(fits).map(|(index, fit)| {
             let is_within = self.joined[index] == Joined::Within;
             let own = self.settings(index).filter(|_| !is_within);
-            let breaks = index > 0 && own.is_some_and(|own| own.start != SystemStart::Auto);
+            let breaks = index > from && own.is_some_and(|own| own.start != SystemStart::Auto);
             if breaks {
                 locked = false;
             }
@@ -342,10 +388,13 @@ impl<'a> Score<'a> {
             }
         });
         let needs: Vec<Need> = needs.collect();
-        break_lines(&needs, |start| {
+        let rows = break_lines(&needs, |start| {
             let width = if start == 0 { first } else { others };
             width - fits[start].opening
-        })
+        });
+        rows.into_iter()
+            .map(|row| from + row.start..from + row.end)
+            .collect()
     }
 
     /// The last measure that is shown together with this one.
@@ -361,10 +410,16 @@ impl<'a> Score<'a> {
         let next = self.context.piece.measures.get(measure + 1);
         let joins = !ends_line && next.is_some_and(|next| next.repeat_start) && {
             let bar = self.bar(measure + 1);
-            bar.time.is_none() && !bar.new_key
+            self.time(measure + 1).is_none() && !bar.new_key
         };
+        let cut = self.cut.as_ref();
+        let is_open = cut.is_some_and(|cut| !cut.barline && cut.measures.end == measure + 1);
         BarlineLook {
-            style: own.barline,
+            style: if is_open {
+                Barline::Hidden
+            } else {
+                own.barline
+            },
             repeat_end: own.repeat_end.is_some(),
             repeat_start: joins,
         }
@@ -403,9 +458,7 @@ impl<'a> Score<'a> {
     /// the one before.
     fn new_clef(&self, measure: usize, staff: usize) -> Option<melodia_model::Clef> {
         let before = measure.checked_sub(1)?;
-        let own = &(measure < self.bars.len())
-            .then(|| self.bar(measure))?
-            .staves[staff];
+        let own = &(measure < self.end()).then(|| self.bar(measure))?.staves[staff];
         let length = self.context.measure_length(before);
         let late = self.bar(before).staves[staff].clefs.iter();
         let late = late.filter(|change| change.at >= length);
@@ -462,7 +515,7 @@ impl<'a> Score<'a> {
                 .collect();
             add(StopKind::Key, boxes);
         }
-        if let Some(time) = bar.time
+        if let Some(time) = self.time(measure)
             && time.symbol != TimeSymbol::Hidden
         {
             let width = draw_time(&mut Ink::default(), None, time, Length::ZERO);
@@ -473,7 +526,7 @@ impl<'a> Score<'a> {
                 .collect();
             add(StopKind::Time, boxes);
         }
-        let own_repeat = starts_line || bar.time.is_some() || bar.new_key;
+        let own_repeat = starts_line || self.time(measure).is_some() || bar.new_key;
         if self.context.piece.measures[measure].repeat_start && own_repeat && measure > 0 {
             let width = START_REPEAT.width(engraving);
             let area = Rect::new(Length::ZERO, sp(-5_000), width, sp(5_000));
@@ -508,7 +561,7 @@ impl<'a> Score<'a> {
         }
         let last = self.last_of(measure);
         let look = self.barline(last, ends_line);
-        let next = (last + 1 < self.bars.len()).then_some(last + 1);
+        let next = (last + 1 < self.end()).then_some(last + 1);
         stops.push(self.barline_stop(last, look, next));
         if ends_line && let Some(next) = next {
             let announced = stops.len();
@@ -662,6 +715,9 @@ impl<'a> Score<'a> {
     /// with a measure or else for all. A single instrument needs
     /// none: the title says what it is.
     fn names(&self, staves: &[StaffId], system: Option<usize>, is_first: bool) -> [Vec<Name>; 2] {
+        if self.cut.as_ref().is_some_and(|cut| !cut.names) {
+            return [Vec::new(), Vec::new()];
+        }
         let look = &self.context.document.styles.texts.instrument_name;
         let choose = |long, short| if is_first { long } else { short };
         let name = |element, staves, text| {
@@ -729,8 +785,18 @@ impl<'a> Score<'a> {
             Some(set) => set.natural_width(),
             None => row.natural_width(),
         };
-        let is_last = measures.end == self.bars.len();
-        let fills = natural >= width.scale(i32::from(spacing.fill_last_line), 100);
+        let is_last = measures.end == self.end();
+        // An excerpt of one line is as wide as it likes to be.
+        let is_alone = self
+            .cut
+            .as_ref()
+            .is_some_and(|cut| cut.measures == measures);
+        let least = if is_alone {
+            100
+        } else {
+            spacing.fill_last_line
+        };
+        let fills = natural >= width.scale(i32::from(least), 100);
         let width = if is_last && !fills { natural } else { width };
         let places = match &set {
             Some(set) => set.places(width),
@@ -834,7 +900,7 @@ impl<'a> Score<'a> {
                     }
                 }
                 StopKind::Time => {
-                    if let Some(time) = bar.time {
+                    if let Some(time) = self.time(stop.measure) {
                         draw_time(&mut staff.ink, Some(element), time, x);
                     }
                 }
@@ -1052,7 +1118,7 @@ impl<'a> Score<'a> {
                 engraving,
             );
         }
-        let is_first = system.measures.start == 0;
+        let is_first = system.measures.start == self.first();
         let [groups, instruments] = self.names(&staves, Some(system.measures.start), is_first);
         // The columns are as wide as if all staves were shown.
         let all = self.names(&self.context.staves, None, is_first);
@@ -1097,7 +1163,12 @@ impl<'a> Score<'a> {
                 .is_some_and(|start| start <= measure)
         });
         let show = region.map_or(ShowNumbers::default(), |region| region.show);
-        if show == ShowNumbers::Never || measure == 0 {
+        // Whoever asks for the numbers of an excerpt wants to find it in the score.
+        let is_shown = match &self.cut {
+            Some(cut) => cut.numbers,
+            None => show != ShowNumbers::Never && measure > 0,
+        };
+        if !is_shown {
             return;
         }
         let prefix = region.map_or("", |region| region.prefix.as_str());

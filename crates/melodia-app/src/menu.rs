@@ -25,6 +25,7 @@ impl App {
                     let kinds = [
                         Action::ExportPdf,
                         Action::ExportAllPdfs,
+                        Action::ExportWord,
                         Action::ExportPictures,
                         Action::ExportMusicXml,
                     ];
