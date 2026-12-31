@@ -119,6 +119,73 @@ fn lines_end_exactly_at_the_margin() {
 }
 
 #[test]
+fn measures_share_a_line_by_their_set_widths() {
+    let mut document = piano(4, &[NoteValue::Quarter; 4]);
+    let piece = document.pieces[0].id;
+    let ids: Vec<_> = (document.pieces[0].measures.iter())
+        .map(|measure| measure.id)
+        .collect();
+    document.pieces[0].measures[2].time = Some(TimeSignature::new(4, NoteValue::Quarter));
+    let mut own = PieceLayout::default();
+    let evpu = Length::from_evpu;
+    // The last asks for less than its notes need.
+    let widths = [600, 900, 600, 50].map(evpu);
+    own.measure_widths = ids.iter().copied().zip(widths).collect();
+    own.systems.insert(
+        ids[0],
+        SystemSettings {
+            locked: true,
+            ..SystemSettings::default()
+        },
+    );
+    document.layouts[0].pieces.insert(piece, own);
+    document.styles.spacing.fill_last_line = 0;
+    let pages = layout(&document);
+    let areas = &pages[0].measures;
+    let width = |index: usize| areas[index].bottom_right.x - areas[index].top_left.x;
+    // The clef and the time at the start of the first and the third are extra.
+    assert!(width(0) > width(1) * 2 / 3);
+    assert!(width(2) > width(1) * 2 / 3);
+    assert!(width(0) > width(2));
+    assert!(width(3) > width(1) / 9);
+    let edge = document.layouts[0].page.width - document.layouts[0].page.margins.right;
+    // The final barline stands between the end of the measure and the edge.
+    assert!((areas[3].bottom_right.x - edge).abs() < evpu(40));
+    for area in areas {
+        assert!(area.moments.is_sorted_by(|a, b| a.1 < b.1));
+        assert!(area.moments[3].1 < area.bottom_right.x);
+    }
+}
+
+#[test]
+fn pages_can_be_left_empty() {
+    let mut document = piano(6, &[NoteValue::Quarter; 4]);
+    document.add_usual_texts();
+    let (first, last) = (0, 5);
+    let settings = |blank_pages| SystemSettings {
+        start: SystemStart::Page,
+        blank_pages,
+        ..SystemSettings::default()
+    };
+    let ids = [first, last].map(|index| document.pieces[0].measures[index].id);
+    let mut own = PieceLayout::default();
+    own.systems.insert(ids[0], settings(1));
+    own.systems.insert(ids[1], settings(2));
+    document.layouts[0]
+        .pieces
+        .insert(document.pieces[0].id, own);
+    document.layouts[0].blank_pages_after = 1;
+    let pages = layout(&document);
+    let counts: Vec<_> = pages.iter().map(|page| page.measures.len()).collect();
+    assert_eq!(counts, [0, 5, 0, 0, 1, 0]);
+    // Page numbers go on.
+    assert!(!pages[3].instructions.is_empty());
+    let margin = document.layouts[0].page.margins.top;
+    let below = pages[1].measures[0].top_left.y - margin;
+    assert!(below < Length::from_mm(20), "no title is on this page");
+}
+
+#[test]
 fn a_tie_over_a_line_break_has_two_parts() {
     let mut document = piano(2, &[NoteValue::Whole]);
     let second = document.pieces[0].measures[1].id;

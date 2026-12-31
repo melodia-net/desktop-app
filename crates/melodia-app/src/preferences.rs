@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::{
     dialog::{self, Button},
     palette::Place,
+    player::Metronome,
     recipe::Exported,
     sheet::Arrangement,
     signing::Metatools,
@@ -32,6 +33,7 @@ pub(crate) struct Preferences {
     /// The zooms on Ctrl+1, 2 and 3, in percent.
     pub(crate) zooms: [u32; 3],
     pub(crate) palettes: BTreeMap<String, PaletteState>,
+    pub(crate) metronome: Metronome,
     /// What the letters and digits write in the tools.
     pub(crate) metatools: Metatools,
     /// Paths, the last one opened first.
@@ -89,6 +91,7 @@ impl Default for Preferences {
             // Finale's.
             zooms: [100, 200, 75],
             palettes: BTreeMap::new(),
+            metronome: Metronome::default(),
             metatools: Metatools::default(),
             recent: Vec::new(),
             exports: Vec::new(),
@@ -256,8 +259,8 @@ mod tests {
         assert!(older.scroll_view);
         // A file that a later version made in a new way, and one that is known.
         let newer = r#"{"scroll_view":true,"exports":[["a.melodia",[
-            {"path":"a.new","recipe":{"format":"New","part":"Whole"}},
-            {"path":"a.pdf","recipe":{"format":"Pdf","part":"Whole"}}]]]}"#;
+            {"path":"a.new","recipe":{"format":"New","part":"Whole","layout":1}},
+            {"path":"a.pdf","recipe":{"format":"Pdf","part":"Whole","layout":1}}]]]}"#;
         let newer = Preferences::read(Some(newer));
         assert!(newer.scroll_view);
         let known = newer.exports_of("a.melodia");

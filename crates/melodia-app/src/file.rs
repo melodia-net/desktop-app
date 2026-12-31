@@ -8,7 +8,7 @@ use std::sync::{
 
 use melodia_edit::{Changed, State};
 use melodia_engrave::{Layouter, Page};
-use melodia_model::Document;
+use melodia_model::{Document, LayoutId};
 
 use crate::backup::Found;
 use crate::recipe::Recipe;
@@ -152,9 +152,10 @@ pub(crate) enum Pages {
 }
 
 impl Pages {
-    pub(crate) fn new(document: &Document) -> Self {
-        let score = document.score();
-        Self::Score(score.map_or_else(Layouter::default, |score| Layouter::new(document, score)))
+    /// Lays out the score or a part.
+    pub(crate) fn new(document: &Document, layout: LayoutId) -> Self {
+        let layout = document.layout(layout);
+        Self::Score(layout.map_or_else(Layouter::default, |own| Layouter::new(document, own)))
     }
 
     pub(crate) fn all(&self) -> &[Page] {
@@ -165,16 +166,26 @@ impl Pages {
     }
 
     /// Lays out what an edit changed. Returns which pages look different.
-    pub(crate) fn update(&mut self, document: &Document, changed: &Changed) -> Vec<usize> {
-        let (Self::Score(layouter), Some(score)) = (self, document.score()) else {
+    pub(crate) fn update(
+        &mut self,
+        document: &Document,
+        layout: LayoutId,
+        changed: &Changed,
+    ) -> Vec<usize> {
+        let (Self::Score(layouter), Some(layout)) = (self, document.layout(layout)) else {
             return Vec::new();
         };
         let changed = match changed {
             Changed::Everything => melodia_engrave::Changed::Everything,
             Changed::Measures(measures) => melodia_engrave::Changed::Measures(measures),
         };
-        layouter.update(document, score, changed)
+        layouter.update(document, layout, changed)
     }
+}
+
+/// The identity of the score itself. A document without one shows nothing.
+pub(crate) fn score_of(document: &Document) -> LayoutId {
+    document.score().map_or(LayoutId::from(0), |score| score.id)
 }
 
 /// A score that is ready to show. Laying out a long one takes a while, so this
@@ -190,7 +201,7 @@ pub(crate) struct LaidOut {
 impl LaidOut {
     pub(crate) fn new(document: Document, warnings: Vec<Message>) -> Self {
         Self {
-            pages: Pages::new(&document),
+            pages: Pages::new(&document, score_of(&document)),
             strips: melodia_engrave::strips(&document),
             opened: Opened { document, warnings },
         }

@@ -8,6 +8,7 @@ use crate::{App, NAME, action::Action, sheet::Arrangement};
 impl App {
     pub(crate) fn menu(&mut self, ui: &mut Ui) {
         let mut chosen = None;
+        let mut layout = None;
         egui::MenuBar::new().ui(ui, |ui| {
             // A browser tab is closed by the browser.
             let exit: &[Action] = if cfg!(target_arch = "wasm32") {
@@ -23,6 +24,7 @@ impl App {
                 ui.menu_button(self.text.get("file-export"), |ui| {
                     let kinds = [
                         Action::ExportPdf,
+                        Action::ExportAllPdfs,
                         Action::ExportWord,
                         Action::ExportPictures,
                         Action::ExportMarkdown,
@@ -54,11 +56,19 @@ impl App {
                     &mut chosen,
                 );
             });
-            if self.proof.is_some() {
-                ui.menu_button(self.text.get("menu-document"), |ui| {
+            ui.menu_button(self.text.get("menu-document"), |ui| {
+                if self.proof.is_some() {
                     self.items(ui, &[&[Action::DocumentOptions]], &mut chosen);
+                    return;
+                }
+                ui.add_enabled_ui(self.has_parts(), |ui| {
+                    ui.menu_button(self.text.get("part-open"), |ui| {
+                        layout = self.layout_items(ui);
+                    });
                 });
-            }
+                let step = [Action::NextPart, Action::PreviousPart, Action::LastPart];
+                self.items(ui, &[&step, &[Action::ManageParts]], &mut chosen);
+            });
             let arrangements: &[Action] = if self.in_scroll_view() {
                 &[]
             } else {
@@ -98,6 +108,10 @@ impl App {
             });
             ui.menu_button(self.text.get("menu-window"), |ui| {
                 self.palettes.menu(ui, &self.text);
+                if self.player.is_some() {
+                    ui.separator();
+                    self.items(ui, &[&[Action::Mixer]], &mut chosen);
+                }
             });
             ui.menu_button(self.text.get("menu-help"), |ui| {
                 self.items(ui, &[&[Action::About]], &mut chosen);
@@ -107,6 +121,10 @@ impl App {
                 ui.with_layout(end, |ui| ui.weak(name));
             }
         });
+        if let Some(layout) = layout {
+            self.stay();
+            self.show_layout(layout);
+        }
         if let Some(action) = chosen {
             self.run(ui.ctx(), action);
         }
@@ -179,6 +197,8 @@ impl App {
             Action::Undo => self.editor.undo_steps().len() > 0,
             Action::Redo => self.editor.redo_steps().len() > 0,
             Action::ExportAgain => !self.exported.is_empty() && self.round.is_none(),
+            Action::ExportAllPdfs | Action::NextPart | Action::PreviousPart => self.has_parts(),
+            Action::LastPart => self.last_layout().is_some(),
             Action::Cut
             | Action::Copy
             | Action::Paste
@@ -194,6 +214,7 @@ impl App {
     fn is_on(&self, action: Action) -> Option<bool> {
         let arrangement = match action {
             Action::SwitchView => return Some(self.preferences.scroll_view),
+            Action::Mixer => return self.player.as_ref().map(|player| player.mixer.is_open),
             Action::PagesSingle => Arrangement::Single,
             Action::PagesFacing => Arrangement::Facing,
             Action::PagesRows => Arrangement::Rows,

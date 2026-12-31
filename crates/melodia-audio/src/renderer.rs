@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use melodia_play::{Event, Performance, Sound};
+use melodia_play::{CLICK, CLICK_KEYS, Event, Level, Performance, Sound};
 
 use crate::bank::{BankError, Keys, SoundBank};
 use crate::limiter::Limiter;
@@ -28,12 +28,19 @@ impl Renderer {
     ) -> Result<Self, BankError> {
         let font = bank.unpack(&keys_used(&performance))?;
         let synth = Synth::new(Arc::new(font), &performance, rate);
-        let mut player = Player::new(synth, performance, rate);
+        let mut player = Player::new(synth, performance, None, rate);
         player.play(Duration::ZERO);
         Ok(Self {
             player,
             limiter: Limiter::new(rate),
         })
+    }
+
+    /// Mixes the parts, in their order. Parts without a level stay as they are.
+    pub fn set_levels(&mut self, levels: &[Level]) {
+        for (part, level) in levels.iter().enumerate() {
+            self.player.mix(part, *level);
+        }
     }
 
     /// Whether the performance is over. The last note can still ring after that.
@@ -56,6 +63,12 @@ pub(crate) fn keys_used(performance: &Performance) -> BTreeMap<Sound, Keys> {
     for event in performance.events() {
         if let Event::NoteOn { key, .. } = event.event {
             *used.entry(parts[event.part].sound).or_default() |= 1 << key;
+        }
+    }
+    // It may still have to count in.
+    if let Some(clicks) = used.get_mut(&CLICK) {
+        for key in CLICK_KEYS {
+            *clicks |= 1 << key;
         }
     }
     used

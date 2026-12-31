@@ -31,7 +31,7 @@ impl Format {
     /// The keys of the names and the endings of its files.
     fn kinds(self) -> Vec<(&'static str, &'static str)> {
         match self {
-            Self::Pdf => vec![("export-pdf", "pdf")],
+            Self::Pdf | Self::AllPdfs => vec![("export-pdf", "pdf")],
             Self::Word => vec![("export-word", "docx")],
             Self::Picture(picture) => vec![picture.kind()],
             Self::Markdown(_) => vec![("export-markdown", "md")],
@@ -157,7 +157,16 @@ impl App {
     /// Exports the whole score in a format that has nothing to choose.
     pub(crate) fn export_whole(&self, format: Format) {
         let part = Part::Whole;
-        self.export(Recipe { format, part });
+        self.export(self.recipe(format, part));
+    }
+
+    fn recipe(&self, format: Format, part: Part) -> Recipe {
+        let layout = self.layout;
+        Recipe {
+            format,
+            part,
+            layout,
+        }
     }
 
     /// The measures that are selected.
@@ -194,7 +203,7 @@ impl App {
                         } else {
                             Format::Picture(picture)
                         };
-                        self.export(Recipe { format, part });
+                        self.export(self.recipe(format, part));
                     }
                 }
                 None => {}
@@ -212,7 +221,7 @@ impl App {
                 if let Some(part) = self.word.part.part(current, count, selected) {
                     self.word.is_open = false;
                     let format = Format::Word;
-                    self.export(Recipe { format, part });
+                    self.export(self.recipe(format, part));
                 }
             }
             None => {}
@@ -234,7 +243,15 @@ impl App {
 
     /// The name to suggest for a file.
     fn name_for(&self, recipe: &Recipe) -> String {
-        let mut name = self.suggested_name();
+        if recipe.format == Format::AllPdfs {
+            let ends = Words::new(&self.text).part_ends(self.editor.document());
+            return self.suggested_name() + ends.first().map_or("", String::as_str);
+        }
+        let mut name = if recipe.format == Format::MusicXml {
+            self.suggested_name()
+        } else {
+            self.suggested_part_name()
+        };
         if let Some(mark) = recipe.part.mark(self.editor.document()) {
             name.push(' ');
             name.push_str(&mark);
@@ -446,6 +463,9 @@ pub(crate) struct Round {
 
 /// What a file shows, such as "measures 5-8".
 fn about(text: &Text, recipe: &Recipe, document: &Document) -> String {
+    if recipe.format == Format::AllPdfs {
+        return text.get("again-all-parts");
+    }
     let with = |key: &str, value: String| {
         let mut values = FluentArgs::new();
         values.set("range", value);

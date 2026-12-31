@@ -2,14 +2,15 @@
 
 use melodia_engrave::Page;
 use melodia_formats::{LeftOut, MarkdownWords, compress_musicxml, write_markdown, write_musicxml};
-use melodia_model::Document;
+use melodia_model::{Document, LayoutId};
 use melodia_render::{Heading, ImageOptions, RenderError};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     file::{Message, More, Written, ending, stem},
     part::Part,
-    save::software,
+    parts,
+    save::{file_name, software},
     text::Text,
 };
 
@@ -18,11 +19,15 @@ use crate::{
 pub(crate) struct Recipe {
     pub(crate) format: Format,
     pub(crate) part: Part,
+    /// The score or one of its linked parts.
+    pub(crate) layout: LayoutId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Format {
     Pdf,
+    /// The score and every linked part, each as a file of its own.
+    AllPdfs,
     Word,
     /// Each page is a file of its own.
     Picture(Picture),
@@ -95,6 +100,8 @@ pub(crate) struct Words {
     page: String,
     line: String,
     markdown: MarkdownWords,
+    score: String,
+    unnamed: String,
 }
 
 impl Words {
@@ -102,6 +109,8 @@ impl Words {
         Self {
             page: text.get("part-page"),
             line: text.get("part-line"),
+            score: text.get("part-score"),
+            unnamed: text.get("part-unnamed"),
             markdown: MarkdownWords {
                 lyrics: text.get("markdown-lyrics"),
                 verse: text.get("markdown-verse"),
@@ -109,6 +118,28 @@ impl Words {
                 section: text.get("markdown-section"),
             },
         }
+    }
+
+    /// The ends of the names of files with the score and each part.
+    pub(crate) fn part_ends(&self, document: &Document) -> Vec<String> {
+        let mut ends: Vec<String> = Vec::new();
+        for layout in &document.layouts {
+            let name = parts::name_in(document, layout, &self.score, &self.unnamed);
+            let name = file_name(&name);
+            // Windows takes names that only differ in capitals for the same.
+            let is_taken = |end: &String| {
+                let mut others = ends.iter();
+                others.any(|other| other.to_lowercase() == end.to_lowercase())
+            };
+            let mut end = format!("-{name}");
+            let mut number = 1;
+            while is_taken(&end) {
+                number += 1;
+                end = format!("-{name} {number}");
+            }
+            ends.push(end);
+        }
+        ends
     }
 
     /// Says what a picture shows, for those who cannot see it.
@@ -140,20 +171,25 @@ impl Recipe {
         {
             return Err(Message::new("again-gone"));
         }
+        let layout = self.layout;
+        let is_there = document.layout(layout).is_some();
+        if !is_there && !matches!(self.format, Format::AllPdfs | Format::MusicXml) {
+            return Err(Message::new("again-part-gone"));
+        }
         match self.format {
             Format::Pdf => {
                 let pages: Vec<_> = part
-                    .pages(document)
+                    .pages(document, layout)
                     .into_iter()
                     .map(|(_, page)| page)
                     .collect();
-                let contents = melodia_render::pdf(&pages, title(document));
-                Ok(Written::new(contents.map_err(|error| reason(&error))?))
+                Ok(Written::new(pdf(document, &pages)?))
             }
-            Format::Word => word(document, part, words),
+            Format::AllPdfs => all_pdfs(document, words),
+            Format::Word => word(document, layout, part, words),
             Format::MusicXml => musicxml(document, &ending(name)),
-            Format::Picture(picture) => pictures(document, part, picture),
-            Format::Markdown(picture) => markdown(document, part, picture, words, name),
+            Format::Picture(picture) => pictures(&part.pages(document, layout), picture),
+            Format::Markdown(picture) => markdown(document, layout, part, picture, words, name),
         }
     }
 }
@@ -163,17 +199,44 @@ pub(crate) fn number(page: usize) -> String {
     format!("-{}", page + 1)
 }
 
-fn pictures(document: &Document, part: &Part, picture: Picture) -> Result<Written, Message> {
+fn pictures(pages: &[(usize, Page)], picture: Picture) -> Result<Written, Message> {
     let (_, ending) = picture.kind();
-    let mut pages = part.pages(document).into_iter();
+    let mut pages = pages.iter();
     let (first, page) = pages.next().ok_or(Message::new("save-nothing"))?;
-    let contents = picture.draw(&page)?;
+    let contents = picture.draw(page)?;
     let files = pages.map(|(index, page)| {
-        let name = format!("{}.{ending}", number(index));
-        Ok((name, picture.draw(&page)?))
+        let name = format!("{}.{ending}", number(*index));
+        Ok((name, picture.draw(page)?))
     });
     let files = files.collect::<Result<Vec<_>, Message>>()?;
-    let first = number(first);
+    let first = number(*first);
+    Ok(Written {
+        more: (!files.is_empty()).then_some(More { first, files }),
+        ..Written::new(contents)
+    })
+}
+
+/// The pages of the score or a part.
+pub(crate) fn lay_out(document: &Document, layout: LayoutId) -> Vec<Page> {
+    let layout = document.layout(layout).or_else(|| document.score());
+    layout.map_or_else(Vec::new, |own| melodia_engrave::layout_of(document, own))
+}
+
+fn pdf(document: &Document, pages: &[Page]) -> Result<Vec<u8>, Message> {
+    melodia_render::pdf(pages, title(document)).map_err(|error| reason(&error))
+}
+
+fn all_pdfs(document: &Document, words: &Words) -> Result<Written, Message> {
+    let mut ends = words.part_ends(document).into_iter();
+    let mut layouts = document.layouts.iter();
+    let nothing = Message::new("save-nothing");
+    let (first, score) = ends.next().zip(layouts.next()).ok_or(nothing)?;
+    let make = |layout| pdf(document, &melodia_engrave::layout_of(document, layout));
+    let contents = make(score)?;
+    let files = ends
+        .zip(layouts)
+        .map(|(end, layout)| Ok((end + ".pdf", make(layout)?)))
+        .collect::<Result<Vec<_>, Message>>()?;
     Ok(Written {
         more: (!files.is_empty()).then_some(More { first, files }),
         ..Written::new(contents)
@@ -182,19 +245,20 @@ fn pictures(document: &Document, part: &Part, picture: Picture) -> Result<Writte
 
 fn markdown(
     document: &Document,
+    layout: LayoutId,
     part: &Part,
     picture: Picture,
     words: &Words,
     name: &str,
 ) -> Result<Written, Message> {
     let (_, ending) = picture.kind();
-    let pages: Vec<_> = match part.lines(document) {
+    let pages: Vec<_> = match part.lines(document, layout) {
         Some(lines) => lines
             .into_iter()
             .map(|line| line.page)
             .enumerate()
             .collect(),
-        None => part.pages(document),
+        None => part.pages(document, layout),
     };
     if pages.is_empty() {
         return Err(Message::new("save-nothing"));
@@ -219,7 +283,12 @@ fn markdown(
     })
 }
 
-fn word(document: &Document, part: &Part, words: &Words) -> Result<Written, Message> {
+fn word(
+    document: &Document,
+    layout: LayoutId,
+    part: &Part,
+    words: &Words,
+) -> Result<Written, Message> {
     // Only for programs that cannot show the drawing beside it.
     let copies = ImageOptions {
         dots_per_inch: 300,
@@ -228,8 +297,8 @@ fn word(document: &Document, part: &Part, words: &Words) -> Result<Written, Mess
     let title = title(document);
     let describe = |index| words.describe(title, part, index);
     let nothing = Message::new("save-nothing");
-    let file = if let Some(lines) = part.lines(document) {
-        let layout = document.score().ok_or(nothing.clone())?;
+    let file = if let Some(lines) = part.lines(document, layout) {
+        let layout = document.layout(layout).ok_or(nothing.clone())?;
         if lines.is_empty() {
             return Err(nothing);
         }
@@ -247,7 +316,7 @@ fn word(document: &Document, part: &Part, words: &Words) -> Result<Written, Mess
         };
         melodia_render::word_lines(&lines, &layout.page, title, &headings, describe, &copies)
     } else {
-        let (numbers, pages): (Vec<_>, Vec<_>) = part.pages(document).into_iter().unzip();
+        let (numbers, pages): (Vec<_>, Vec<_>) = part.pages(document, layout).into_iter().unzip();
         let describe = |index: usize| describe(numbers[index]);
         melodia_render::word(&pages, title, describe, &copies)
     };
@@ -282,6 +351,7 @@ fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
             LeftOut::Line => "left-out-line",
             LeftOut::Note => "left-out-note",
             LeftOut::HiddenMark => "left-out-hidden-mark",
+            LeftOut::Mix => "left-out-mix",
             LeftOut::Symbol => "left-out-symbol",
             LeftOut::TextSymbol => "left-out-text-symbol",
             LeftOut::StaffStyle => "left-out-staff-style",
