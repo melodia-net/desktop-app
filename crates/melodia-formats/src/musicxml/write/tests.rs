@@ -101,6 +101,17 @@ fn an_empty_score_keeps_its_measures_and_signatures() {
 }
 
 #[test]
+fn staves_keep_their_size_and_lines() {
+    let mut empty = document(&[Clef::TREBLE, Clef::BASS], 1);
+    empty.pieces[0].staves[0].attributes.size = 70;
+    empty.pieces[0].staves[1].attributes.lines = 1;
+    let piece = again(&empty);
+    let found = piece.staves.iter().map(|staff| &staff.attributes);
+    let found: Vec<_> = found.map(|own| (own.size, own.lines)).collect();
+    assert_eq!(found, [(70, 5), (100, 1)]);
+}
+
+#[test]
 fn a_transposing_instrument_is_written_as_it_reads() {
     let mut clarinet = document(&[Clef::TREBLE], 1);
     clarinet.pieces[0].instruments[0].transposition = melodia_model::Interval {

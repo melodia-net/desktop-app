@@ -8,6 +8,7 @@ use melodia_text::smufl;
 
 use crate::Point;
 use crate::ink::{Ink, Rect, sp, symbol_advance, symbol_box, y_of};
+use crate::page::Size;
 
 /// The symbol of a clef, and the line it is on.
 fn clef_symbol(clef: Clef) -> (char, i32) {
@@ -257,13 +258,13 @@ impl BarlineLook {
     }
 
     /// Draws the lines between two heights, and the dots on the staves that
-    /// start at `staves`.
+    /// start at `staves` and have that size.
     pub(crate) fn draw(
         self,
         ink: &mut Ink,
         x: Length,
         (top, bottom): (Length, Length),
-        staves: &[Length],
+        staves: &[(Length, Size)],
         engraving: &Engraving,
     ) {
         let (top, bottom) = match self.style {
@@ -297,9 +298,9 @@ impl BarlineLook {
                     }
                 }
                 BarPart::Dots => {
-                    for &staff in staves {
+                    for &(staff, size) in staves {
                         for position in [1, -1] {
-                            let y = staff + y_of(position);
+                            let y = staff + size.on_paper(y_of(position));
                             let at = Point { x: x + left, y };
                             ink.symbol(None, smufl::REPEAT_DOT, at, 100);
                         }

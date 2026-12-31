@@ -8,8 +8,9 @@ use melodia_model::{
 };
 use melodia_text::Font;
 
+use crate::directions::Floating;
 use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box};
-use crate::system::{Score, System};
+use crate::system::{Score, StaffDrawing, System};
 use crate::{
     Instruction, MeasureArea, Point, StaffArea, crossing, directions, marks, strokes, words,
 };
@@ -73,10 +74,12 @@ impl<'a> Paper<'a> {
 
 /// The size of the music in a system. Music is laid out at full size, so its
 /// room is larger than the page by as much as the music is smaller.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Size(pub(crate) u16);
 
 impl Size {
+    pub(crate) const FULL: Self = Self(100);
+
     /// A length in the music as it is on the paper.
     pub(crate) fn on_paper(self, length: Length) -> Length {
         length.scale(i32::from(self.0), 100)
@@ -305,13 +308,36 @@ pub(crate) fn draw_system<'a>(
     mut system: System<'a>,
     size: Size,
 ) -> (Block, Profile, Profile) {
-    marks::draw(score, &mut system);
-    let floating = directions::draw_on_staves(score, &mut system);
-    directions::draw_above_system(score, &mut system);
-    place_staves(score, &mut system, size);
-    crossing::draw(score, &mut system);
+    let floating = draw_staves(score, &mut system, size);
+    join_staves(score, system, floating, size)
+}
+
+/// Draws everything on the staves and gives those their places.
+pub(crate) fn draw_staves(score: &Score<'_>, system: &mut System<'_>, size: Size) -> Vec<Floating> {
+    marks::draw(score, system);
+    let floating = directions::draw_on_staves(score, system);
+    system.at_full_size(|system| directions::draw_above_system(score, system));
+    place_staves(score, system, size);
+    floating
+}
+
+/// Draws what is between the staves, once those are where they stay.
+pub(crate) fn join_staves<'a>(
+    score: &Score<'a>,
+    mut system: System<'a>,
+    floating: Vec<Floating>,
+    size: Size,
+) -> (Block, Profile, Profile) {
+    let mut sizes: Vec<Size> = system.staves.iter().map(StaffDrawing::size).collect();
+    sizes.sort_by_key(|size| size.0);
+    sizes.dedup();
+    for size in sizes {
+        system.at_size(size, |system| {
+            crossing::draw(score, system, size);
+            strokes::draw_rolls(score, system, size);
+        });
+    }
     directions::draw_floating(&mut system, floating);
-    strokes::draw_rolls(score, &mut system);
     score.draw_frame(&mut system);
     finish_system(score, system, size)
 }
@@ -322,9 +348,9 @@ fn place_staves(score: &Score<'_>, system: &mut System<'_>, size: Size) {
     let piece = score.context.piece;
     let engraving = score.context.engraving();
     let settings = score.settings(system.measures.start);
-    let lines = Rect::new(Length::ZERO, Length::ZERO, system.width, STAFF_HEIGHT);
     for staff in &mut system.staves {
-        staff.block(lines);
+        let width = staff.size().in_music(system.width);
+        staff.block(Rect::new(Length::ZERO, Length::ZERO, width, STAFF_HEIGHT));
     }
     for index in 1..system.staves.len() {
         let (before, own) = (&system.staves[index - 1], &system.staves[index]);
@@ -334,8 +360,11 @@ fn place_staves(score: &Score<'_>, system: &mut System<'_>, size: Size) {
         } else {
             engraving.instrument_distance
         };
-        let touching = Profile::touching(&before.below, &own.above) + engraving.clearance;
-        let shared = crossing::room(score, system, index);
+        // The usual white between them, whatever the size of the one above.
+        let usual = usual - STAFF_HEIGHT + before.height();
+        let (below, above) = (before.outline(false), own.outline(true));
+        let touching = Profile::touching(&below, &above) + engraving.clearance;
+        let shared = own.size().on_paper(crossing::room(score, system, index));
         let automatic = before.top + usual.max(touching).max(shared);
         let wanted = settings.and_then(|settings| settings.staves.get(&own.id)?.distance);
         system.staves[index].top = wanted.map_or(automatic, |wanted| size.in_music(wanted));
@@ -347,12 +376,14 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
     let document = score.context.document;
     let layout = score.context.layout;
     let piece = score.context.piece;
-    let height = system.staves.last().map_or(Length::ZERO, |staff| staff.top) + STAFF_HEIGHT;
+    let last = system.staves.last();
+    let last_height = last.map_or(STAFF_HEIGHT, StaffDrawing::height);
+    let height = last.map_or(Length::ZERO, |staff| staff.top) + last_height;
     let mut measures = Vec::new();
     let staves = system.staves.iter().map(|staff| StaffArea {
         staff: staff.id,
         top: size.on_paper(staff.top),
-        space: size.on_paper(sp(100)),
+        space: size.on_paper(staff.size().on_paper(sp(100))),
     });
     let staves: Vec<StaffArea> = staves.collect();
     let mut left = Length::ZERO;
@@ -385,13 +416,15 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
     let mut ink = Ink::default();
     let count = system.staves.len();
     for (index, staff) in system.staves.into_iter().enumerate() {
-        ink.append(staff.ink, Length::ZERO, staff.top);
         if index == 0 {
-            above = staff.above;
+            above = staff.outline(true).into_owned();
         }
         if index + 1 == count {
-            below = staff.below;
+            below = staff.outline(false).into_owned();
         }
+        let size = staff.size();
+        ink.append(staff.ink.scaled(size.0), Length::ZERO, staff.top);
+        ink.append(staff.full_ink, Length::ZERO, staff.top);
     }
     ink.append(system.ink, Length::ZERO, Length::ZERO);
     for item in &mut ink.items {
@@ -406,7 +439,7 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
     let rise = above.outermost().map_or(Length::ZERO, |top| -top);
     let fall = below
         .outermost()
-        .map_or(Length::ZERO, |bottom| bottom - STAFF_HEIGHT);
+        .map_or(Length::ZERO, |bottom| bottom - last_height);
     let items = ink.items.into_iter();
     let block = Block {
         instructions: items.map(|item| item.scaled(size.0)).collect(),

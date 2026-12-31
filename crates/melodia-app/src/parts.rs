@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use egui::{Context, Grid, ScrollArea, Ui};
 use fluent_bundle::FluentArgs;
-use melodia_edit::{Command, LayoutEdit, NewPart, PartEdit, missing_parts, parts};
+use melodia_edit::{Changed, Command, LayoutEdit, NewPart, PartEdit, missing_parts, parts};
 use melodia_model::{Document, Element, Layout, LayoutId, PieceId, StaffId, Text as Words};
 
 use crate::{
@@ -307,7 +307,7 @@ impl App {
         let document = self.editor.document();
         self.pages = Pages::new(document, layout);
         self.edited = None;
-        self.strips_are_old = true;
+        self.strips_edited = Some(Changed::Everything);
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
         self.refusal = None;

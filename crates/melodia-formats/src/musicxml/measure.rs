@@ -9,7 +9,7 @@ use roxmltree::Node;
 
 use super::directions::{self, OpenLines};
 use super::note::{self, OpenTuplet};
-use super::{Reader, child, child_number, child_text, read_clef, staff_number};
+use super::{Reader, child, child_number, child_text, read_clef, read_staff_details, staff_number};
 
 /// What carries over from one measure of a part to the next.
 pub(super) struct Part<'a> {
@@ -434,6 +434,16 @@ fn attributes(
                 let place = clefs.partition_point(|change| change.at <= at);
                 let hidden = item.attribute("print-object") == Some("no");
                 clefs.insert(place, ClefChange { at, clef, hidden });
+            }
+            "staff-details" => {
+                let staff = part.staff(staff_number(item));
+                let own = reader.piece.staves.iter().find(|own| own.id == staff);
+                let usual = own.map(|own| own.attributes.clone()).unwrap_or_default();
+                let mut here = usual.clone();
+                // Changes within the piece are not read yet.
+                if !read_staff_details(item, &mut here) || here != usual {
+                    *reader.left_out.entry("staff-details".into()).or_default() += 1;
+                }
             }
             "divisions" | "staves" | "transpose" => {}
             "measure-style" if child(item, "multiple-rest").is_some() => {}
