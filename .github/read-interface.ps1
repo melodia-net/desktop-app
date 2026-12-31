@@ -1,7 +1,10 @@
 # Opens the interface proof and uses it through UI Automation, which is what
 # Narrator and other Windows screen readers read. Then types accented letters
 # on a French keyboard.
-param([Parameter(Mandatory)] [string] $Program)
+param(
+    [Parameter(Mandatory)] [string] $Program,
+    [Parameter(Mandatory)] [string] $Title
+)
 $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -53,9 +56,9 @@ function Send-Key([byte[]] $Codes) {
 $melodia = Start-Process -FilePath $Program -ArgumentList '--interface-proof' -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(60)
-    while ($melodia.MainWindowTitle -ne 'Melodia') {
+    while ($melodia.MainWindowTitle -ne $Title) {
         if ($melodia.HasExited) { throw "Melodia stopped with code $($melodia.ExitCode)" }
-        if ((Get-Date) -gt $deadline) { throw 'No Melodia window after 60 seconds' }
+        if ((Get-Date) -gt $deadline) { throw "No $Title window after 60 seconds" }
         Start-Sleep -Milliseconds 500
         $melodia.Refresh()
     }

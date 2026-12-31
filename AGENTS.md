@@ -15,7 +15,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. It has the commands and the rules
 - Layout uses `Length`, never floating point, so that every platform makes the same pages. Convert to floating point only to draw.
 - Musical time uses exact fractions, never floating point.
 - Every change to a score goes through a command in `melodia-edit`, so that it can be undone.
-- Interface text goes in every file in `crates/melodia-app/locales`, never in the code.
+- Interface text goes in every file in `crates/melodia-app/locales`, never in the code. The product name is `melodia_app::NAME`.
 - Every control has a name for screen readers. Interface tests find controls by that name.
 - Shortcuts follow [Finale's](docs/finale-features/keyboard-shortcuts.md).
 

@@ -26,6 +26,9 @@ use palette::Palettes;
 use text::Text;
 use tool::Selected;
 
+/// The name of the product, as people see it.
+pub const NAME: &str = "Melodia";
+
 /// The whole Melodia window.
 pub struct App {
     text: Text,
@@ -186,7 +189,7 @@ impl App {
 
     fn about(&mut self, ctx: &egui::Context) {
         let dialog = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
-            ui.heading("Melodia");
+            ui.heading(NAME);
             let mut values = FluentArgs::new();
             values.set("version", env!("CARGO_PKG_VERSION"));
             ui.label(self.text.get_with("about-version", &values));
@@ -203,12 +206,15 @@ impl App {
 /// Shows menu items in groups, with their shortcuts, and returns the one chosen.
 fn menu_items(ui: &mut Ui, text: &Text, groups: &[&[Action]]) -> Option<Action> {
     let mut chosen = None;
+    // About is the one item with the name in it.
+    let mut values = FluentArgs::new();
+    values.set("app", NAME);
     for (index, group) in groups.iter().enumerate() {
         if index > 0 {
             ui.separator();
         }
         for action in *group {
-            let mut item = egui::Button::new(text.get(action.name()));
+            let mut item = egui::Button::new(text.get_with(action.name(), &values));
             if let Some(shortcut) = action.shortcut() {
                 item = item.shortcut_text(ui.ctx().format_shortcut(&shortcut));
             }

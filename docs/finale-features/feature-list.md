@@ -338,7 +338,7 @@ Details, sources and test files are in [opening-finale-files.md](opening-finale-
 | IO-06 | **MusicXML 4.0 import and export**, plain and compressed, whole folders and linked parts | T1 | L | 27 |
 | IO-07 | MIDI file import and export with options | T2 | L | 27 |
 | IO-08 | **PDF export**, vector, fonts embedded, titled automatically, score and each part | T1 | M | 27 |
-| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | 27 |
+| IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | 27 |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M | 27 |
 | IO-11 | Audio export: WAV and MP3. Add FLAC or Opus | T2 | M | 27 |
 | IO-12 | EPUB export | T3 | M | 27 |
@@ -346,6 +346,8 @@ Details, sources and test files are in [opening-finale-files.md](opening-finale-
 | IO-14 | Read MuseScore, ABC and Guitar Pro files | T3 | L | beyond Finale |
 | IO-15 | Export to MNX, the W3C's successor format, once stable | T4 | M | beyond Finale |
 | IO-16 | A documented, open Melodia file format that works well with version control | T1 | L | beyond Finale |
+| IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | beyond Finale |
+| IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S | beyond Finale |
 
 ## MRG and BOOK: many pieces and the music book
 
@@ -353,7 +355,7 @@ Details, sources and test files are in [opening-finale-files.md](opening-finale-
 
 - **All in one Finale file.** Pieces are joined end to end with ScoreMerger. Each starts a new section, page and measure-number region. Titles are page-attached text because each file has only one Title field. Page numbers, running heads and left/right margins cover the whole file. One late edit can disturb every page after it.
 - **Music placed into a book in Word, InDesign or Publisher.** Each example is exported as a graphic, then re-exported and replaced after every correction.
-- **One Finale file per piece.** Page layout is easier to manage, because a change in one piece cannot disturb the others. The cost is that page numbers, styles and the contents page are kept in step by hand.
+- **One Finale file per piece.** Page layout is easier to manage, because a change in one piece cannot disturb the others. The cost is that page numbers, styles and the contents page are kept in step by hand. The pages are often put together in Word afterwards, so the second way applies too.
 
 | ID | Feature | Tier | Size | Src |
 |---|---|---|---|---|
@@ -374,7 +376,7 @@ Details, sources and test files are in [opening-finale-files.md](opening-finale-
 | BOOK-13 | Proofreading check before printing: collisions, missing fonts, low-resolution pictures, unbalanced slurs, odd measure lengths. *Dorico 6 has a proofreading panel; Finale has none* | T2 | L | beyond Finale |
 | BOOK-14 | **A book made of separate score files:** an ordered list of files that share one look, with page numbers that run on from file to file, exported or printed as one book. Each file keeps its own page layout | T2 | L | beyond Finale |
 
-**Suggested first book milestone:** open existing Finale files, export pages and excerpts at print quality (`IO-01`, `IO-02`, `IO-08`, `IO-09`), then `BOOK-14` with one shared look (`BOOK-07`), then `BOOK-02` to `BOOK-06`. `BOOK-01` follows for anyone who prefers a single document. If the pages are assembled in Word or InDesign, `BOOK-10` moves to the front.
+**Suggested first book milestone:** open existing Finale files, export pages and excerpts at print quality (`IO-01`, `IO-02`, `IO-08`, `IO-09`), then make Word work well (`IO-17`, `BOOK-09`, `BOOK-10`). After that comes `BOOK-14` with one shared look (`BOOK-07`), then `BOOK-02` to `BOOK-06`. `BOOK-01` follows for anyone who prefers a single document.
 
 ## PLG: plug-ins
 

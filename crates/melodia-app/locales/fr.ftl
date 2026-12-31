@@ -18,7 +18,7 @@ view-previous-page = Page précédente
 view-first-page = Première page
 view-last-page = Dernière page
 
-help-about = À propos de Melodia
+help-about = À propos
 
 about-version = Version { $version }
 about-licence = Libre et open source, sous licence MIT.

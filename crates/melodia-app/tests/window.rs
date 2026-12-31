@@ -50,7 +50,9 @@ fn about_opens_and_closes() {
     let mut window = open("en");
     window.get_by_label("Help").click();
     window.run();
-    window.get_by_label("About Melodia").click();
+    window
+        .get_by_label(&format!("About {}", melodia_app::NAME))
+        .click();
     window.run();
     window.get_by_label("Close").click();
     window.run();
