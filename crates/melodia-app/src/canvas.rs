@@ -47,8 +47,9 @@ impl Canvas {
 
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, text: &Text, pages: &[Page]) {
         egui::CentralPanel::no_frame().show(ui, |ui| {
-            ui.painter()
-                .rect_filled(ui.max_rect(), 0.0, ui.visuals().extreme_bg_color);
+            // Grey in both themes, so that white paper stands out.
+            let desk = Color32::from_gray(if ui.visuals().dark_mode { 32 } else { 208 });
+            ui.painter().rect_filled(ui.max_rect(), 0.0, desk);
             if self.fit_page
                 && let Some(page) = pages.first()
             {
