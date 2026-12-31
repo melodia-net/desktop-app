@@ -99,6 +99,7 @@ impl App {
         if self.tool == tool {
             return;
         }
+        self.finish_typing();
         self.tool = tool;
         self.refusal = None;
         if self.proof.is_some() {
@@ -269,6 +270,7 @@ impl App {
         self.refusal = None;
         self.reveals = true;
         self.score_changed(changed);
+        self.refresh_typing();
     }
 
     /// Notes that the pages no longer show the score as it is.
@@ -321,6 +323,8 @@ impl App {
             } else if self.is_speedy() {
                 let frame = self.speedy.frame();
                 frame.and_then(|frame| ink::line_at(document, pages, frame.place()))
+            } else if self.typing.is_some() {
+                self.typed_place()
             } else if self.is_selecting() {
                 let focus = self.selecting.focus();
                 focus.and_then(|focus| {
@@ -441,6 +445,9 @@ impl App {
 
     /// What to tell someone whose key or click did nothing.
     pub(crate) fn refusal(&self) -> Option<&'static str> {
+        if self.is_no_chord() {
+            return Some("refusal-no-chord");
+        }
         Some(match self.refusal? {
             Refusal::Gone => "refusal-gone",
             Refusal::TooLong => "refusal-too-long",
