@@ -24,6 +24,14 @@ public static extern uint MapVirtualKeyEx(uint code, uint type, System.IntPtr la
 $automation = [System.Windows.Automation.AutomationElement]
 $scope = [System.Windows.Automation.TreeScope]::Descendants
 
+function Show-All($Element) {
+    Write-Host "In $($Element.Current.ControlType.ProgrammaticName) '$($Element.Current.Name)':"
+    $all = [System.Windows.Automation.Condition]::TrueCondition
+    $Element.FindAll($scope, $all) | Select-Object -First 100 | ForEach-Object {
+        Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.AutomationId) '$($_.Current.Name)'"
+    }
+}
+
 # Finds a control by its name, waiting for it to appear.
 function Find-Control([string] $Name, [string] $Type = 'Button') {
     $condition = [System.Windows.Automation.AndCondition]::new(
@@ -35,11 +43,7 @@ function Find-Control([string] $Name, [string] $Type = 'Button') {
         if ($found) { return $found }
         Start-Sleep -Milliseconds 250
     }
-    Write-Host 'What there is:'
-    $all = [System.Windows.Automation.Condition]::TrueCondition
-    $window.FindAll($scope, $all) | ForEach-Object {
-        Write-Host "  $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'"
-    }
+    Show-All $window
     throw "No $Type called '$Name'"
 }
 
@@ -141,10 +145,19 @@ try {
     if (-not $open) { throw 'Ctrl+O opens no dialog' }
     Start-Sleep -Seconds 1
     # Windows gives the field for the name this number in every language.
-    $name = $open.FindFirst($scope, [System.Windows.Automation.AndCondition]::new(
+    $field = [System.Windows.Automation.AndCondition]::new(
         [System.Windows.Automation.PropertyCondition]::new($automation::AutomationIdProperty, '1148'),
         [System.Windows.Automation.PropertyCondition]::new(
-            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
+            $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit))
+    foreach ($try in 1..40) {
+        $name = $open.FindFirst($scope, $field)
+        if ($name) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if (-not $name) {
+        Show-All $open
+        throw 'The dialog has no field for the name'
+    }
     $name.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($score)
     $name.SetFocus()
     Send-Key 0x0D
@@ -154,10 +167,7 @@ try {
         Start-Sleep -Milliseconds 250
     }
     if ($melodia.MainWindowTitle -ne "Été.musicxml - $Title") {
-        Write-Host 'What there is:'
-        $window.FindAll($scope, [System.Windows.Automation.Condition]::TrueCondition) | Select-Object -First 80 | ForEach-Object {
-            Write-Host "  $($_.Current.ControlType.ProgrammaticName) $($_.Current.AutomationId) '$($_.Current.Name)'"
-        }
+        Show-All $window
         throw "The score did not open: '$($melodia.MainWindowTitle)'"
     }
     Write-Host 'A score opens from the dialog'
