@@ -292,6 +292,8 @@ dialog-discard = Don’t save
 dialog-cancel = Cancel
 dialog-apply = Apply
 dialog-close = Close
+dialog-open = Open the copy
+dialog-delete = Delete the copy
 
 document-options = Document Options…
 document-options-title = Document Options
@@ -444,3 +446,8 @@ region-end = Measure { $number } through end of piece
 region-next = Measure { $number } to next change
 
 signature-assign = To write this, hold { $key } and click a measure.
+
+recover-title = Unsaved work from last time
+recover-question = { $app } ended before this score was saved. It kept a copy, with all but perhaps the last few seconds of your changes.
+backup-failed-title = No safety copy of your work
+backup-advice = Save often, because a crash would lose what you did since you last saved.

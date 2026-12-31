@@ -292,6 +292,8 @@ dialog-discard = Ne pas enregistrer
 dialog-cancel = Annuler
 dialog-apply = Appliquer
 dialog-close = Fermer
+dialog-open = Ouvrir la copie
+dialog-delete = Supprimer la copie
 
 document-options = Options du document…
 document-options-title = Options du document
@@ -444,3 +446,8 @@ region-end = De la mesure { $number } à la fin
 region-next = De la mesure { $number } au prochain changement
 
 signature-assign = Pour l’écrire, maintenir { $key } et cliquer sur une mesure.
+
+recover-title = Travail non enregistré de la dernière fois
+recover-question = { $app } s’est arrêté avant l’enregistrement de cette partition. Il en a gardé une copie, sans peut-être vos toutes dernières secondes de travail.
+backup-failed-title = Aucune copie de secours de votre travail
+backup-advice = Enregistrez souvent, car un arrêt imprévu ferait perdre ce que vous avez fait depuis.

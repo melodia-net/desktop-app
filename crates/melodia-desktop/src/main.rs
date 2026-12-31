@@ -3,6 +3,7 @@
 // Without this, Windows opens a console behind the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backups;
 mod files;
 mod finale;
 mod keyboard;
@@ -11,6 +12,9 @@ mod printers;
 
 use eframe::egui;
 use winit::event_loop::EventLoop;
+
+/// The program's name for the system, and for the folder with its data.
+const ID: &str = "net.melodia.Melodia";
 
 /// Where the settings are kept in eframe's storage.
 const SETTINGS: &str = "settings";
@@ -48,7 +52,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(melodia_app::NAME)
-            .with_app_id("net.melodia.Melodia")
+            .with_app_id(ID)
             .with_inner_size([1200.0, 800.0])
             .with_min_inner_size([480.0, 320.0])
             // Until Melodia has an icon, an empty one keeps out egui's.
@@ -63,12 +67,17 @@ fn main() -> eframe::Result {
             let saved = creation
                 .storage
                 .and_then(|storage| storage.get_string(SETTINGS));
+            let folder = eframe::storage_dir(ID);
             let app = melodia_app::App::new(
                 &creation.egui_ctx,
                 melodia_app::Setup {
                     languages: sys_locale::get_locales().collect(),
                     saved,
                     files: Box::new(files::DesktopFiles::new(creation)),
+                    backups: folder.map(|folder| {
+                        let folder = backups::Folder::new(folder.join("recovery"));
+                        Box::new(folder) as Box<dyn melodia_app::Backups>
+                    }),
                     #[cfg(windows)]
                     printers: Some(Box::new(printers::WindowsPrinters::new(creation))),
                     // Linux and macOS come with their own releases.
