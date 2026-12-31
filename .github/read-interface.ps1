@@ -67,7 +67,8 @@ function Send-Key([byte[]] $Codes) {
 
 # A French PC: programs start with its keyboard.
 Set-WinUserLanguageList -LanguageList 'fr-FR', 'en-US' -Force
-$melodia = Start-Process -FilePath $Program -ArgumentList '--interface-proof' -PassThru
+$env:RUST_BACKTRACE = '1'
+$melodia = Start-Process -FilePath $Program -ArgumentList '--interface-proof' -PassThru -RedirectStandardError melodia.log
 try {
     $deadline = (Get-Date).AddSeconds(60)
     while ($melodia.MainWindowTitle -ne $Title) {
@@ -133,5 +134,9 @@ try {
     }
     throw 'Only looking for now'
 } finally {
+    $melodia.Refresh()
+    if ($melodia.HasExited) { Write-Host "Melodia stopped with code $($melodia.ExitCode)" }
+    else { Write-Host "Melodia responds: $($melodia.Responding)" }
+    Get-Content melodia.log | Write-Host
     if (-not $melodia.HasExited) { $melodia.Kill() }
 }
