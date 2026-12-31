@@ -298,10 +298,17 @@ impl App {
                         Err(reason) => self.notice = Some(Notice::Failed { name, reason }),
                     }
                 }
-                Delivery::Saved { name, path, result } => match result {
+                Delivery::Saved {
+                    score,
+                    name,
+                    path,
+                    result,
+                } => match result {
                     Ok(warnings) => {
-                        // An exported score still belongs to its own file.
-                        if file::ending(&name) == save::OWN {
+                        // An exported score still belongs to its own file. A
+                        // score that was opened meanwhile must not take over
+                        // the file of the one before.
+                        if score == self.inbox.score && file::ending(&name) == save::OWN {
                             self.belongs_to(ctx, &name, path);
                         }
                         if !warnings.is_empty() {
@@ -326,6 +333,7 @@ impl App {
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
         self.document = Arc::new(opened.document);
+        self.inbox.score += 1;
         self.belongs_to(ctx, name, path);
         if !opened.warnings.is_empty() {
             self.notice = Some(Notice::Warnings(opened.warnings));

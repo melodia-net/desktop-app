@@ -107,6 +107,8 @@ pub(crate) enum Delivery {
         result: Result<Box<Opened>, Message>,
     },
     Saved {
+        /// The [`Inbox::score`] that was saved.
+        score: u64,
         name: String,
         path: Option<String>,
         /// What did not go into the file.
@@ -120,6 +122,9 @@ pub struct Inbox {
     ctx: egui::Context,
     readers: Arc<[Reader]>,
     sender: Sender<Delivery>,
+    /// Counts the scores that were opened. Whoever saves keeps a copy of the
+    /// inbox, and so of the count at that time.
+    pub(crate) score: u64,
 }
 
 impl Inbox {
@@ -129,6 +134,7 @@ impl Inbox {
             ctx: ctx.clone(),
             readers: readers.into(),
             sender,
+            score: 0,
         };
         (inbox, receiver)
     }
@@ -167,6 +173,7 @@ impl Inbox {
     /// or why it was not.
     pub fn saved(&self, name: &str, path: Option<String>, result: Result<Vec<Message>, Message>) {
         self.send(Delivery::Saved {
+            score: self.score,
             name: name.to_owned(),
             path,
             result,

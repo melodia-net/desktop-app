@@ -2,10 +2,12 @@
 
 mod common;
 
+use std::{cell::RefCell, rc::Rc};
+
 use common::{Disk, setup};
 use egui::{Key, Modifiers, Role};
 use egui_kittest::{Harness, kittest::Queryable};
-use melodia_app::{App, Setup};
+use melodia_app::{App, Files, Inbox, Kind, Setup, Write};
 
 type Window = Harness<'static, Option<App>>;
 
@@ -269,4 +271,61 @@ fn saves_in_its_own_format_and_exports() {
     let options = melodia_formats::MusicXmlOptions::default();
     let import = melodia_formats::read_musicxml(&exported, options).expect("a score");
     assert_eq!(import.document.pieces[0].measures.len(), 4);
+}
+
+/// A disk that is slow to save: it keeps what it was asked for.
+#[derive(Clone, Default)]
+struct SlowDisk {
+    disk: Disk,
+    saves: Rc<RefCell<Vec<(String, Inbox)>>>,
+}
+
+impl Files for SlowDisk {
+    fn choose(&self, kind: &str, extensions: &[&'static str], inbox: Inbox) {
+        self.disk.choose(kind, extensions, inbox);
+    }
+
+    fn load(&self, path: &str, inbox: Inbox) {
+        self.disk.load(path, inbox);
+    }
+
+    fn take_dropped(&self, file: egui::DroppedFileHandle, inbox: Inbox) {
+        self.disk.take_dropped(file, inbox);
+    }
+
+    fn save_as(&self, name: &str, kinds: Vec<Kind>, write: Write, inbox: Inbox) {
+        self.save(&format!("{name}.{}", kinds[0].extension), write, inbox);
+    }
+
+    fn save(&self, path: &str, _write: Write, inbox: Inbox) {
+        self.saves.borrow_mut().push((path.to_owned(), inbox));
+    }
+}
+
+#[test]
+fn a_late_save_leaves_the_next_score_alone() {
+    let slow = SlowDisk::default();
+    let add = |name: &str| {
+        let file = (name.to_owned(), score(4).into_bytes());
+        slow.disk.0.borrow_mut().push(file);
+    };
+    let mut window = open_with(Setup {
+        files: Box::new(slow.clone()),
+        ..setup("en", false)
+    });
+    add("first.musicxml");
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    add("second.musicxml");
+    press(&mut window, Modifiers::COMMAND, Key::O);
+
+    // The first score is only saved now.
+    let (path, inbox) = slow.saves.borrow_mut().remove(0);
+    assert_eq!(path, "first.melodia");
+    inbox.saved(&path, Some(path.clone()), Ok(Vec::new()));
+    window.run();
+
+    // Saving the second one must not replace it.
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert_eq!(slow.saves.borrow()[0].0, "second.melodia");
 }
