@@ -55,6 +55,7 @@ pub(crate) enum Action {
     /// The part that was open before.
     LastPart,
     ManageParts,
+    LinkAgain,
     PageFormat,
     FitMeasures,
     LockSystems,
@@ -186,6 +187,7 @@ impl Action {
             Self::PreviousPart => "part-previous",
             Self::LastPart => "part-last",
             Self::ManageParts => "parts-manage",
+            Self::LinkAgain => "part-link-again",
             Self::PageFormat => "page-format",
             Self::FitMeasures => "layout-fit",
             Self::LockSystems => "layout-lock",

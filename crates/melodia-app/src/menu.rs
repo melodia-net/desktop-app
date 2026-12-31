@@ -82,7 +82,11 @@ impl App {
                 let step = [Action::NextPart, Action::PreviousPart, Action::LastPart];
                 self.items(
                     ui,
-                    &[&[Action::PageFormat], &step, &[Action::ManageParts]],
+                    &[
+                        &[Action::PageFormat],
+                        &step,
+                        &[Action::ManageParts, Action::LinkAgain],
+                    ],
                     &mut chosen,
                 );
             });
@@ -226,6 +230,7 @@ impl App {
             | Action::BlankPages
             | Action::SpaceSystems => self.can_arrange(action),
             Action::LastPart => self.last_layout().is_some(),
+            Action::LinkAgain => !self.moved_in_part().is_empty(),
             Action::Cut
             | Action::Copy
             | Action::Paste

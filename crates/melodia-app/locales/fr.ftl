@@ -331,6 +331,7 @@ part-last = Dernière partie affichée
 part-score = Conducteur
 part-unnamed = Partie sans nom
 parts-manage = Gérer les parties…
+part-link-again = Relier de nouveau les éléments déplacés à la partition
 parts-title = Gérer les parties
 parts-list = Parties
 parts-none = Il n’y a pas encore de parties. « Générer les parties » en crée une pour chaque instrument.

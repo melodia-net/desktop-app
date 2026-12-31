@@ -331,6 +331,7 @@ part-last = Last Viewed Part
 part-score = Score
 part-unnamed = Unnamed part
 parts-manage = Manage Parts…
+part-link-again = Link Moved Items to Score Again
 parts-title = Manage Parts
 parts-list = Parts
 parts-none = There are no parts yet. Generate Parts makes one for each instrument.

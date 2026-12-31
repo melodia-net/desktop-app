@@ -43,10 +43,13 @@ mod tool;
 mod wizard;
 mod writing;
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-    mpsc::Receiver,
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::Receiver,
+    },
 };
 
 use action::Action;
@@ -456,6 +459,12 @@ impl App {
             _ => Pointer::Look,
         };
         let is_placing = self.is_placing();
+        // What a part has in another place than the score.
+        let moved = if self.is_part() {
+            melodia_edit::moved(self.editor.document(), self.layout, None)
+        } else {
+            BTreeSet::new()
+        };
         let (canvas, pages) = if self.in_scroll_view() {
             (&mut self.scroll_view, self.strips.as_slice())
         } else {
@@ -489,6 +498,16 @@ impl App {
             Pointer::Choose if is_placing => Some(&place),
             Pointer::Choose => Some(&choose),
             _ => None,
+        };
+        let with_moves = |pages: &[Page], hovered: Option<canvas::Spot>| {
+            let mut all = ink::of_elements(pages, &moved);
+            all.extend(draw.into_iter().flat_map(|draw| draw(pages, hovered)));
+            all
+        };
+        let draw = if moved.is_empty() {
+            draw
+        } else {
+            Some(&with_moves as &canvas::Draw<'_>)
         };
         if let Some(touch) = canvas.show(ui, &self.text, pages, pointer, heard, draw) {
             self.stay();
@@ -605,6 +624,7 @@ impl App {
                     self.show_layout(last);
                 }
             }
+            Action::LinkAgain => self.link_again(),
             Action::ManageParts if self.proof.is_none() => self.open_parts_dialog(),
             Action::ManageParts => {}
             Action::ExportWord => self.word.is_open = true,

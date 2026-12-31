@@ -51,6 +51,28 @@ struct Picture {
     proof: bool,
 }
 
+/// A quartet with a part in which a few notes were moved.
+fn moved() -> Vec<u8> {
+    use melodia_model::{Element, Handle, Layout, Length, Offset};
+    let options = melodia_formats::MusicXmlOptions::default();
+    let score = common::quartet(60).into_bytes();
+    let score = melodia_formats::read_musicxml(&score, options).expect("a score");
+    let mut document = score.document;
+    let mut part = Layout::new(document.ids.next(), "All players");
+    let offset = Offset {
+        x: Length::ZERO,
+        y: Length::from_evpu(-24),
+    };
+    for (_, _, entry) in document.pieces[0].entries().step_by(3).take(9) {
+        let stem = Element::Stem(entry.id);
+        part.adjustments.set(stem, Handle::End, offset);
+        part.adjustments
+            .set(Element::Beam(entry.id), Handle::Whole, offset);
+    }
+    document.layouts.push(part);
+    melodia_formats::write_melodia(&document, "").expect("a file")
+}
+
 fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     let builder = Harness::builder()
         .with_size(picture.size)
@@ -59,6 +81,10 @@ fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     let disk = common::Disk::default();
     let file = ("Quartet.musicxml".into(), common::quartet(60).into_bytes());
     disk.0.borrow_mut().push(file);
+    if picture.name == "part-moved" {
+        let file = ("Quartet.melodia".into(), moved());
+        disk.0.borrow_mut().push(file);
+    }
     let setup = melodia_app::Setup {
         files: Box::new(disk),
         printers: Some(Box::new(Office)),
@@ -391,6 +417,17 @@ fn pictures() {
         window.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Period);
         window.run();
         window.get_by_label("Violin 1").click();
+    });
+    let moved = Picture {
+        name: "part-moved",
+        ..quartet
+    };
+    take(&moved, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Period);
+        window.run();
+        window.get_by_label("Document").click();
     });
     let print_parts = Picture {
         name: "print-parts",
