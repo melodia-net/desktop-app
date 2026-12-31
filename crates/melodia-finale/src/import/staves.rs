@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use melodia_model::{
-    Alteration, Clef, ClefSign, Fraction, GroupSymbol, Instrument, InstrumentId, Interval,
+    Alteration, Clef, ClefSign, Fraction, GroupSymbol, Instrument, InstrumentId, Interval, Measure,
     MeasureId, Mix, Notation, Piece, Pitch, Sound, Staff, StaffAttributeChanges, StaffGroup,
     StaffId, StaffStyle, StaffStyleId, Step, StyleRegion, Styles, Text, TextContent, TextRun,
 };
@@ -158,9 +158,15 @@ impl Importer<'_> {
         groups.sort_by_key(|&(first, last, _)| (std::cmp::Reverse(last - first), first));
 
         for (first, last, source) in groups {
-            if source.from_measure.is_some() {
-                self.lose(Loss::Group);
-            }
+            let measure = |number: Option<i64>, or: Option<&Measure>| {
+                let index = number.and_then(|number| self.places.get(&number));
+                let found = index.and_then(|&index| piece.measures.get(index));
+                found.or(or).map(|measure| measure.id)
+            };
+            let (start, end) = (piece.measures.first(), piece.measures.last());
+            let measures = measure(source.from_measure, start).zip(measure(source.to_measure, end));
+            let whole = start.zip(end).map(|(start, end)| (start.id, end.id));
+            let measures = measures.filter(|_| measures != whole);
             if source.barlines == "between" || source.barline.is_some() {
                 self.lose(Loss::Barline);
             }
@@ -171,7 +177,7 @@ impl Importer<'_> {
             let instrument = piece.instruments.iter_mut().find(|instrument| {
                 instrument.staves.first() == Some(&top) && instrument.staves.last() == Some(&bottom)
             });
-            if let Some(instrument) = instrument {
+            if let Some(instrument) = instrument.filter(|_| measures.is_none()) {
                 if instrument.name.runs.is_empty() {
                     instrument.name = std::mem::take(&mut name);
                 }
@@ -192,6 +198,7 @@ impl Importer<'_> {
                 joined_barlines: source.barlines == "through",
                 name,
                 short_name,
+                measures,
             });
         }
     }

@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use melodia_model::{
     Anchor, Document, EntryId, Fraction, Ids, InstrumentId, Line, Measure, Mix, Note, NoteId,
-    Passage, Piece,
+    Passage, Piece, Staff,
 };
 
 use crate::find::{self, Slot};
@@ -36,6 +36,10 @@ enum Old {
         piece: usize,
         instrument: usize,
         mix: Mix,
+    },
+    Staves {
+        piece: usize,
+        staves: Vec<Staff>,
     },
 }
 
@@ -87,6 +91,10 @@ impl Old {
                     instrument,
                     mix,
                 }
+            }
+            Self::Staves { piece, mut staves } => {
+                std::mem::swap(&mut document.pieces[piece].staves, &mut staves);
+                Self::Staves { piece, staves }
             }
         }
     }
@@ -212,6 +220,19 @@ impl<'a> Change<'a> {
         Ok(())
     }
 
+    /// The staves of a piece, to change.
+    pub(crate) fn staves(&mut self, piece: usize) -> &mut Vec<Staff> {
+        let is_kept = |old: &Old| matches!(old, Old::Staves { piece: p, .. } if *p == piece);
+        let staves = &mut self.document.pieces[piece].staves;
+        if !self.log.iter().any(is_kept) {
+            self.log.push(Old::Staves {
+                piece,
+                staves: staves.clone(),
+            });
+        }
+        staves
+    }
+
     /// Changes a row of entries as a tree. A row that ends up empty in a second
     /// voice goes away.
     pub(crate) fn entries<T>(
@@ -273,13 +294,17 @@ impl<'a> Change<'a> {
     /// the score is as it was.
     pub(crate) fn finish(mut self) -> Option<(Log, Changed)> {
         self.remove_loose_lines();
+        // Once measures came or went, one may be in the log twice, and only all
+        // steps together lead back.
+        let has_moved = |old: &Old| matches!(old, Old::Measures { .. });
+        let has_moved = self.log.iter().any(has_moved);
         self.log.retain(|old| match old {
+            Old::Measure { .. } if has_moved => true,
             Old::Measure {
                 piece,
                 index,
                 measure,
             } => {
-                // Its index is only right if no measures came or went.
                 let now = self.document.pieces[*piece].measures.get(*index);
                 now != Some(measure)
             }
@@ -290,6 +315,7 @@ impl<'a> Change<'a> {
                 instrument,
                 mix,
             } => self.document.pieces[*piece].instruments[*instrument].mix != *mix,
+            Old::Staves { piece, staves } => self.document.pieces[*piece].staves != *staves,
         });
         if self.log.is_empty() {
             return None;
@@ -305,7 +331,7 @@ impl<'a> Change<'a> {
         for old in &self.log {
             touched.extend(match old {
                 Old::Measure { piece, .. } | Old::Measures { piece, .. } => Some(*piece),
-                Old::Lines { .. } | Old::Mix { .. } => None,
+                Old::Lines { .. } | Old::Staves { .. } | Old::Mix { .. } => None,
             });
         }
         for piece in touched {
@@ -315,7 +341,7 @@ impl<'a> Change<'a> {
                 let measures = match old {
                     Old::Measure { measure, .. } => std::slice::from_ref(&**measure),
                     Old::Measures { measures, .. } => measures.as_slice(),
-                    Old::Lines { .. } | Old::Mix { .. } => continue,
+                    Old::Lines { .. } | Old::Staves { .. } | Old::Mix { .. } => continue,
                 };
                 held.extend(measures.iter().flat_map(entry_ids));
             }
@@ -361,7 +387,7 @@ impl<'a> Change<'a> {
                     }
                     changed.insert(measure.id);
                 }
-                Old::Measures { .. } => return Changed::Everything,
+                Old::Measures { .. } | Old::Staves { .. } => return Changed::Everything,
                 Old::Mix { .. } => {}
                 Old::Lines { piece, lines } => {
                     let now = &self.document.pieces[*piece];

@@ -89,8 +89,6 @@ pub enum Loss {
     StaffSetting,
     /// A staff changes its name partway.
     NameChange,
-    /// A bracket or name that is only for some measures now covers the piece.
-    Group,
     /// An odd note value is printed as the nearest one. It lasts as in Finale.
     Duration,
     /// A tuplet was removed, because its numbers make no sense.

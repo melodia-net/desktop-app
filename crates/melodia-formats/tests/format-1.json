@@ -120,7 +120,11 @@
             "first": 4,
             "last": 5,
             "symbol": "brace",
-            "joined_barlines": true
+            "joined_barlines": true,
+            "measures": [
+              7,
+              8
+            ]
           }
         ],
         "measures": [

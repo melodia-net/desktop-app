@@ -52,6 +52,7 @@ impl Document {
                 joined_barlines: true,
                 name: Text::default(),
                 short_name: Text::default(),
+                measures: None,
             });
         }
         piece.add_measures(ids, measures);

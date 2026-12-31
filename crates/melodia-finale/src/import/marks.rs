@@ -112,8 +112,12 @@ impl Importer<'_> {
                 None
             }
             "manual" | "reference_line" => Some(usual_y + y),
-            "top_note" => notes().map(|(top, _)| top + usual_y + y),
-            "bottom_note" => notes().map(|(_, bottom)| bottom + usual_y + y),
+            // Where there is a rest, they count from the middle line.
+            "top_note" => Some(notes().map_or(-STAFF_HEIGHT / 2, |(top, _)| top) + usual_y + y),
+            "bottom_note" => {
+                let from = notes().map_or(-STAFF_HEIGHT / 2, |(_, bottom)| bottom);
+                Some(from + usual_y + y)
+            }
             "above_staff" if (x, y) != (0, 0) => Some(ABOVE + usual_y + y),
             "above_staff_or_entry" if (x, y) != (0, 0) => {
                 let usual = usual_y + ABOVE;
@@ -301,9 +305,9 @@ impl Importer<'_> {
                     (Some(side), true) => placement(Some(side.as_str())),
                     // A curve that was shaped shows its side.
                     (None, true) if let Some([_, start, _, end]) = source.curve => {
-                        match (start + end).signum() {
-                            1 => Placement::Above,
-                            -1 => Placement::Below,
+                        match (start.signum(), end.signum()) {
+                            (1, 0 | 1) | (0, 1) => Placement::Above,
+                            (-1, 0 | -1) | (0, -1) => Placement::Below,
                             _ => Placement::Auto,
                         }
                     }

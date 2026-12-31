@@ -2,11 +2,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use melodia_model::{
-    AccidentalDisplay, Alteration, Beam, Duration, EntryId, Grace, InstrumentId, MeasureId, Mix,
-    NoteId, Pitch, StemDirection, Tie, Tuplet,
+    AccidentalDisplay, Alteration, Beam, Clef, Duration, EntryId, Fraction, Grace, InstrumentId,
+    KeySignature, MeasureId, Mix, NoteId, Pitch, StaffId, StemDirection, Tie, TimeSignature,
+    Tuplet,
 };
 
-use crate::{Changed, Clip, Corner, Place, Region};
+use crate::{Changed, Clip, Corner, Extent, KeyNotes, Place, Region};
 
 /// A change to a score.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +111,40 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Changes the clef of staves from a moment on. The notes sound as before.
+    SetClef {
+        /// The staves.
+        staves: Vec<StaffId>,
+        /// The measure, and the time in it, where the clef starts.
+        from: (MeasureId, Fraction),
+        /// How far it holds.
+        extent: Extent,
+        /// The clef.
+        clef: Clef,
+    },
+    /// Changes the key of all staves that have none of their own.
+    SetKey {
+        /// The measure where it starts.
+        from: MeasureId,
+        /// How far it holds.
+        extent: Extent,
+        /// The key, as it sounds.
+        key: KeySignature,
+        /// What happens to the notes.
+        notes: KeyNotes,
+    },
+    /// Changes the time signature of the score.
+    SetTime {
+        /// The measure where it starts.
+        from: MeasureId,
+        /// How far it holds.
+        extent: Extent,
+        /// The time signature.
+        time: TimeSignature,
+        /// Puts the barlines where the new time needs them. Without it, every
+        /// measure keeps its notes.
+        rebar: bool,
+    },
     /// Mixes an instrument in another way with the others. Nothing looks
     /// different after that.
     Mix {

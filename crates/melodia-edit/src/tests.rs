@@ -8,6 +8,7 @@ use melodia_model::{
 use super::*;
 
 mod clip;
+mod signatures;
 mod simple;
 mod speedy;
 
@@ -615,12 +616,49 @@ fn random_command(editor: &Editor, dice: &mut Dice) -> Option<Command> {
         measure: piece.measures[dice.roll(piece.measures.len())].id,
         at: eighths(dice).min(Fraction::new(7, 8)),
     };
+    let extents = [
+        Extent::Next,
+        Extent::End,
+        Extent::Measure(region.to.0),
+        Extent::Moment(region.to.0, at.at),
+    ];
+    let extent = dice.pick(&extents)?;
     // Scores would soon be very long.
     let may_grow = piece.measures.len() < 12;
     let clip = Clip::copy(editor.document(), &region)
         .filter(|_| may_grow)
         .map(std::sync::Arc::new);
-    Some(match dice.roll(20) {
+    Some(match dice.roll(23) {
+        20 => Command::SetClef {
+            staves: vec![at.staff],
+            from: (at.measure, at.at),
+            extent,
+            clef: dice.pick(&[Clef::TREBLE, Clef::BASS, Clef::ALTO])?,
+        },
+        21 => Command::SetKey {
+            from: measure,
+            extent,
+            key: KeySignature {
+                fifths: [-4, -1, 0, 2, 5][dice.roll(5)],
+                mode: Mode::Major,
+            },
+            notes: dice.pick(&[
+                KeyNotes::Transpose { up: true },
+                KeyNotes::Transpose { up: false },
+                KeyNotes::Keep,
+                KeyNotes::Respell,
+                KeyNotes::KeepLines,
+            ])?,
+        },
+        22 => Command::SetTime {
+            from: measure,
+            extent,
+            time: TimeSignature::new(
+                2 + u16::from(dice.roll(4) > 0) + u16::from(dice.roll(3) > 0),
+                Quarter,
+            ),
+            rebar: true,
+        },
         16 | 17 => Command::Paste { clip: clip?, at },
         18 => Command::InsertClip { clip: clip?, at },
         19 => Command::Clear(region),

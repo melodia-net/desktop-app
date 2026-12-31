@@ -206,8 +206,7 @@ impl Writer<'_> {
         // group here, since every program draws it by itself.
         let groups: Vec<_> = self
             .piece
-            .groups
-            .iter()
+            .groups_at(0)
             .filter_map(|group| {
                 let (first, last) = (owner(group.first)?, owner(group.last)?);
                 let is_own = first == last && instruments[first].staves.len() > 1;
