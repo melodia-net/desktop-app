@@ -11,8 +11,10 @@ use skrifa::{FontRef, MetadataProvider};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum FontId {
-    /// Music symbols.
+    /// Music symbols, for a page with weight.
     Bravura,
+    /// Music symbols as in Finale.
+    FinaleMaestro,
     Serif,
     SerifItalic,
     SerifBold,
@@ -21,13 +23,23 @@ pub enum FontId {
 
 impl FontId {
     /// All fonts.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Bravura,
+        Self::FinaleMaestro,
         Self::Serif,
         Self::SerifItalic,
         Self::SerifBold,
         Self::SerifBoldItalic,
     ];
+
+    /// The music font with a name, or the one that looks most like it.
+    #[must_use]
+    pub fn music(name: &str) -> Self {
+        match name {
+            "Finale Maestro" | "Finale Engraver" | "Finale Legacy" => Self::FinaleMaestro,
+            _ => Self::Bravura,
+        }
+    }
 
     /// The text font in a style.
     #[must_use]
@@ -43,6 +55,7 @@ impl FontId {
     const fn data(self) -> &'static [u8] {
         match self {
             Self::Bravura => include_bytes!("../fonts/bravura/Bravura.otf"),
+            Self::FinaleMaestro => include_bytes!("../fonts/finale-maestro/FinaleMaestro.otf"),
             Self::Serif => include_bytes!("../fonts/libertinus/LibertinusSerif-Regular.otf"),
             Self::SerifItalic => include_bytes!("../fonts/libertinus/LibertinusSerif-Italic.otf"),
             Self::SerifBold => include_bytes!("../fonts/libertinus/LibertinusSerif-Bold.otf"),
@@ -129,7 +142,7 @@ impl Font {
     /// One of the fonts that come with Melodia.
     #[must_use]
     pub fn get(id: FontId) -> &'static Self {
-        static FONTS: [OnceLock<Font>; 5] = [const { OnceLock::new() }; 5];
+        static FONTS: [OnceLock<Font>; 6] = [const { OnceLock::new() }; 6];
         FONTS[id as usize].get_or_init(|| Self::load(id))
     }
 
@@ -137,7 +150,7 @@ impl Font {
         let data = id.data();
         let font = FontRef::new(data).expect("built-in font");
         let metrics = font.metrics(Size::unscaled(), LocationRef::default());
-        Self {
+        let mut loaded = Self {
             data,
             shaping: harfrust::Font::new(data, 0).expect("built-in font"),
             units_per_em: i32::from(metrics.units_per_em),
@@ -145,12 +158,46 @@ impl Font {
             descent: -whole(metrics.descent),
             glyphs: Mutex::default(),
             bounds: Mutex::default(),
-            anchors: if id == FontId::Bravura {
-                read_anchors(i32::from(metrics.units_per_em))
-            } else {
-                HashMap::new()
-            },
+            anchors: HashMap::new(),
+        };
+        loaded.anchors = match id {
+            FontId::Bravura => read_anchors(loaded.units_per_em),
+            FontId::FinaleMaestro => loaded.find_anchors(),
+            _ => HashMap::new(),
+        };
+        loaded
+    }
+
+    /// Finds where stems meet noteheads from the shapes, for a font that does
+    /// not tell: at the outermost points on both sides.
+    fn find_anchors(&self) -> HashMap<(char, Anchor), (i32, i32)> {
+        let mut anchors = HashMap::new();
+        for symbol in NOTEHEADS.filter_map(char::from_u32) {
+            let Some(glyph) = self.glyph(symbol) else {
+                continue;
+            };
+            let outline = self.outline(glyph.id);
+            let ends = outline
+                .elements()
+                .iter()
+                .filter_map(|part| part.end_point());
+            let ends: Vec<_> = ends.collect();
+            let right = ends.iter().max_by(|a, b| a.x.total_cmp(&b.x));
+            let left = ends.iter().min_by(|a, b| a.x.total_cmp(&b.x));
+            #[expect(clippy::cast_possible_truncation, reason = "font units are small")]
+            let whole = |point: &kurbo::Point| (point.x.round() as i32, point.y.round() as i32);
+            if let (Some(left), Some(right)) = (left, right) {
+                anchors.insert((symbol, Anchor::StemUp), whole(right));
+                anchors.insert((symbol, Anchor::StemDown), whole(left));
+            }
         }
+        // The slash through a flag is a line of our own, so it can be the same.
+        let slashes = read_anchors(self.units_per_em).into_iter();
+        anchors
+            .extend(slashes.filter(|((_, anchor), _)| {
+                matches!(anchor, Anchor::SlashStart | Anchor::SlashEnd)
+            }));
+        anchors
     }
 
     /// The font file.
@@ -272,6 +319,9 @@ impl Font {
     }
 }
 
+/// The noteheads in SMuFL, the standard for music fonts.
+const NOTEHEADS: std::ops::RangeInclusive<u32> = 0xE0A0..=0xE0FF;
+
 /// Font files store whole numbers, though the library returns decimals.
 #[expect(clippy::cast_possible_truncation, reason = "font units are small")]
 fn whole(value: f32) -> i32 {
@@ -357,5 +407,21 @@ mod tests {
             let font = Font::get(id);
             assert!(font.ascent() > 0 && font.descent() > 0, "{id:?}");
         }
+    }
+
+    #[test]
+    fn stems_meet_the_noteheads_of_a_font_without_a_table() {
+        let font = Font::get(FontId::FinaleMaestro);
+        let head = font.glyph(smufl::NOTEHEAD_BLACK).unwrap();
+        let up = font.anchor(smufl::NOTEHEAD_BLACK, Anchor::StemUp).unwrap();
+        let down = font.anchor(smufl::NOTEHEAD_BLACK, Anchor::StemDown);
+        let down = down.unwrap();
+        assert!((up.0 - head.bounds.right).abs() <= 1 && up.1 > 0, "{up:?}");
+        assert!(
+            (down.0 - head.bounds.left).abs() <= 1 && down.1 < 0,
+            "{down:?}"
+        );
+        assert_eq!(FontId::music("Finale Maestro"), FontId::FinaleMaestro);
+        assert_eq!(FontId::music("Unknown"), FontId::Bravura);
     }
 }

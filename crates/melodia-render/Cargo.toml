@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+image-webp.workspace = true
 krilla.workspace = true
 kurbo.workspace = true
 melodia-engrave.workspace = true

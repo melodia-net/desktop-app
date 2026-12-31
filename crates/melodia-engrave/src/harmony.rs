@@ -3,9 +3,9 @@
 use melodia_model::{
     Alteration, ChordNote, ChordSymbol, Element, Interval, Length, Pitch, TextLook,
 };
-use melodia_text::{FontId, smufl};
+use melodia_text::smufl;
 
-use crate::ink::{Rect, Run, sp, text_box};
+use crate::ink::{Rect, Run, font_for, sp, text_box};
 use crate::system::{Score, System};
 use crate::{Point, words};
 
@@ -99,7 +99,7 @@ fn add_note(note: ChordNote, transposition: Interval, look: &TextLook, runs: &mu
 
 fn accidental(symbol: char, look: &TextLook) -> Run {
     Run {
-        font: FontId::Bravura,
+        font: font_for(symbol),
         size: look.size,
         text: symbol.to_string(),
     }

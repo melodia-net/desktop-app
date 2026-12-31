@@ -10,6 +10,9 @@ use egui::{
 /// Smallest height of anything that can be clicked.
 const CONTROL_HEIGHT: f32 = 26.0;
 
+/// The line that follows the music. It lets the notes under it show.
+pub(crate) const CURSOR: Color32 = Color32::from_rgba_premultiplied(15, 66, 128, 128);
+
 pub(crate) fn apply(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
     let inter = FontData::from_static(include_bytes!("../fonts/Inter.ttf"));

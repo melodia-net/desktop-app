@@ -7,9 +7,11 @@ use melodia_model::{
 use melodia_text::Font;
 
 use crate::bar::Context;
-use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box};
+use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box, with_music_font};
 use crate::system::{Score, System};
-use crate::{Instruction, MeasureArea, Page, Point, directions, marks, strokes, words};
+use crate::{
+    Instruction, MeasureArea, Page, Point, StaffArea, crossing, directions, marks, strokes, words,
+};
 
 /// Lays out the full score of a document.
 #[must_use]
@@ -23,13 +25,21 @@ pub fn layout(document: &Document) -> Vec<Page> {
 /// Lays out one of the layouts of a document: the score or a linked part.
 #[must_use]
 pub fn layout_of(document: &Document, layout: &Layout) -> Vec<Page> {
+    with_music_font(&document.styles.music_font, || pages_of(document, layout))
+}
+
+fn pages_of(document: &Document, layout: &Layout) -> Vec<Page> {
     let paper = Paper {
         format: &layout.page,
         first_number: layout.first_page_number,
-        footers: (
-            texts_height(document, layout, 1, true),
-            texts_height(document, layout, 2, true),
-        ),
+        footers: if has_places(layout) {
+            (Length::ZERO, Length::ZERO)
+        } else {
+            (
+                texts_height(document, layout, 1, true),
+                texts_height(document, layout, 2, true),
+            )
+        },
     };
     let mut blocks = Vec::new();
     for piece in &document.pieces {
@@ -113,11 +123,11 @@ impl Paper<'_> {
 /// The size of the music in a system. Music is laid out at full size, so its
 /// room is larger than the page by as much as the music is smaller.
 #[derive(Clone, Copy)]
-struct Size(u16);
+pub(crate) struct Size(pub(crate) u16);
 
 impl Size {
     /// A length in the music as it is on the paper.
-    fn on_paper(self, length: Length) -> Length {
+    pub(crate) fn on_paper(self, length: Length) -> Length {
         length.scale(i32::from(self.0), 100)
     }
 
@@ -128,16 +138,16 @@ impl Size {
 }
 
 /// A system that is ready to be put on a page. All lengths are on the paper.
-struct Block {
-    instructions: Vec<Instruction>,
-    measures: Vec<MeasureArea>,
+pub(crate) struct Block {
+    pub(crate) instructions: Vec<Instruction>,
+    pub(crate) measures: Vec<MeasureArea>,
     indent: Length,
     /// How far it reaches above its first staff line.
-    rise: Length,
+    pub(crate) rise: Length,
     /// The distance from its first line to its last.
-    height: Length,
+    pub(crate) height: Length,
     /// How far it reaches below its last staff line.
-    fall: Length,
+    pub(crate) fall: Length,
     /// The least distance from the last line of the system before.
     gap: Length,
     /// How much closer it can come where a page is full.
@@ -177,19 +187,8 @@ impl Sheet {
             let x = margins.left + block.indent;
             let items = block.instructions.into_iter();
             instructions.extend(items.map(|item| item.moved(x, y)));
-            measures.extend(block.measures.into_iter().map(|area| {
-                let place = |point: Point| Point {
-                    x: x + point.x,
-                    y: y + point.y,
-                };
-                let moments = area.moments.iter().map(|&(time, at)| (time, x + at));
-                MeasureArea {
-                    moments: moments.collect(),
-                    top_left: place(area.top_left),
-                    bottom_right: place(area.bottom_right),
-                    ..area
-                }
-            }));
+            let areas = block.measures.into_iter();
+            measures.extend(areas.map(|area| area.moved(x, y)));
             y += block.height;
         }
         (instructions, measures)
@@ -330,16 +329,8 @@ fn add_piece(score: &Score<'_>, paper: &Paper<'_>, blocks: &mut Vec<Block>) {
         let left = hand_set(settings.and_then(|own| own.indent_left)).unwrap_or(usual);
         let right = hand_set(settings.and_then(|own| own.indent_right)).unwrap_or_default();
         let width = size.in_music(paper.width()) - left - right;
-        let mut system = score.system(measures, width.max(sp(1000)));
-        marks::draw(score, &mut system);
-        let floating = directions::draw_on_staves(score, &mut system);
-        directions::draw_above_system(score, &mut system);
-        place_staves(score, &mut system, size);
-        directions::draw_floating(&mut system, floating);
-        strokes::draw_rolls(score, &mut system);
-        score.draw_frame(&mut system);
-
-        let (mut block, above, below) = finish_system(score, system, size);
+        let system = score.system(measures, width.max(sp(1000)));
+        let (mut block, above, below) = draw_system(score, system, size);
         block.indent = size.on_paper(left);
         let touching = before.map_or(Length::ZERO, |before| Profile::touching(&before, &above));
         let clear = touching + engraving.clearance * 3;
@@ -354,6 +345,23 @@ fn add_piece(score: &Score<'_>, paper: &Paper<'_>, blocks: &mut Vec<Block>) {
         blocks.push(block);
         before = Some(below);
     }
+}
+
+/// Draws everything in a system, from the notes outwards.
+pub(crate) fn draw_system<'a>(
+    score: &Score<'a>,
+    mut system: System<'a>,
+    size: Size,
+) -> (Block, Profile, Profile) {
+    marks::draw(score, &mut system);
+    let floating = directions::draw_on_staves(score, &mut system);
+    directions::draw_above_system(score, &mut system);
+    place_staves(score, &mut system, size);
+    crossing::draw(score, &mut system);
+    directions::draw_floating(&mut system, floating);
+    strokes::draw_rolls(score, &mut system);
+    score.draw_frame(&mut system);
+    finish_system(score, system, size)
 }
 
 /// Gives each staff its height: the usual distance, or more where notes would
@@ -375,7 +383,8 @@ fn place_staves(score: &Score<'_>, system: &mut System<'_>, size: Size) {
             engraving.instrument_distance
         };
         let touching = Profile::touching(&before.below, &own.above) + engraving.clearance;
-        let automatic = before.top + usual.max(touching);
+        let shared = crossing::room(score, system, index);
+        let automatic = before.top + usual.max(touching).max(shared);
         let wanted = settings.and_then(|settings| settings.staves.get(&own.id)?.distance);
         system.staves[index].top = wanted.map_or(automatic, |wanted| size.in_music(wanted));
     }
@@ -388,6 +397,12 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
     let piece = score.context.piece;
     let height = system.staves.last().map_or(Length::ZERO, |staff| staff.top) + STAFF_HEIGHT;
     let mut measures = Vec::new();
+    let staves = system.staves.iter().map(|staff| StaffArea {
+        staff: staff.id,
+        top: size.on_paper(staff.top),
+        space: size.on_paper(sp(100)),
+    });
+    let staves: Vec<StaffArea> = staves.collect();
     let mut left = Length::ZERO;
     for (measure, &end) in system.measures.clone().zip(&system.ends) {
         let starts = &score.context.starts;
@@ -409,6 +424,7 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
                 x: size.on_paper(end),
                 y: size.on_paper(height),
             },
+            staves: staves.clone(),
         });
         left = end;
     }
@@ -482,6 +498,13 @@ fn text_look(document: &Document, layout: &Layout, text: &PageText) -> TextLook 
 }
 
 /// How much of a page the texts at the top or bottom take, inside the margins.
+/// Whether systems were given their places by hand or by Finale. Those take texts
+/// at the foot of the page into account, or are meant to overlap them.
+fn has_places(layout: &Layout) -> bool {
+    let systems = layout.pieces.values().flat_map(|own| own.systems.values());
+    systems.into_iter().any(|own| own.distance.is_some())
+}
+
 fn texts_height(document: &Document, layout: &Layout, page: u32, bottom: bool) -> Length {
     let texts = layout.texts.iter().filter(|text| {
         let inwards = if bottom {

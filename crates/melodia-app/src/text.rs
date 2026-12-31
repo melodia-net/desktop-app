@@ -66,7 +66,9 @@ impl Text {
 
     /// The text for a key.
     pub(crate) fn get(&self, key: &str) -> String {
-        self.format(key, None)
+        let mut values = FluentArgs::new();
+        values.set("app", crate::NAME);
+        self.format(key, Some(&values))
     }
 
     /// The text for a key, with values filled in.

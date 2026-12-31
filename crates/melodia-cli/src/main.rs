@@ -16,15 +16,18 @@ use melodia_model::Document;
 const HELP: &str = "\
 Usage:
   melodia-cli convert SCORE FILE     Turn a score into .pdf, .svg, .png,
-                                     .musicxml, .mxl or .melodia
-      --dpi NUMBER                   Pixels in an inch for .png, 300 if left out
+                                     .webp, .musicxml, .mxl or .melodia
+      --dpi NUMBER                   Pixels in an inch for .png and .webp,
+                                     300 if left out
+      --music-font NAME              'Finale Maestro' or 'Bravura', instead of the
+                                     font of the score
       --new-breaks                   Find new line and page breaks instead of
                                      keeping those of the score
   melodia-cli sound SCORE FILE.wav   Play a score into a sound file
   melodia-cli inspect FILE...        Tell what is in Finale files, and what is left out
 
-A score is a Melodia, MusicXML or Finale file. A .svg or .png file holds one
-page, so a longer score gives numbered files.";
+A score is a Melodia, MusicXML or Finale file. A .svg, .png or .webp file
+holds one page, so a longer score gives numbered files.";
 
 /// The instruments that come with Melodia.
 static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");

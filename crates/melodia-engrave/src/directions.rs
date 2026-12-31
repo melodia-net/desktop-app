@@ -3,13 +3,16 @@
 
 use melodia_model::{
     Anchor, Dynamic, Element, ExpressionKind, Fraction, Length, Line, LineKind, LineStyle,
-    Metronome, NavigationKind, NoteValue, PedalStyle, Placement, Scope, Segment, StaffId, Tempo,
-    Text, TextLook, Until,
+    Metronome, NavigationKind, NoteValue, Offset, PedalStyle, Placement, Scope, Segment, StaffId,
+    Tempo, Text, TextLook, Until,
 };
-use melodia_text::{FontId, smufl};
+use melodia_text::smufl;
 
 use crate::bar::PlacedLine;
-use crate::ink::{Ink, Rect, Run, STAFF_HEIGHT, sp, symbol_advance, symbol_box, text_box};
+use crate::curve::ByHand;
+use crate::ink::{
+    Ink, Rect, Run, STAFF_HEIGHT, font_for, sp, symbol_advance, symbol_box, text_box,
+};
 use crate::marks::rest_on;
 use crate::strokes::wave;
 use crate::system::{Score, System};
@@ -380,6 +383,15 @@ fn hairpin(
             right = right.min(item.from - gap);
         }
     }
+    let by_hand = ByHand::new(
+        &score.context,
+        Element::Line(line.id, stretch.segment()),
+        true,
+    );
+    // Its height is common to both ends.
+    let along = |by: Option<Offset>| by.unwrap_or_default().x;
+    left += along(by_hand.start);
+    right += along(by_hand.end);
     let right = right.max(left + sp(120));
     let full = engraving.hairpin_opening;
     // A hairpin that goes on in the next line does not close or open fully.
@@ -1019,7 +1031,7 @@ fn metronome_note(metronome: Metronome, size: Length) -> Run {
     let mut text = note.to_string();
     text.extend(std::iter::repeat_n(smufl::MET_AUGMENTATION_DOT, dots));
     Run {
-        font: FontId::Bravura,
+        font: font_for(note),
         size,
         text,
     }

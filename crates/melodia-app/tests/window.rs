@@ -2,13 +2,15 @@
 
 mod common;
 
+use std::{cell::RefCell, rc::Rc};
+
 use common::{Disk, setup};
 use egui::{Key, Modifiers, Role};
 use egui_kittest::{
     Harness,
     kittest::{NodeT as _, Queryable},
 };
-use melodia_app::{App, Setup};
+use melodia_app::{App, Files, Inbox, Kind, Setup, Write};
 
 type Window = Harness<'static, Option<App>>;
 
@@ -58,7 +60,10 @@ fn score(measures: usize) -> String {
 
 fn open_disk(language: &str, files: &[(&'static str, String)]) -> (Window, Disk) {
     let disk = Disk::default();
-    disk.0.borrow_mut().extend_from_slice(files);
+    for (name, contents) in files {
+        let contents = contents.clone().into_bytes();
+        disk.0.borrow_mut().push(((*name).to_owned(), contents));
+    }
     let window = open_with(Setup {
         files: Box::new(disk.clone()),
         ..setup(language, false)
@@ -239,6 +244,96 @@ fn asks_for_a_zoom() {
 }
 
 #[test]
+fn saves_in_its_own_format_and_exports() {
+    let (mut window, disk) = open_disk("en", &[("song.musicxml", score(4))]);
+    let names = |disk: &Disk| -> Vec<String> {
+        let files = disk.0.borrow();
+        files.iter().map(|(name, _)| name.clone()).collect()
+    };
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    // The original is left alone, because it may hold more than was read.
+    let original = disk.0.borrow()[0].1.clone();
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert_eq!(names(&disk), ["song.musicxml", "song.melodia"]);
+    assert_eq!(disk.0.borrow()[0].1, original);
+
+    // From now on, saving goes to the new file.
+    let saved = disk.0.borrow_mut().pop().expect("the saved file").1;
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert_eq!(names(&disk), ["song.musicxml", "song.melodia"]);
+    assert_eq!(disk.0.borrow()[1].1, saved, "the same score, the same file");
+
+    // It opens again, and holds the music.
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    assert!(window.query_by_label("This file did not open").is_none());
+    click(&mut window, "File");
+    window.get_by_label_contains("Export as MusicXML").click();
+    window.run();
+    assert_eq!(names(&disk)[2], "song.mxl");
+    let exported = disk.0.borrow()[2].1.clone();
+    let options = melodia_formats::MusicXmlOptions::default();
+    let import = melodia_formats::read_musicxml(&exported, options).expect("a score");
+    assert_eq!(import.document.pieces[0].measures.len(), 4);
+}
+
+/// A disk that is slow to save: it keeps what it was asked for.
+#[derive(Clone, Default)]
+struct SlowDisk {
+    disk: Disk,
+    saves: Rc<RefCell<Vec<(String, Inbox)>>>,
+}
+
+impl Files for SlowDisk {
+    fn choose(&self, kind: &str, extensions: &[&'static str], inbox: Inbox) {
+        self.disk.choose(kind, extensions, inbox);
+    }
+
+    fn load(&self, path: &str, inbox: Inbox) {
+        self.disk.load(path, inbox);
+    }
+
+    fn take_dropped(&self, file: egui::DroppedFileHandle, inbox: Inbox) {
+        self.disk.take_dropped(file, inbox);
+    }
+
+    fn save_as(&self, name: &str, kinds: Vec<Kind>, write: Write, inbox: Inbox) {
+        self.save(&format!("{name}.{}", kinds[0].extension), write, inbox);
+    }
+
+    fn save(&self, path: &str, _write: Write, inbox: Inbox) {
+        self.saves.borrow_mut().push((path.to_owned(), inbox));
+    }
+}
+
+#[test]
+fn a_late_save_leaves_the_next_score_alone() {
+    let slow = SlowDisk::default();
+    let add = |name: &str| {
+        let file = (name.to_owned(), score(4).into_bytes());
+        slow.disk.0.borrow_mut().push(file);
+    };
+    let mut window = open_with(Setup {
+        files: Box::new(slow.clone()),
+        ..setup("en", false)
+    });
+    add("first.musicxml");
+    press(&mut window, Modifiers::COMMAND, Key::O);
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    add("second.musicxml");
+    press(&mut window, Modifiers::COMMAND, Key::O);
+
+    // The first score is only saved now.
+    let (path, inbox) = slow.saves.borrow_mut().remove(0);
+    assert_eq!(path, "first.melodia");
+    inbox.saved(&path, Some(path.clone()), Ok(Vec::new()));
+    window.run();
+
+    // Saving the second one must not replace it.
+    press(&mut window, Modifiers::COMMAND, Key::S);
+    assert_eq!(slow.saves.borrow()[0].0, "second.melodia");
+}
+
+#[test]
 fn a_test_build_shows_its_number() {
     let window = open_with(Setup {
         test_build: Some("42"),
@@ -250,7 +345,9 @@ fn a_test_build_shows_its_number() {
 fn open_with_sounds(language: &str, measures: usize) -> Window {
     static SOUNDS: &[u8] = include_bytes!("../../melodia-audio/sounds/MuseScore_General_Lite.sf3");
     let disk = Disk::default();
-    disk.0.borrow_mut().push(("a.musicxml", score(measures)));
+    disk.0
+        .borrow_mut()
+        .push(("a.musicxml".to_owned(), score(measures).into_bytes()));
     let mut window = open_with(Setup {
         files: Box::new(disk),
         sounds: Some(SOUNDS),
@@ -286,6 +383,29 @@ fn the_music_starts_from_a_chosen_measure() {
     window.run();
     click(&mut window, "Back to the start");
     assert_eq!(field(&window).as_deref(), Some("1"));
+}
+
+#[test]
+fn the_score_goes_where_the_music_is() {
+    let mut window = open_with_sounds("en", 200);
+    let go_to = |window: &mut Window, measure| {
+        window.get_by_role(Role::SpinButton).click();
+        window.run();
+        type_over(window, measure);
+        press(window, Modifiers::NONE, Key::Enter);
+        window.run();
+    };
+    let place = |window: &Window, page| window.get_by_label(page).rect().min;
+    let start = place(&window, "Page 1 of 2");
+    go_to(&mut window, "200");
+    assert_eq!(place(&window, "Page 2 of 2"), start);
+    // Someone may look elsewhere while the music stands still.
+    press(&mut window, Modifiers::COMMAND, Key::Home);
+    assert_eq!(place(&window, "Page 1 of 2"), start);
+    go_to(&mut window, "199");
+    assert_eq!(place(&window, "Page 2 of 2"), start);
+    click(&mut window, "Back to the start");
+    assert_eq!(place(&window, "Page 1 of 2"), start);
 }
 
 /// Without a sound card the music stops again, and a message says why.

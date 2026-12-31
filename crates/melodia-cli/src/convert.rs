@@ -13,10 +13,12 @@ const SOFTWARE: &str = concat!("melodia-cli ", env!("CARGO_PKG_VERSION"));
 pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
     let mut paths: Vec<&Path> = Vec::new();
     let mut keep_breaks = true;
+    let mut music_font = None;
     let mut image = ImageOptions::default();
     let mut rest = arguments.iter();
     while let Some(&argument) = rest.next() {
         match argument {
+            "--music-font" => music_font = Some(rest.next().ok_or("--music-font needs a name")?),
             "--new-breaks" => keep_breaks = false,
             "--dpi" => {
                 let number = rest.next().and_then(|number| number.parse().ok());
@@ -29,7 +31,10 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
     let &[score, file] = paths.as_slice() else {
         return Err("Name a score and the file to draw it in".into());
     };
-    let document = crate::read(score, keep_breaks)?;
+    let mut document = crate::read(score, keep_breaks)?;
+    if let Some(&font) = music_font {
+        font.clone_into(&mut document.styles.music_font);
+    }
     let kind = file.extension().and_then(OsStr::to_str).unwrap_or_default();
     let kind = kind.to_ascii_lowercase();
     if ["musicxml", "mxl"].contains(&kind.as_str()) {
@@ -58,9 +63,15 @@ pub(crate) fn run(arguments: &[&str]) -> Result<(), Box<dyn Error>> {
                 std::fs::write(file, melodia_render::png(page, &image)?)?;
             }
         }
+        "webp" => {
+            for (index, page) in pages.iter().enumerate() {
+                let file = numbered(file, index, pages.len());
+                std::fs::write(file, melodia_render::webp(page, &image)?)?;
+            }
+        }
         _ => {
             return Err(
-                "The file must end in .pdf, .svg, .png, .musicxml, .mxl or .melodia".into(),
+                "The file must end in .pdf, .svg, .png, .webp, .musicxml, .mxl or .melodia".into(),
             );
         }
     }
