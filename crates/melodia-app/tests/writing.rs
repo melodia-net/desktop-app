@@ -260,7 +260,8 @@ fn asks_before_work_is_lost() {
         .iter()
         .map(|(_, file)| music(&read_melodia(file).unwrap()))
         .collect();
-    assert_eq!(all, ["D5:q"]);
+    // One score with a D, and 31 measures after it.
+    assert_eq!(all, [format!("D5:q{}", " | ".repeat(31))]);
 }
 
 /// Drags with the main button held.
