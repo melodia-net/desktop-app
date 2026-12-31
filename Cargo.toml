@@ -15,18 +15,23 @@ publish = false
 melodia-app = { path = "crates/melodia-app" }
 melodia-engrave = { path = "crates/melodia-engrave" }
 melodia-model = { path = "crates/melodia-model" }
+melodia-play = { path = "crates/melodia-play" }
 
 console_error_panic_hook = "0.1"
+cpal = { version = "0.18.2", features = ["wasm-bindgen"] }
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard"] }
 egui = { version = "0.38.1", features = ["default_fonts"] }
 egui_kittest = "0.38.1"
 fluent-bundle = "0.16"
+lewton = "0.10.2"
+rtrb = "0.4.1"
 roxmltree = "0.21.3"
 sys-locale = "0.3"
 unic-langid = "0.9"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 web-sys = "0.3"
+web-time = "1.1"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 
 [workspace.lints.rust]
@@ -44,3 +49,10 @@ unwrap_used = "warn"
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Without this, unpacking and playing sounds is too slow in everyday builds.
+[profile.dev.package.lewton]
+opt-level = 3
+
+[profile.dev.package.melodia-audio]
+opt-level = 3
