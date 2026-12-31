@@ -187,6 +187,13 @@ impl Playback {
         Ok(())
     }
 
+    /// Stops the music, keeps its place and lets go of the sound card. Some
+    /// sound cards serve only one at a time.
+    pub fn leave(&mut self) {
+        self.stop();
+        self.close();
+    }
+
     fn close(&mut self) {
         self.output = None;
         self.loaded = false;

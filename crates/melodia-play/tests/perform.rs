@@ -7,7 +7,7 @@ use melodia_model::{
     Expression, ExpressionKind, Fraction, Grace, Line, LineKind, LineStyle, Note, NoteValue,
     PedalStyle, Pitch, Placement, Scope, Sound, Step, Text, Tie, Tremolo,
 };
-use melodia_play::{Event, Performance, perform};
+use melodia_play::{Event, Performance, perform, try_notes};
 
 /// A piece for one instrument at 120 quarter notes a minute, so that a quarter
 /// note takes 500 milliseconds.
@@ -416,6 +416,29 @@ fn drums_play_their_own_keys_and_cues_are_silent() {
     });
     let keys: Vec<u8> = score.notes().iter().map(|note| note.0).collect();
     assert_eq!(keys, [38, 56]);
+}
+
+#[test]
+fn notes_can_be_tried_on_their_own() {
+    let mut score = Score::new(1);
+    score.add(0, 0, Step::C, NoteValue::Quarter, |_| {});
+    let piece = &mut score.0.pieces[0];
+    let staff = piece.staves[0].id;
+    let entries = &piece.measures[0].music[&staff].layers[0].first;
+    let mut notes = vec![entries[0].notes[0].clone(); 2];
+    notes[1].pitch.step = Step::E;
+    let keys = |piece: &melodia_model::Piece, notes: &[melodia_model::Note]| {
+        let performance = try_notes(piece, staff, notes);
+        let events = performance.events().iter();
+        let keys = events.filter_map(|event| match event.event {
+            Event::NoteOn { key, .. } => Some(key),
+            _ => None,
+        });
+        (performance.parts()[0].sound.bank, keys.collect::<Vec<u8>>())
+    };
+    assert_eq!(keys(piece, &notes), (0, vec![72, 76]));
+    piece.instruments[0].sound = Sound::Percussion;
+    assert_eq!(keys(piece, &notes[..1]), (128, vec![38]));
 }
 
 #[test]
