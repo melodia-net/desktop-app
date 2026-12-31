@@ -36,7 +36,8 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-finale` | Reads `.musx` and `.mus`. The only place with C++ |
 | `melodia-app` | Tools, palettes, dialogs, shortcuts and settings, shared by desktop and web |
 | `melodia-desktop`, `melodia-web` | Thin programs for each platform |
-| `melodia-cli` | Batch convert, print and check. Also used by the tests |
+| `melodia-cli` | Batch convert, print, check and play into sound files. Also used by the tests |
+| `melodia-delay` | A separate small program that measures the delay from a key to its sound on a real computer |
 
 The model must support these from its first version, because they are the hardest to add later: several pieces in one document, styles shared between separate files, linked parts, four layers with two voices each, staff styles by region, and hand-made offsets that survive a new layout.
 
