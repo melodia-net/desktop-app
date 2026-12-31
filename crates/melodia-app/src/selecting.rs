@@ -169,7 +169,7 @@ fn meaning(key: Key, physical: Option<Key>, modifiers: egui::Modifiers) -> Optio
 impl App {
     /// Whether keys and clicks select.
     pub(crate) fn is_selecting(&self) -> bool {
-        self.tool == Tool::Selection && self.proof.is_none()
+        (self.tool == Tool::Selection && self.proof.is_none()) || self.is_signing()
     }
 
     fn select(&mut self, selection: Option<Selection>) {
@@ -180,6 +180,10 @@ impl App {
     pub(crate) fn press_selected(&mut self, ctx: &Context, press: Press) {
         match press {
             Press::Escape => self.select(None),
+            // Someone who deletes in these tools means the clef, not the music.
+            Press::Run(Action::Clear | Action::DeleteMeasures) if self.is_signing() => {
+                self.unsign();
+            }
             Press::Run(action) => self.run(ctx, action),
             Press::Extend(how) => {
                 let Some(selection) = self.selecting.selection else {
@@ -217,7 +221,9 @@ impl App {
             Gesture::Start => {
                 let region = self.selecting.region(&self.editor);
                 let clip = region.zip(corner).and_then(|(region, corner)| {
-                    let carries = !modifiers.shift && is_in(&region, &self.editor, corner);
+                    let carries = !modifiers.shift
+                        && !self.is_signing()
+                        && is_in(&region, &self.editor, corner);
                     carries.then(|| Clip::copy(self.editor.document(), &region))?
                 });
                 if let Some(clip) = clip {
@@ -277,6 +283,7 @@ impl App {
         };
         let region = self.selecting.region(&self.editor);
         if touch.modifiers.command
+            && !self.is_signing()
             && let Some(clip) = region.and_then(|it| Clip::copy(self.editor.document(), &it))
         {
             self.carry(&Arc::new(clip), corner, false);
@@ -322,6 +329,20 @@ impl App {
             selection.whole_measures(document)
         };
         self.select(wider);
+    }
+
+    /// Selects the measure of a double-click, unless it is in what was selected.
+    pub(crate) fn select_clicked(&mut self, touch: Touch) {
+        let corner = touch.spot.and_then(|spot| self.corner(spot));
+        let was_in = self.selecting.before.filter(|selection| {
+            let region = selection.region(self.editor.document());
+            region
+                .zip(corner)
+                .is_some_and(|(region, corner)| is_in(&region, &self.editor, corner))
+        });
+        if was_in.is_some() {
+            self.select(was_in);
+        }
     }
 
     /// Copies the selected music to another place, without the clipboard.
@@ -400,7 +421,9 @@ impl App {
     pub(crate) fn edit_selected(&mut self, ctx: &Context, action: Action) {
         if action == Action::SelectAll {
             if self.can_edit(action) {
-                self.pick_tool(Tool::Selection);
+                if !self.is_selecting() {
+                    self.pick_tool(Tool::Selection);
+                }
                 let all = self.editor.document().pieces.first();
                 self.select(all.and_then(Selection::all));
             }

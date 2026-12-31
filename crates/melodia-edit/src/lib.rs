@@ -39,6 +39,7 @@ mod pages;
 mod place;
 mod region;
 mod rests;
+mod signatures;
 mod simple;
 mod speedy;
 #[cfg(test)]
@@ -51,5 +52,6 @@ pub use find::{entry_of, look_up};
 pub use pages::{LayoutEdit, NewPart, PartEdit, SystemEdit, missing_parts, parts};
 pub use place::{Place, pitch_at, spell_at};
 pub use region::{Corner, Extend, Region, Selection, Stretch};
+pub use signatures::{Extent, KeyNotes};
 pub use simple::{Caret, Extras, Reaction, SimpleEntry, Stroke, line_of};
 pub use speedy::{Frame, SpeedyEntry, SpeedyStroke};

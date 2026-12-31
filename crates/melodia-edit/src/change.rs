@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use melodia_model::{
     Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, Layer, Layout, Length,
-    Line, Measure, MeasureId, Note, NoteId, Offset, Passage, PieceId,
+    Line, Measure, MeasureId, Note, NoteId, Offset, Passage, PieceId, Staff,
 };
 
 use crate::find::{self, Slot};
@@ -52,6 +52,10 @@ enum Old {
         element: Element,
         handle: Handle,
         offset: Option<Offset>,
+    },
+    Staves {
+        piece: usize,
+        staves: Vec<Staff>,
     },
 }
 
@@ -131,6 +135,10 @@ impl Old {
                     handle,
                     offset,
                 }
+            }
+            Self::Staves { piece, mut staves } => {
+                std::mem::swap(&mut document.pieces[piece].staves, &mut staves);
+                Self::Staves { piece, staves }
             }
         }
     }
@@ -294,6 +302,19 @@ impl<'a> Change<'a> {
         }
     }
 
+    /// The staves of a piece, to change.
+    pub(crate) fn staves(&mut self, piece: usize) -> &mut Vec<Staff> {
+        let is_kept = |old: &Old| matches!(old, Old::Staves { piece: p, .. } if *p == piece);
+        let staves = &mut self.document.pieces[piece].staves;
+        if !self.log.iter().any(is_kept) {
+            self.log.push(Old::Staves {
+                piece,
+                staves: staves.clone(),
+            });
+        }
+        staves
+    }
+
     /// Changes a row of entries as a tree. A row that ends up empty in a second
     /// voice goes away.
     pub(crate) fn entries<T>(
@@ -364,13 +385,17 @@ impl<'a> Change<'a> {
         };
         // With more than one, each only makes sense after the others.
         let is_only_one = self.log.iter().filter(is_layout).count() == 1;
+        // Once measures came or went, one may be in the log twice, and only all
+        // steps together lead back.
+        let has_moved = |old: &Old| matches!(old, Old::Measures { .. });
+        let has_moved = self.log.iter().any(has_moved);
         self.log.retain(|old| match old {
+            Old::Measure { .. } if has_moved => true,
             Old::Measure {
                 piece,
                 index,
                 measure,
             } => {
-                // Its index is only right if no measures came or went.
                 let now = self.document.pieces[*piece].measures.get(*index);
                 now != Some(measure)
             }
@@ -379,6 +404,7 @@ impl<'a> Change<'a> {
             Old::Layout { index, layout } => self.document.layouts.get(*index) != Some(layout),
             Old::Layouts(layouts) => self.document.layouts != *layouts,
             Old::Lines { piece, lines } => self.document.pieces[*piece].lines != *lines,
+            Old::Staves { piece, staves } => self.document.pieces[*piece].staves != *staves,
         });
         if self.log.is_empty() {
             return None;
@@ -490,7 +516,11 @@ impl<'a> Change<'a> {
                 Old::Width { measure, .. } => {
                     changed.insert(*measure);
                 }
-                Old::Measures { .. } | Old::Layout { .. } | Old::Layouts(_) | Old::Move { .. } => {
+                Old::Measures { .. }
+                | Old::Layout { .. }
+                | Old::Layouts(_)
+                | Old::Staves { .. }
+                | Old::Move { .. } => {
                     return Changed::Everything;
                 }
                 Old::Lines { piece, lines } => {
