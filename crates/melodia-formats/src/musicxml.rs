@@ -1,8 +1,12 @@
-//! Reads MusicXML, plain or compressed.
+//! Reads and writes MusicXML, plain or compressed.
 
 mod directions;
 mod measure;
 mod note;
+mod symbols;
+mod write;
+
+pub use write::{Export, LeftOut, compress_musicxml, write_musicxml};
 
 use std::collections::BTreeMap;
 use std::fmt;

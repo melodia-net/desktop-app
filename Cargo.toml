@@ -28,6 +28,7 @@ egui_kittest = "0.38.1"
 flate2 = "1.2"
 fluent-bundle = "0.16"
 lewton = "0.10.2"
+midir = "0.11.2"
 pollster = "0.4"
 rfd = { version = "0.18.0", default-features = false, features = ["wayland", "xdg-portal"] }
 rtrb = "0.4.1"

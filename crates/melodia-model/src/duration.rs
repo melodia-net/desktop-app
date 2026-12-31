@@ -1,7 +1,10 @@
-use crate::Fraction;
+use serde::{Deserialize, Serialize};
+
+use crate::{Fraction, is_default};
 
 /// The written shape of a note or rest, without dots.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum NoteValue {
     N4096th,
@@ -66,11 +69,13 @@ impl NoteValue {
 }
 
 /// A written duration: a note value with its dots.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Duration {
     /// The shape of the note or rest.
     pub value: NoteValue,
     /// How many dots follow it.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub dots: u8,
 }
 
@@ -112,7 +117,8 @@ impl From<NoteValue> for Duration {
 /// It covers entries until `count` units are used up. Tuplets that begin on the
 /// same entry are listed from the outside in, and an inner one counts towards
 /// the outer one with the time it really takes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tuplet {
     /// The number of units played, such as 3 in a triplet.
     pub count: u16,
@@ -123,10 +129,13 @@ pub struct Tuplet {
     /// The unit whose time it takes. Usually the same as `unit`.
     pub normal_unit: Duration,
     /// What is printed with it.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub number: TupletNumber,
     /// Whether a bracket is printed.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub bracket: TupletBracket,
     /// The side it is on.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
 }
 
@@ -170,7 +179,8 @@ impl Tuplet {
 }
 
 /// What is printed with a tuplet.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TupletNumber {
     /// Nothing.
     Hidden,
@@ -182,7 +192,8 @@ pub enum TupletNumber {
 }
 
 /// Whether a tuplet has a bracket.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TupletBracket {
     /// Only where no beam already shows the group.
     #[default]
@@ -194,7 +205,8 @@ pub enum TupletBracket {
 }
 
 /// The side of the notes that something is on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[expect(missing_docs, reason = "the names say it all")]
 pub enum Placement {
     #[default]
@@ -204,25 +216,31 @@ pub enum Placement {
 }
 
 /// A time signature. Most have one part with one count: 4/4.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TimeSignature {
     /// The parts, added together: 2/4 + 3/8 has two.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub parts: Vec<TimePart>,
     /// What is printed.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub symbol: TimeSymbol,
 }
 
 /// One part of a time signature.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TimePart {
     /// The counts above, added together: 3+2/8 has two.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub counts: Vec<u16>,
     /// The unit below.
     pub unit: NoteValue,
 }
 
 /// How a time signature is printed.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TimeSymbol {
     /// As numbers.
     #[default]

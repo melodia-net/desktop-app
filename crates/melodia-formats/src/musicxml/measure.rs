@@ -75,6 +75,8 @@ pub(super) struct Placed {
     pub(super) staff: StaffId,
     /// How many beams join it to the entry before.
     pub(super) beams_before: u8,
+    /// Whether a beam goes on from it.
+    pub(super) beam_goes_on: bool,
     /// The staff position of a rest, as the note that would be there.
     pub(super) rest_on: Option<Pitch>,
 }
@@ -244,6 +246,7 @@ fn place_voices(
             let mut entries: Vec<Entry> = Vec::new();
             let mut at = start;
             let mut flags_before = 0;
+            let mut in_beam = false;
             for mut placed in voice {
                 if placed.at < at {
                     *reader.left_out.entry("note".to_owned()).or_default() += 1;
@@ -254,10 +257,15 @@ fn place_voices(
                 let flags = placed.entry.duration.value.flags();
                 placed.entry.beam = match placed.beams_before {
                     _ if flags == 0 => Beam::Auto,
+                    // Rests have no beams of their own.
+                    0 if in_beam && placed.entry.is_rest() => Beam::Join,
                     0 => Beam::Break,
                     beams if beams < flags.min(flags_before) => Beam::Partial(beams),
                     _ => Beam::Join,
                 };
+                if placed.entry.grace.is_none() && !placed.entry.is_rest() {
+                    in_beam = placed.beam_goes_on;
+                }
                 if placed.entry.grace.is_none() || flags_before == 0 {
                     flags_before = flags;
                 }

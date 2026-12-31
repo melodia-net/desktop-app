@@ -9,7 +9,7 @@
 //! staff in four [`Layer`]s, which are made of [`Entry`]s: notes, chords and
 //! rests.
 //!
-//! Four choices run through all of it:
+//! Five choices run through all of it:
 //!
 //! - **Things have identities.** An [`EntryId`] stays with its entry while
 //!   others come and go, so slurs, selections and undo can hold on to it.
@@ -19,6 +19,9 @@
 //! - **Positions are automatic.** What someone moved by hand is kept apart, in
 //!   the [`Adjustments`] of each layout, as a distance from the automatic
 //!   position. A linked part can therefore differ from the score.
+//! - **It can be saved as it is.** `.melodia` files hold these types under
+//!   these names. A change to one of them is a new version of the format. See
+//!   `melodia-formats`.
 //!
 //! ```
 //! use melodia_model::{
@@ -62,3 +65,8 @@ pub use pitch::*;
 pub use staff::*;
 pub use style::*;
 pub use text::*;
+
+/// Whether a value can be left out of a file.
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}

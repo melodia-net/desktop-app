@@ -36,7 +36,8 @@ One Cargo workspace, in the `desktop-app` repository:
 | `melodia-finale` | Reads `.musx` and `.mus`. The only place with C++ |
 | `melodia-app` | Tools, palettes, dialogs, shortcuts and settings, shared by desktop and web |
 | `melodia-desktop`, `melodia-web` | Thin programs for each platform |
-| `melodia-cli` | Batch convert, print and check. Also used by the tests |
+| `melodia-cli` | Batch convert, print, check and play into sound files. Also used by the tests |
+| `melodia-delay` | A separate small program that measures the delay from a key to its sound on a real computer |
 
 The model must support these from its first version, because they are the hardest to add later: several pieces in one document, styles shared between separate files, linked parts, four layers with two voices each, staff styles by region, and hand-made offsets that survive a new layout.
 
@@ -113,7 +114,7 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 | Word (`.docx`) | Write. Music goes in as SVG with a PNG copy for older versions of Word, at its true size. It is not editable as notes there **(to prove)** |
 | Markdown | Write. Text with linked pictures |
 
-**Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices.
+**Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. What it cannot hold is counted, as with Finale files. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices. Its JSON is the score model itself, under the same names and with a version number, so nothing is lost and other programs can read it. A test compares it with a saved file, so the format cannot change unnoticed.
 
 **Finale files.** [finale-mus-reader](https://github.com/openmusx/finale-mus-reader) (MIT) says it reads `.mus` files from Finale 1 to 2012, with ossias the only score content it does not yet read. [musxdom](https://github.com/openmusx/musxdom) and [denigma](https://github.com/openmusx/denigma) (both MIT) cover `.musx` and already run in browsers. We read their document model directly rather than converting through MusicXML, because that keeps manual positions, page layout and staff styles.
 

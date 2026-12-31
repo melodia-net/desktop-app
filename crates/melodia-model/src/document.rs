@@ -1,18 +1,23 @@
+use serde::{Deserialize, Serialize};
+
 use crate::{
     Barline, Clef, GroupSymbol, Ids, Insert, Layout, LayoutId, Length, Offset, PageSide, PageText,
-    PageTextKind, Piece, PieceId, StaffGroup, Styles, Text,
+    PageTextKind, Piece, PieceId, StaffGroup, Styles, Text, is_default,
 };
 
 /// Everything in one file: one piece or more, its look, and its layouts.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Document {
     /// Hands out identities for new things.
     pub ids: Ids,
     /// The pieces, in reading order. Most documents have one.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub pieces: Vec<Piece>,
     /// Fonts, thicknesses and distances.
     pub styles: Styles,
     /// The full score first, then the linked parts.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub layouts: Vec<Layout>,
 }
 

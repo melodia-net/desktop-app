@@ -1,10 +1,13 @@
-use crate::{Length, PageTextKind, StaffStyle};
+use serde::{Deserialize, Serialize};
+
+use crate::{Length, PageTextKind, StaffStyle, is_default};
 
 /// The look of a document: fonts, sizes, thicknesses and distances.
 ///
 /// Lengths are at full size, where the space between two staff lines is 24
 /// EVPU. They shrink and grow with the staff.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Styles {
     /// The style these come from, when several files share one.
     pub shared: Option<SharedStyle>,
@@ -26,11 +29,14 @@ pub struct Styles {
 ///
 /// The document keeps its own complete copy, so it opens anywhere. When the
 /// shared style has a higher revision, the copy can be renewed.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SharedStyle {
     /// A unique name that never changes.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub key: String,
     /// The name that people see.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub name: String,
     /// Goes up with every change.
     pub revision: u32,
@@ -51,17 +57,22 @@ impl Default for Styles {
 }
 
 /// How one kind of text looks.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TextLook {
     /// A font other than the document's.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub family: Option<String>,
     /// Size of the letters.
     pub size: Length,
     /// Bold.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub bold: bool,
     /// Italic.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub italic: bool,
     /// Keeps its size when the staff is smaller or larger.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub fixed_size: bool,
 }
 
@@ -97,7 +108,8 @@ impl TextLook {
 }
 
 /// How each kind of text looks.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 #[expect(missing_docs, reason = "each is named after the text it is for")]
 pub struct TextStyles {
     pub title: TextLook,
@@ -167,7 +179,8 @@ impl TextStyles {
 }
 
 /// Thicknesses and distances of everything that is drawn.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 #[expect(missing_docs, reason = "most names say it all")]
 pub struct Engraving {
     pub staff_line: Length,
@@ -264,7 +277,8 @@ impl Default for Engraving {
 }
 
 /// How far notes are apart, before a line is stretched to fill the page.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Spacing {
     /// Space from a quarter note to the next note.
     pub quarter: Length,
