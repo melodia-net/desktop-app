@@ -87,6 +87,14 @@ We tried egui before committing to it, with real tool palettes, a dialog as dens
 
 The look is new: our own name, icons and artwork. What stays familiar is how it works: the tool palettes, Simple Entry and Speedy Entry, the keyboard shortcuts, the names of menus and dialogs, Scroll View, Page View and Studio View.
 
+### Editing
+
+- An `Editor` holds the open score. A command either does all of its work or refuses and changes nothing.
+- Undo keeps the measures and lines that a step replaced, not copies of the whole score. That makes it exact for every command, old and new, and small enough to have no limit.
+- Each step names the measures that changed, so that only those need to be laid out and drawn again.
+- To change entries, a voice is read as a tree in which a tuplet holds its notes. A tuplet is therefore always full, and time inside it stays exact.
+- What typing a key means in Simple Entry and Speedy Entry is decided in `melodia-edit` too, so that it is tested without a window and is the same on the web.
+
 ### Playback
 
 - WASAPI output on Windows through cpal.
