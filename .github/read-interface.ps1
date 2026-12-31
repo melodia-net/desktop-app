@@ -119,23 +119,22 @@ try {
     Send-Key 0xDD
     Send-Key 0x45
     Start-Sleep -Seconds 1
-    Show-Keyboard 'French'
-    foreach ($name in '00000409', '0000040C') {
-        $layout = [Melodia.Keyboard]::LoadKeyboardLayout($name, 1)
-        [void] [Melodia.Keyboard]::PostMessage($melodia.MainWindowHandle, 0x50, [IntPtr]::Zero, $layout)
-        Start-Sleep -Seconds 1
-        Show-Keyboard "Switched to $name"
+    Show-Keyboard 'Typed'
+    $typed = Get-Text $field
+    if ($typed -cne "$([char] 0xE9)$([char] 0xEA)") { throw "Typed é and ê, but the field has '$typed'" }
+    Write-Host 'Accented letters arrive'
+
+    # People switch keyboards while they work, with Windows+Space or Alt+Shift.
+    foreach ($keys in @(0x5B, 0x20), @(0x12, 0xA0), @(0x5B, 0x20)) {
+        $before = Get-Layout
+        Send-Key $keys
+        Start-Sleep -Seconds 2
+        Show-Keyboard "Pressed $keys"
+        $melodia.Refresh()
+        Write-Host "Changed: $($before -ne (Get-Layout)), responds: $($melodia.Responding), in front: $([Melodia.Keyboard]::GetForegroundWindow() -eq $melodia.MainWindowHandle)"
         Send-Key 0x42
         Start-Sleep -Seconds 1
         Show-Keyboard 'After b'
-        Send-Key 0x09
-        Start-Sleep -Seconds 1
-        Show-Keyboard 'After Tab'
-        $field.SetFocus()
-        Start-Sleep -Seconds 1
-        Send-Key 0x42
-        Start-Sleep -Seconds 1
-        Show-Keyboard 'After focus and b'
     }
     throw 'Only looking for now'
 } finally {
