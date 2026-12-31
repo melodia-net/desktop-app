@@ -7,9 +7,11 @@ use melodia_model::{
 use melodia_text::Font;
 
 use crate::bar::Context;
-use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box};
+use crate::ink::{Ink, Profile, Rect, STAFF_HEIGHT, sp, text_box, with_music_font};
 use crate::system::{Score, System};
-use crate::{Instruction, MeasureArea, Page, Point, crossing, directions, marks, strokes, words};
+use crate::{
+    Instruction, MeasureArea, Page, Point, StaffArea, crossing, directions, marks, strokes, words,
+};
 
 /// Lays out the full score of a document.
 #[must_use]
@@ -23,13 +25,21 @@ pub fn layout(document: &Document) -> Vec<Page> {
 /// Lays out one of the layouts of a document: the score or a linked part.
 #[must_use]
 pub fn layout_of(document: &Document, layout: &Layout) -> Vec<Page> {
+    with_music_font(&document.styles.music_font, || pages_of(document, layout))
+}
+
+fn pages_of(document: &Document, layout: &Layout) -> Vec<Page> {
     let paper = Paper {
         format: &layout.page,
         first_number: layout.first_page_number,
-        footers: (
-            texts_height(document, layout, 1, true),
-            texts_height(document, layout, 2, true),
-        ),
+        footers: if has_places(layout) {
+            (Length::ZERO, Length::ZERO)
+        } else {
+            (
+                texts_height(document, layout, 1, true),
+                texts_height(document, layout, 2, true),
+            )
+        },
     };
     let mut blocks = Vec::new();
     for piece in &document.pieces {
@@ -177,19 +187,8 @@ impl Sheet {
             let x = margins.left + block.indent;
             let items = block.instructions.into_iter();
             instructions.extend(items.map(|item| item.moved(x, y)));
-            measures.extend(block.measures.into_iter().map(|area| {
-                let place = |point: Point| Point {
-                    x: x + point.x,
-                    y: y + point.y,
-                };
-                let moments = area.moments.iter().map(|&(time, at)| (time, x + at));
-                MeasureArea {
-                    moments: moments.collect(),
-                    top_left: place(area.top_left),
-                    bottom_right: place(area.bottom_right),
-                    ..area
-                }
-            }));
+            let areas = block.measures.into_iter();
+            measures.extend(areas.map(|area| area.moved(x, y)));
             y += block.height;
         }
         (instructions, measures)
@@ -398,6 +397,12 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
     let piece = score.context.piece;
     let height = system.staves.last().map_or(Length::ZERO, |staff| staff.top) + STAFF_HEIGHT;
     let mut measures = Vec::new();
+    let staves = system.staves.iter().map(|staff| StaffArea {
+        staff: staff.id,
+        top: size.on_paper(staff.top),
+        space: size.on_paper(sp(100)),
+    });
+    let staves: Vec<StaffArea> = staves.collect();
     let mut left = Length::ZERO;
     for (measure, &end) in system.measures.clone().zip(&system.ends) {
         let starts = &score.context.starts;
@@ -419,6 +424,7 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
                 x: size.on_paper(end),
                 y: size.on_paper(height),
             },
+            staves: staves.clone(),
         });
         left = end;
     }
@@ -492,6 +498,13 @@ fn text_look(document: &Document, layout: &Layout, text: &PageText) -> TextLook 
 }
 
 /// How much of a page the texts at the top or bottom take, inside the margins.
+/// Whether systems were given their places by hand or by Finale. Those take texts
+/// at the foot of the page into account, or are meant to overlap them.
+fn has_places(layout: &Layout) -> bool {
+    let systems = layout.pieces.values().flat_map(|own| own.systems.values());
+    systems.into_iter().any(|own| own.distance.is_some())
+}
+
 fn texts_height(document: &Document, layout: &Layout, page: u32, bottom: bool) -> Length {
     let texts = layout.texts.iter().filter(|text| {
         let inwards = if bottom {
