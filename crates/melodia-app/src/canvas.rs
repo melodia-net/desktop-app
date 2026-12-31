@@ -3,21 +3,26 @@
 use std::{collections::HashMap, sync::Arc};
 
 use egui::{
-    Color32, Context, Id, LayerId, Mesh, Order, Painter, Pos2, Rect, Role, ScrollArea, Sense,
-    Shape, Stroke, StrokeKind, Ui, Vec2, emath::GuiRounding as _, epaint::Primitive, vec2,
+    Color32, Context, CursorIcon, Id, LayerId, Mesh, Order, Painter, PointerButton, Pos2, Rect,
+    Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, emath::GuiRounding as _,
+    epaint::Primitive, vec2,
 };
 use fluent_bundle::FluentArgs;
 use melodia_engrave::Page;
 
-use crate::{page, text::Text, theme};
+use crate::{
+    page,
+    sheet::{Arrangement, PAGE_GAP, Sheet},
+    text::Text,
+    theme,
+};
 
-const PAGE_GAP: f32 = 16.0;
 const ZOOM_STEP: f32 = 1.25;
 const MIN_SCALE: f32 = 0.1;
 const MAX_SCALE: f32 = 16.0;
 
 /// What keeps the zoom in step with the window.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fit {
     Page,
     Width,
@@ -26,16 +31,33 @@ enum Fit {
 
 /// A move to make once the next frame knows the window's size.
 #[derive(Clone, Copy)]
-enum Move {
+pub(crate) enum Move {
     Page(usize),
-    Screens(f32),
+    NextRow,
+    PreviousRow,
+    Start,
     End,
+    /// Windows to go to the right and down.
+    Screens(f32, f32),
+    /// Points to go to the right and down.
+    By(Vec2),
+}
+
+/// What the mouse does on the score.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pointer {
+    Select,
+    Pan,
+    Zoom,
 }
 
 pub(crate) struct Canvas {
+    arrangement: Arrangement,
     /// 1.0 is the size on paper.
     scale: f32,
     fit: Fit,
+    /// The zoom that a double right-click goes back to.
+    last_zoom: (f32, Fit),
     /// The score's position at the top left of the window.
     offset: Vec2,
     window: Vec2,
@@ -54,10 +76,12 @@ struct Drawing {
 }
 
 impl Canvas {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(arrangement: Arrangement) -> Self {
         Self {
+            arrangement,
             scale: 1.0,
             fit: Fit::Page,
+            last_zoom: (1.0, Fit::Off),
             offset: Vec2::ZERO,
             window: Vec2::ZERO,
             next_scale: None,
@@ -76,6 +100,20 @@ impl Canvas {
         self.current_page
     }
 
+    pub(crate) fn arrange(&mut self, arrangement: Arrangement) {
+        if self.arrangement != arrangement {
+            self.arrangement = arrangement;
+            self.next_move = Some(Move::Page(self.current_page));
+        }
+    }
+
+    /// Forgets the old score's drawings and goes to the start of the new one.
+    pub(crate) fn show_new_score(&mut self) {
+        self.drawings.clear();
+        self.current_page = 0;
+        self.next_move = Some(Move::Start);
+    }
+
     pub(crate) fn zoom_in(&mut self) {
         self.zoom_to(self.scale * ZOOM_STEP);
     }
@@ -85,82 +123,143 @@ impl Canvas {
     }
 
     pub(crate) fn zoom_to(&mut self, scale: f32) {
-        self.next_scale = Some((scale, self.window / 2.0));
+        self.zoom_around(scale, self.window / 2.0);
+    }
+
+    fn zoom_around(&mut self, scale: f32, point: Vec2) {
+        self.last_zoom = (self.scale, self.fit);
+        self.next_scale = Some((scale, point));
         self.fit = Fit::Off;
     }
 
     /// Keeps a whole page in the window until the next zoom.
     pub(crate) fn fit_page(&mut self) {
+        self.last_zoom = (self.scale, self.fit);
         self.fit = Fit::Page;
         self.next_move = Some(Move::Page(self.current_page));
     }
 
     /// Keeps a page as wide as the window until the next zoom.
     pub(crate) fn fit_width(&mut self) {
+        self.last_zoom = (self.scale, self.fit);
         self.fit = Fit::Width;
     }
 
-    pub(crate) fn go_to_page(&mut self, index: usize) {
-        self.next_move = Some(Move::Page(index));
+    fn zoom_back(&mut self, point: Vec2) {
+        let (scale, fit) = self.last_zoom;
+        self.zoom_around(scale, point);
+        self.fit = fit;
     }
 
-    pub(crate) fn go_to_end(&mut self) {
-        self.next_move = Some(Move::End);
+    pub(crate) fn go(&mut self, to: Move) {
+        self.next_move = Some(to);
     }
 
-    pub(crate) fn scroll_screens(&mut self, screens: f32) {
-        self.next_move = Some(Move::Screens(screens));
-    }
-
-    pub(crate) fn show(&mut self, ui: &mut Ui, text: &Text, pages: &[Page]) {
+    pub(crate) fn show(&mut self, ui: &mut Ui, text: &Text, pages: &[Page], pointer: Pointer) {
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let area = ui.max_rect();
-            ui.painter()
-                .rect_filled(area, 0.0, theme::desk(ui.visuals()));
-            if let Some(pointer) = ui.input(|input| input.pointer.hover_pos())
-                && ui.rect_contains_pointer(area)
-            {
-                let zoom = ui.input(egui::InputState::zoom_delta);
-                #[expect(clippy::float_cmp, reason = "exactly 1 when nobody zooms")]
-                if zoom != 1.0 {
-                    self.next_scale = Some((self.scale * zoom, pointer - area.min));
-                    self.fit = Fit::Off;
-                }
-            }
+            let desk = if self.arrangement == Arrangement::Strips {
+                Color32::WHITE
+            } else {
+                theme::desk(ui.visuals())
+            };
+            ui.painter().rect_filled(area, 0.0, desk);
 
+            let style = ui.style_mut();
+            // The wheel moves along Scroll View without Shift.
+            style.always_scroll_the_only_direction = self.arrangement == Arrangement::Strips;
             // The fade at the edges would tint the paper.
-            let style = &mut ui.spacing_mut().scroll;
-            style.fade.strength = 0.0;
+            style.spacing.scroll.fade.strength = 0.0;
             // The scroll area takes a jump into a score that just grew, as
             // when zooming in, for a pull past its end, and springs back.
-            style.kinetic.rubber_band = false;
+            style.spacing.scroll.kinetic.rubber_band = false;
+
             let before = self.offset;
             let sheet = self.update(pages, area.size());
-            let mut scroll = ScrollArea::both().auto_shrink(false);
+            let mut scroll = ScrollArea::both()
+                .id_salt(self.arrangement == Arrangement::Strips)
+                .auto_shrink(false);
             if self.offset != before {
                 scroll = scroll.scroll_offset(self.offset);
             }
             let output = scroll.show_viewport(ui, |ui, view| {
                 let (content, _) = ui.allocate_exact_size(sheet.size, Sense::hover());
+                self.point(ui, text, area, pointer);
                 self.draw(ui, text, pages, &sheet, view, content.min);
             });
             self.offset = output.state.clamped_offset();
-            self.current_page = sheet.current_page(self.offset.y, self.window.y);
+            let view = Rect::from_min_size(self.offset.to_pos2(), self.window);
+            self.current_page = sheet.current_page(view);
         });
+    }
+
+    /// Reacts to the mouse and to touch.
+    fn point(&mut self, ui: &Ui, text: &Text, area: Rect, pointer: Pointer) {
+        let score = ui.interact(area, ui.scope_id().with("score"), Sense::click_and_drag());
+        score.widget_info(|| {
+            egui::WidgetInfo::labeled(Role::ScrollView, true, text.get("score-label"))
+        });
+        if score.clicked() {
+            score.request_focus();
+        }
+        let at = ui.input(|input| input.pointer.hover_pos());
+        let at = at.map_or(self.window / 2.0, |position| position - area.min);
+
+        // The mouse wheel with Ctrl, and pinching.
+        let zoom = ui.input(egui::InputState::zoom_delta);
+        #[expect(clippy::float_cmp, reason = "exactly 1 when nobody zooms")]
+        if zoom != 1.0 && score.contains_pointer() {
+            self.next_scale = Some((self.scale * zoom, at));
+            self.fit = Fit::Off;
+        }
+
+        let touch = ui.input(egui::InputState::any_touches);
+        let pan = score.dragged_by(PointerButton::Secondary)
+            || score.dragged_by(PointerButton::Middle)
+            || score.dragged_by(PointerButton::Primary) && (pointer == Pointer::Pan || touch);
+        if pan {
+            self.next_move = Some(Move::By(-score.drag_delta()));
+            ui.ctx().request_repaint();
+        }
+        if score.double_clicked_by(PointerButton::Secondary) {
+            self.zoom_back(at);
+            ui.ctx().request_repaint();
+        } else if pointer == Pointer::Zoom && score.clicked() {
+            let out = ui.input(|input| input.modifiers.command);
+            let step = if out { 1.0 / ZOOM_STEP } else { ZOOM_STEP };
+            self.zoom_around(self.scale * step, at);
+            ui.ctx().request_repaint();
+        }
+
+        let cursor = match pointer {
+            _ if pan => Some(CursorIcon::Grabbing),
+            Pointer::Pan => Some(CursorIcon::Grab),
+            Pointer::Zoom if ui.input(|input| input.modifiers.command) => Some(CursorIcon::ZoomOut),
+            Pointer::Zoom => Some(CursorIcon::ZoomIn),
+            Pointer::Select => None,
+        };
+        if let Some(cursor) = cursor {
+            score.on_hover_and_drag_cursor(cursor);
+        }
     }
 
     /// Applies zooming, moves and a new window size, and lays out the pages.
     fn update(&mut self, pages: &[Page], window: Vec2) -> Sheet {
-        let old = Sheet::new(pages, self.scale, self.window);
+        let old = Sheet::new(pages, self.scale, self.window, self.arrangement);
         let Some(current) = pages.get(self.current_page).or(pages.first()) else {
-            return old;
+            return Sheet::new(pages, self.scale, window, self.arrangement);
         };
         let resized = self.window != window;
         self.window = window;
 
-        let space = window - Vec2::splat(2.0 * PAGE_GAP);
-        let fitted = space / page::size(current, 1.0);
+        let strips = self.arrangement == Arrangement::Strips;
+        let margin = if strips { 0.0 } else { 2.0 * PAGE_GAP };
+        let fitted = (window - Vec2::splat(margin)) / Sheet::unit(current, self.arrangement);
         match self.fit {
+            // Strips only have a height to fit.
+            Fit::Page | Fit::Width if strips => {
+                self.next_scale = Some((fitted.y, vec2(0.0, 0.0)));
+            }
             Fit::Page => {
                 self.next_scale = Some((fitted.min_elem(), Vec2::ZERO));
                 if resized && self.next_move.is_none() {
@@ -171,35 +270,55 @@ impl Canvas {
             Fit::Off => {}
         }
 
-        let mut sheet = Sheet::new(pages, self.scale, window);
+        let mut sheet = Sheet::new(pages, self.scale, window, self.arrangement);
         if let Some((scale, fixed)) = self.next_scale.take() {
             let scale = scale.clamp(MIN_SCALE, MAX_SCALE);
             #[expect(clippy::float_cmp, reason = "the same scale needs no work")]
             if scale != self.scale {
                 self.scale = scale;
-                sheet = Sheet::new(pages, scale, window);
+                sheet = Sheet::new(pages, scale, window, self.arrangement);
                 let position = old.position(self.offset + fixed);
                 self.offset = sheet.point(position) - fixed;
             }
         }
         match self.next_move.take() {
-            Some(Move::Page(index)) => {
-                let paper = sheet.pages[index.min(pages.len() - 1)];
-                self.offset.y = paper.top() - PAGE_GAP;
-                if paper.width() > window.x {
-                    self.offset.x = self.offset.x.max(paper.left() - PAGE_GAP);
-                }
+            Some(Move::Page(index)) => self.go_to(&sheet, index.min(pages.len() - 1)),
+            Some(Move::NextRow) => self.go_to(&sheet, sheet.stop_from(self.current_page, true)),
+            Some(Move::PreviousRow) => {
+                self.go_to(&sheet, sheet.stop_from(self.current_page, false));
             }
-            Some(Move::Screens(screens)) => {
-                // Keep a little of the last screen, to not lose the place.
-                self.offset.y += screens * window.y * 0.9;
-            }
+            Some(Move::Start) => self.offset = Vec2::ZERO,
+            Some(Move::End) if strips => self.offset.x = sheet.size.x,
             Some(Move::End) => self.offset.y = sheet.size.y,
+            Some(Move::Screens(right, down)) => {
+                // Page Down goes to the right in Scroll View.
+                let by = if strips {
+                    vec2(right + down, 0.0)
+                } else {
+                    vec2(right, down)
+                };
+                // Keep a little of the last screen, to not lose the place.
+                self.offset += by * window * 0.9;
+            }
+            Some(Move::By(distance)) => self.offset += distance,
             None => {}
         }
         let last = (sheet.size - window).max(Vec2::ZERO);
         self.offset = self.offset.clamp(Vec2::ZERO, last);
         sheet
+    }
+
+    fn go_to(&mut self, sheet: &Sheet, page: usize) {
+        let paper = sheet.pages[page];
+        if self.arrangement == Arrangement::Strips {
+            self.offset.x = paper.left();
+            return;
+        }
+        self.offset.y = paper.top() - PAGE_GAP;
+        // Keep the place across a wide page, but never miss it.
+        if paper.left() > self.offset.x + self.window.x || paper.right() < self.offset.x {
+            self.offset.x = paper.left() - PAGE_GAP;
+        }
     }
 
     fn draw(
@@ -212,13 +331,13 @@ impl Canvas {
         origin: Pos2,
     ) {
         let visible = sheet.pages_in(view);
-        for index in visible.clone() {
+        for &index in &visible {
             let paper = sheet.pages[index].translate(origin.to_vec2());
             // The drawing was made for whole pixels, so keep it on them.
             let corner = paper.min.round_to_pixels(ui.pixels_per_point());
             let paper = Rect::from_min_size(corner, paper.size());
 
-            let response = ui.interact(paper, Id::unique(("page", index)), Sense::hover());
+            let response = ui.interact(paper, ui.scope_id().with(("page", index)), Sense::hover());
             response.widget_info(|| {
                 let mut values = FluentArgs::new();
                 values.set("number", index + 1);
@@ -227,12 +346,14 @@ impl Canvas {
                 egui::WidgetInfo::labeled(Role::Image, true, label)
             });
 
-            let edge = Stroke::new(1.0, Color32::from_black_alpha(60));
-            let shadow = paper.translate(vec2(0.0, 2.0)).expand(1.0);
-            ui.painter()
-                .rect_filled(shadow, 2.0, Color32::from_black_alpha(40));
-            ui.painter()
-                .rect(paper, 0.0, Color32::WHITE, edge, StrokeKind::Outside);
+            if self.arrangement != Arrangement::Strips {
+                let edge = Stroke::new(1.0, Color32::from_black_alpha(60));
+                let shadow = paper.translate(vec2(0.0, 2.0)).expand(1.0);
+                ui.painter()
+                    .rect_filled(shadow, 2.0, Color32::from_black_alpha(40));
+                ui.painter()
+                    .rect(paper, 0.0, Color32::WHITE, edge, StrokeKind::Outside);
+            }
             let mut mesh = Mesh::clone(&self.drawing(ui.ctx(), index, &pages[index]));
             mesh.translate(paper.min.to_vec2());
             ui.painter().with_clip_rect(paper).add(Shape::mesh(mesh));
@@ -242,13 +363,11 @@ impl Canvas {
 
     /// Draws one page beside the visible ones ahead of time, so that scrolling
     /// does not have to wait for it, and forgets those far away.
-    fn prepare_neighbour(
-        &mut self,
-        ctx: &Context,
-        pages: &[Page],
-        visible: &std::ops::Range<usize>,
-    ) {
-        let near = visible.start.saturating_sub(1)..(visible.end + 1).min(pages.len());
+    fn prepare_neighbour(&mut self, ctx: &Context, pages: &[Page], visible: &[usize]) {
+        let (Some(first), Some(last)) = (visible.first(), visible.last()) else {
+            return;
+        };
+        let near = first.saturating_sub(1)..(last + 2).min(pages.len());
         self.drawings.retain(|index, _| near.contains(index));
         let missing = near.into_iter().find(|index| !self.is_ready(ctx, *index));
         if let Some(index) = missing {
@@ -294,72 +413,4 @@ fn triangles(ctx: &Context, page: &Page, scale: f32) -> Mesh {
         }
     }
     all
-}
-
-/// Where each page is, in points from the top left of the whole score.
-struct Sheet {
-    pages: Vec<Rect>,
-    size: Vec2,
-}
-
-impl Sheet {
-    fn new(pages: &[Page], scale: f32, window: Vec2) -> Self {
-        let sizes: Vec<Vec2> = pages.iter().map(|page| page::size(page, scale)).collect();
-        let widest = sizes.iter().map(|size| size.x).fold(0.0, f32::max);
-        let width = (widest + 2.0 * PAGE_GAP).max(window.x);
-        let height = sizes.iter().map(|size| size.y + PAGE_GAP).sum::<f32>() + PAGE_GAP;
-        let mut top = PAGE_GAP + ((window.y - height) / 2.0).max(0.0);
-        let pages = sizes
-            .into_iter()
-            .map(|size| {
-                let paper = Rect::from_min_size(Pos2::new((width - size.x) / 2.0, top), size);
-                top = paper.bottom() + PAGE_GAP;
-                paper
-            })
-            .collect();
-        Self {
-            pages,
-            size: vec2(width, height.max(window.y)),
-        }
-    }
-
-    fn pages_in(&self, view: Rect) -> std::ops::Range<usize> {
-        let start = self
-            .pages
-            .partition_point(|paper| paper.bottom() < view.top());
-        let end = self
-            .pages
-            .partition_point(|paper| paper.top() <= view.bottom());
-        start..end.max(start)
-    }
-
-    fn page_nearest(&self, y: f32) -> usize {
-        self.pages
-            .partition_point(|paper| paper.bottom() + PAGE_GAP / 2.0 < y)
-            .min(self.pages.len().saturating_sub(1))
-    }
-
-    /// The page in the middle of the window, or the first one that is mostly
-    /// visible when several fit.
-    fn current_page(&self, top: f32, window: f32) -> usize {
-        let first = self.page_nearest(top);
-        let half = self
-            .pages
-            .get(first)
-            .map_or(0.0, |paper| paper.height() / 2.0);
-        self.page_nearest(top + half.min(window / 2.0))
-    }
-
-    /// Finds a point as a page and a fraction of its size, which stays the
-    /// same at every scale.
-    fn position(&self, point: Vec2) -> (usize, Vec2) {
-        let index = self.page_nearest(point.y);
-        let paper = self.pages[index];
-        (index, (point.to_pos2() - paper.min) / paper.size())
-    }
-
-    fn point(&self, (index, fraction): (usize, Vec2)) -> Vec2 {
-        let paper = self.pages[index];
-        (paper.min + fraction * paper.size()).to_vec2()
-    }
 }

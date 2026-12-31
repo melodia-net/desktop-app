@@ -2,10 +2,14 @@
 //!
 //! Its settings do not reach a score yet, so only the interface proof opens it.
 
-use egui::{Grid, Id, Key, Modal, Role, ScrollArea, TextEdit, Ui, UiBuilder, Vec2};
+use egui::{Grid, Role, ScrollArea, TextEdit, Ui, UiBuilder, Vec2};
 use melodia_model::Length;
 
-use crate::{measure::Unit, text::Text};
+use crate::{
+    dialog::{self, Button},
+    measure::Unit,
+    text::Text,
+};
 
 const LIST_WIDTH: f32 = 176.0;
 const NUMBER_WIDTH: f32 = 72.0;
@@ -143,24 +147,10 @@ impl OptionsDialog {
         if !self.open {
             return;
         }
-        // Enter means OK, unless it presses the button that has the focus.
-        let enter = ctx.input(|input| input.key_pressed(Key::Enter))
-            && (ctx.text_edit_focused() || ctx.memory(|memory| memory.focused().is_none()))
-            && !egui::Popup::is_any_open(ctx);
-
-        let id = Id::unique("document-options");
-        let title = text.get("document-options-title");
-        let area = Modal::default_area(id)
-            .role(Role::Dialog)
-            .accessible_name(title.clone());
-        let margin = 16.0;
-        let window = ctx.content_rect().size() - Vec2::splat(2.0 * margin + 16.0);
+        let window = ctx.content_rect().size() - Vec2::splat(2.0 * dialog::MARGIN + 16.0);
         let size = Vec2::new(740.0, 480.0).min(window);
-        let frame = egui::Frame::window(&ctx.global_style()).inner_margin(margin);
-        let dialog = Modal::new(id).area(area).frame(frame).show(ctx, |ui| {
+        let pressed = dialog::modal(ctx, text, "document-options", |ui| {
             ui.set_width(size.x);
-            ui.heading(title);
-            ui.separator();
             let height = size.y - 90.0;
             ui.allocate_ui(Vec2::new(size.x, height), |ui| {
                 ui.horizontal_top(|ui| {
@@ -179,21 +169,15 @@ impl OptionsDialog {
                                 self.page(ui, text);
                             });
                     });
-                })
+                });
             });
             ui.separator();
             self.buttons(ui, text)
         });
-
-        match dialog.inner {
+        match pressed {
             Some(Button::Ok) => self.close(true),
             Some(Button::Cancel) => self.close(false),
             Some(Button::Apply) => self.settings = self.draft.clone(),
-            None if enter => self.close(true),
-            // A click beside the dialog must not throw work away.
-            None if dialog.should_close() && !dialog.backdrop_response.clicked() => {
-                self.close(false);
-            }
             None => {}
         }
     }
@@ -245,16 +229,8 @@ impl OptionsDialog {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Right to left, so that Windows' usual order comes out.
-                for (button, name) in [
-                    (Button::Apply, "dialog-apply"),
-                    (Button::Cancel, "dialog-cancel"),
-                    (Button::Ok, "dialog-ok"),
-                ] {
-                    let widget = egui::Button::new(text.get(name)).min_size(Vec2::new(80.0, 0.0));
-                    if ui.add(widget).clicked() {
-                        pressed = Some(button);
-                    }
-                }
+                let all = [Button::Apply, Button::Cancel, Button::Ok];
+                pressed = dialog::buttons(ui, text, &all);
             });
         });
         pressed
@@ -297,13 +273,6 @@ impl OptionsDialog {
             }
         }
     }
-}
-
-#[derive(Clone, Copy)]
-enum Button {
-    Ok,
-    Cancel,
-    Apply,
 }
 
 /// A titled group of controls.

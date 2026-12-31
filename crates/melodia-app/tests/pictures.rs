@@ -4,8 +4,12 @@
 //! cargo test -p melodia-app --test pictures -- --ignored
 //! ```
 
+mod common;
+
 use egui::{Key, Modifiers, Theme, Vec2};
 use egui_kittest::{Harness, kittest::Queryable};
+
+type Window = Harness<'static, Option<melodia_app::App>>;
 
 struct Picture {
     name: &'static str,
@@ -15,20 +19,16 @@ struct Picture {
     theme: Theme,
 }
 
-fn take(picture: &Picture, prepare: impl FnOnce(&mut Harness<'_>)) {
-    let language = picture.language.to_owned();
-    let mut app = None;
-    let mut window = Harness::builder()
+fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
+    let builder = Harness::builder()
         .with_size(picture.size)
         .with_pixels_per_point(picture.pixels_per_point)
-        .with_theme(picture.theme)
-        .build_ui(move |ui| {
-            app.get_or_insert_with(|| {
-                melodia_app::App::interface_proof(ui.ctx(), std::slice::from_ref(&language))
-            })
-            .ui(ui);
-        });
-    window.run();
+        .with_theme(picture.theme);
+    let setup = melodia_app::Setup {
+        saved: Some(format!(r#"{{"theme":"{:?}"}}"#, picture.theme)),
+        ..common::setup(picture.language, true)
+    };
+    let mut window = common::open(builder, setup);
     prepare(&mut window);
     window.run();
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures");
@@ -66,7 +66,7 @@ fn pictures() {
         window.run();
         window.get_by_label("Float over the score").click();
     });
-    let options = |window: &mut Harness<'_>| {
+    let options = |window: &mut Window| {
         window.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::A);
     };
     let dialog = Picture {
@@ -85,5 +85,42 @@ fn pictures() {
         options(window);
         window.run();
         window.get_by_label("Espacement musical").click();
+    });
+    let score = Picture {
+        name: "preferences",
+        ..laptop
+    };
+    take(&score, |window| {
+        window.get_by_label("Edit").click();
+        window.run();
+        window.get_by_label_contains("Preferences").click();
+    });
+    let small = Picture {
+        name: "menu-small",
+        size: Vec2::new(1092.0, 480.0),
+        ..laptop
+    };
+    take(&small, |window| {
+        window.get_by_label("View").click();
+    });
+    let facing = Picture {
+        name: "facing",
+        ..laptop
+    };
+    take(&facing, |window| {
+        window.get_by_label("View").click();
+        window.run();
+        window.get_by_label("Facing pages").click();
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::PageDown);
+        window.run();
+        window.get_by_label("View").click();
+    });
+    let long = Picture {
+        name: "scroll-view",
+        ..laptop
+    };
+    take(&long, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::E);
     });
 }

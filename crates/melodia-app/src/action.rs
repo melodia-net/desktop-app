@@ -4,18 +4,29 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
+    Open,
     Exit,
+    Preferences,
+    SwitchView,
+    PagesSingle,
+    PagesFacing,
+    PagesRows,
     ZoomIn,
     ZoomOut,
-    ActualSize,
+    /// One of the three zooms from the preferences.
+    Zoom(usize),
+    ZoomTo,
     FitPage,
     FitWidth,
     NextScreen,
     PreviousScreen,
+    ScreenLeft,
+    ScreenRight,
     NextPage,
     PreviousPage,
     FirstPage,
     LastPage,
+    GoToPage,
     DocumentOptions,
     About,
 }
@@ -31,10 +42,15 @@ const fn keys(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
 /// with more modifiers come first, because Ctrl also matches Ctrl+Alt.
 const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL_ALT, Key::A), Action::DocumentOptions),
+    (keys(CTRL, Key::O), Action::Open),
+    (keys(CTRL, Key::E), Action::SwitchView),
     (keys(CTRL, Key::Equals), Action::ZoomIn),
     (keys(CTRL, Key::Plus), Action::ZoomIn),
     (keys(CTRL, Key::Minus), Action::ZoomOut),
-    (keys(CTRL, Key::Num1), Action::ActualSize),
+    (keys(CTRL, Key::Num0), Action::ZoomTo),
+    (keys(CTRL, Key::Num1), Action::Zoom(0)),
+    (keys(CTRL, Key::Num2), Action::Zoom(1)),
+    (keys(CTRL, Key::Num3), Action::Zoom(2)),
     (keys(CTRL, Key::OpenBracket), Action::FitPage),
     (keys(CTRL, Key::CloseBracket), Action::FitWidth),
     (keys(CTRL, Key::PageDown), Action::NextPage),
@@ -43,20 +59,32 @@ const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL, Key::End), Action::LastPage),
     (keys(Modifiers::NONE, Key::PageDown), Action::NextScreen),
     (keys(Modifiers::NONE, Key::PageUp), Action::PreviousScreen),
+    (keys(Modifiers::NONE, Key::Home), Action::ScreenLeft),
+    (keys(Modifiers::NONE, Key::End), Action::ScreenRight),
 ];
 
 impl Action {
     /// The key of its name in the translation files.
     pub(crate) fn name(self) -> &'static str {
         match self {
+            Self::Open => "file-open",
             Self::Exit => "file-exit",
+            Self::Preferences => "edit-preferences",
+            Self::SwitchView => "view-scroll",
+            Self::PagesSingle => "view-pages-single",
+            Self::PagesFacing => "view-pages-facing",
+            Self::PagesRows => "view-pages-rows",
             Self::ZoomIn => "view-zoom-in",
             Self::ZoomOut => "view-zoom-out",
-            Self::ActualSize => "view-actual-size",
+            Self::Zoom(_) => "view-zoom-preset",
+            Self::ZoomTo => "view-zoom-to",
             Self::FitPage => "view-fit-page",
             Self::FitWidth => "view-fit-width",
             Self::NextScreen => "view-next-screen",
             Self::PreviousScreen => "view-previous-screen",
+            Self::ScreenLeft => "view-screen-left",
+            Self::ScreenRight => "view-screen-right",
+            Self::GoToPage => "view-go-to-page",
             Self::NextPage => "view-next-page",
             Self::PreviousPage => "view-previous-page",
             Self::FirstPage => "view-first-page",
@@ -79,13 +107,23 @@ pub(crate) fn pressed(ctx: &egui::Context) -> Vec<Action> {
     // Page Up and Ctrl+Home belong to a text field while someone types in it.
     let typing = ctx.text_edit_focused();
     ctx.input_mut(|input| {
+        // AltGr counts as Ctrl+Alt on Windows. It types € and more, but on many
+        // keyboards it is also the only way to [ and ].
+        let alt = input.modifiers.alt;
         SHORTCUTS
             .iter()
+            .filter(|(keys, _)| {
+                !alt || keys.modifiers.alt || (!typing && is_bracket(keys.logical_key))
+            })
             .filter(|(keys, _)| !(typing && moves_in_text(keys.logical_key)))
             .filter(|(keys, _)| input.consume_shortcut(keys))
             .map(|(_, action)| *action)
             .collect()
     })
+}
+
+fn is_bracket(key: Key) -> bool {
+    matches!(key, Key::OpenBracket | Key::CloseBracket)
 }
 
 fn moves_in_text(key: Key) -> bool {

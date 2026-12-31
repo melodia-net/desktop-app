@@ -1,8 +1,30 @@
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource};
 use unic_langid::LanguageIdentifier;
 
-const ENGLISH: (&str, &str) = ("en", include_str!("../locales/en.ftl"));
-const LANGUAGES: [(&str, &str); 2] = [ENGLISH, ("fr", include_str!("../locales/fr.ftl"))];
+/// A language that Melodia speaks.
+pub(crate) struct Language {
+    pub(crate) code: &'static str,
+    /// Its name in the language itself.
+    pub(crate) name: &'static str,
+    source: &'static str,
+    decimal: char,
+}
+
+const ENGLISH: &Language = &LANGUAGES[0];
+pub(crate) const LANGUAGES: &[Language] = &[
+    Language {
+        code: "en",
+        name: "English",
+        source: include_str!("../locales/en.ftl"),
+        decimal: '.',
+    },
+    Language {
+        code: "fr",
+        name: "Français",
+        source: include_str!("../locales/fr.ftl"),
+        decimal: ',',
+    },
+];
 
 /// The interface text in one language.
 pub(crate) struct Text {
@@ -13,26 +35,28 @@ pub(crate) struct Text {
 impl Text {
     /// Picks the first preferred language that Melodia has, or English.
     pub(crate) fn new(preferred: &[String]) -> Self {
-        let (code, source) = preferred
+        let language = preferred
             .iter()
             .filter_map(|tag| tag.parse::<LanguageIdentifier>().ok())
             .find_map(|tag| {
                 LANGUAGES
-                    .into_iter()
-                    .find(|(code, _)| tag.language.as_str() == *code)
+                    .iter()
+                    .find(|language| tag.language.as_str() == language.code)
             })
             .unwrap_or(ENGLISH);
-        let language = code.parse().expect("built-in language code");
+        let code = language.code.parse().expect("built-in language code");
         let resource =
-            FluentResource::try_new(source.to_owned()).expect("built-in translation file");
-        let mut bundle = FluentBundle::new(vec![language]);
+            FluentResource::try_new(language.source.to_owned()).expect("built-in translation file");
+        let mut bundle = FluentBundle::new(vec![code]);
         // Direction marks around values would show up as boxes.
         bundle.set_use_isolating(false);
         bundle
             .add_resource(resource)
             .expect("built-in translation file has no repeated keys");
-        let decimal = if code == "fr" { ',' } else { '.' };
-        Self { bundle, decimal }
+        Self {
+            bundle,
+            decimal: language.decimal,
+        }
     }
 
     /// The decimal separator that this language writes.
@@ -48,6 +72,15 @@ impl Text {
     /// The text for a key, with values filled in.
     pub(crate) fn get_with(&self, key: &str, values: &FluentArgs<'_>) -> String {
         self.format(key, Some(values))
+    }
+
+    /// The text of a message from another part of Melodia.
+    pub(crate) fn message(&self, message: &crate::Message) -> String {
+        let mut values = FluentArgs::new();
+        if let Some(count) = message.count {
+            values.set("count", count);
+        }
+        self.get_with(message.key, &values)
     }
 
     fn format(&self, key: &str, values: Option<&FluentArgs<'_>>) -> String {
@@ -80,8 +113,13 @@ mod tests {
 
     #[test]
     fn every_language_has_the_same_keys() {
-        for (code, source) in LANGUAGES {
-            assert_eq!(keys(source), keys(ENGLISH.1), "{code}");
+        for language in LANGUAGES {
+            assert_eq!(
+                keys(language.source),
+                keys(ENGLISH.source),
+                "{}",
+                language.code
+            );
         }
     }
 

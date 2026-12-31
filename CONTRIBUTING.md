@@ -23,6 +23,7 @@ You need [Rust](https://rustup.rs). The right version installs itself. On Linux 
 
 ```sh
 cargo run                                        # open Melodia
+cargo run -- score.musicxml                      # open it with a score
 cargo run -- --interface-proof                   # try unfinished parts of the interface
 cargo test --workspace                           # run the tests
 cargo fmt --all                                  # format

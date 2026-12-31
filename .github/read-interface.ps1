@@ -1,6 +1,6 @@
 # Opens the interface proof and uses it through UI Automation, which is what
 # Narrator and other Windows screen readers read. Then types accented letters
-# on a French keyboard, and switches keyboards.
+# on a French keyboard, switches keyboards and opens a score.
 param(
     [Parameter(Mandatory)] [string] $Program,
     [Parameter(Mandatory)] [string] $Title
@@ -121,6 +121,34 @@ try {
     Start-Sleep -Seconds 1
     if ((Get-Text $field) -cne "${typed}b") { throw "Typed b after '$typed', but the field has '$(Get-Text $field)'" }
     Write-Host 'Typing goes on after switching keyboards'
+
+    # Escape closes Document Options, Ctrl+O opens Windows' own dialog.
+    $score = Join-Path $env:RUNNER_TEMP 'Été.musicxml'
+    Set-Content -Path $score -Encoding utf8 -Value @'
+<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
+'@
+    Send-Key 0x1B
+    Start-Sleep -Seconds 1
+    Send-Key 0x11, 0x4F
+    $dialog = [System.Windows.Automation.PropertyCondition]::new($automation::ClassNameProperty, '#32770')
+    foreach ($try in 1..40) {
+        $open = $window.FindFirst($scope, $dialog)
+        if ($open) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if (-not $open) { throw 'Ctrl+O opens no dialog' }
+    Start-Sleep -Seconds 1
+    # The dialog starts in its field for the name.
+    [System.Windows.Forms.SendKeys]::SendWait("$score{ENTER}")
+    foreach ($try in 1..40) {
+        $melodia.Refresh()
+        if ($melodia.MainWindowTitle -eq "Été.musicxml - $Title") { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if ($melodia.MainWindowTitle -ne "Été.musicxml - $Title") { throw "The score did not open: '$($melodia.MainWindowTitle)'" }
+    Write-Host 'A score opens from the dialog'
 } finally {
     $melodia.Refresh()
     if ($melodia.HasExited) { Write-Host "Melodia stopped with code $($melodia.ExitCode)" }
