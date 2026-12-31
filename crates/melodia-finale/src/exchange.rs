@@ -214,6 +214,13 @@ exchange! {
         hidden: bool,
         at_system_start: bool,
         every: Option<i64>,
+        font: String,
+        /// In points.
+        size: i64,
+        bold: bool,
+        italic: bool,
+        /// The size is as printed, whatever the size of the staff.
+        absolute: bool,
     }
     /// One staff in one measure.
     struct Cell {
@@ -434,6 +441,8 @@ exchange! {
         to_page: Option<i64>,
         /// "odd" or "even" when it is not on all of them.
         pages: Option<String>,
+        /// The size of the page's contents, which offsets and letters follow.
+        percent: Option<i64>,
         horizontal: String,
         offset: Offset,
         right_page_horizontal: Option<String>,
@@ -451,6 +460,8 @@ exchange! {
         size: i64,
         bold: bool,
         italic: bool,
+        /// The size is as printed, whatever the size of the page or staff.
+        absolute: bool,
         hidden: bool,
         /// For a music font, the SMuFL name and code of each character.
         glyphs: Option<Vec<(String, u32)>>,
