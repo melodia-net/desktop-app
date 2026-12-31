@@ -1,0 +1,22 @@
+[package]
+name = "melodia-app"
+description = "The Melodia interface, shared by desktop and web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+fluent-bundle.workspace = true
+melodia-engrave.workspace = true
+melodia-model.workspace = true
+unic-langid.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true

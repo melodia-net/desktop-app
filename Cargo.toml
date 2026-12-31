@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/melodia-desktop"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/melodia-net/desktop-app"
+publish = false
+
+[workspace.dependencies]
+melodia-app = { path = "crates/melodia-app" }
+melodia-engrave = { path = "crates/melodia-engrave" }
+melodia-model = { path = "crates/melodia-model" }
+
+console_error_panic_hook = "0.1"
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit"] }
+egui = { version = "0.38.1", features = ["default_fonts"] }
+egui_kittest = "0.38.1"
+fluent-bundle = "0.16"
+sys-locale = "0.3"
+unic-langid = "0.9"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+cast_possible_truncation = "warn"
+dbg_macro = "warn"
+float_cmp = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
