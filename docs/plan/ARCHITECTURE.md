@@ -136,7 +136,7 @@ Every one of about 1,100 sample files in finale-mus-reader can be read, from Fin
 
 ### Print and PDF
 
-PDFs have embedded fonts and true black for staves and notes. Printing on Windows draws the same instructions at the printer's full resolution. Book work needs exact page sizes, facing pages, and single excerpts exported with tight margins and transparent backgrounds for Word or a page-layout program.
+PDFs have embedded fonts and true black for staves and notes. Printing on Windows draws the same instructions at the printer's full resolution, through GDI: every printer driver takes it, and it needs no extra library. The app shows the dialog, and `melodia-desktop` hands the pages to `melodia-render`, which owns everything that talks to the printer. Browsers print the PDF. Book work needs exact page sizes, facing pages, and single excerpts exported with tight margins and transparent backgrounds for Word or a page-layout program.
 
 ### Accessibility and languages
 

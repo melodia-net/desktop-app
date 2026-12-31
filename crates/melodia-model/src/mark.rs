@@ -16,6 +16,10 @@ pub struct Articulation {
     /// The side it is on.
     #[serde(default, skip_serializing_if = "is_default")]
     pub placement: Placement,
+    /// The wavy line of a rolled chord goes on to the chord that is rolled at
+    /// the same time on the staff below, so that both are played as one.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub joins_below: bool,
 }
 
 /// The marks that attach to a note.

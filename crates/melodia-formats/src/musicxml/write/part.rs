@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use melodia_model::{
-    Barline, Clef, ClefSign, EntryId, Fraction, Instrument, Interval, KeyChange, LyricLine,
+    Barline, Clef, ClefSign, EntryId, Fraction, Instrument, Interval, KeyChange, LyricLine, MarkId,
     Measure, MeasureId, Mode, StaffAttributeChanges, StaffId, SystemStart, TimeSignature,
     TimeSymbol, TimedEntry, timed,
 };
@@ -52,6 +52,8 @@ pub(super) struct Part<'w, 'a> {
     pub(super) line_ends: HashMap<EntryId, Vec<LineEnd>>,
     /// Whether the last syllable of a line of lyrics goes on.
     pub(super) open_words: HashMap<(usize, usize, LyricLine), bool>,
+    /// The numbers of chords that are rolled as one, by their marks.
+    pub(super) rolls: HashMap<MarkId, usize>,
     /// Each staff's own key and time signature.
     own_keys: Vec<Option<KeyChange>>,
     own_times: Vec<Option<TimeSignature>>,
@@ -72,6 +74,10 @@ impl<'a> Writer<'a> {
         let piece = self.piece;
         let staves = instrument.staves.len();
         let measures = piece.measures.iter().enumerate();
+        let rolls = (0..piece.measures.len()).flat_map(|index| {
+            let joined = piece.joined_rolls(index).into_iter().zip(1..);
+            joined.flat_map(|(chords, number)| chords.into_iter().map(move |one| (one.0, number)))
+        });
         let mut part = Part {
             writer: self,
             instrument,
@@ -84,6 +90,7 @@ impl<'a> Writer<'a> {
             tie_ends: HashSet::new(),
             line_ends: HashMap::new(),
             open_words: HashMap::new(),
+            rolls: rolls.collect(),
             own_keys: vec![None; staves],
             own_times: vec![None; staves],
             key: KeyChange::default(),

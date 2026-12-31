@@ -10,7 +10,7 @@ use std::{
 };
 
 use eframe::egui;
-use melodia_app::{Files, Inbox, Kind, Message, Write};
+use melodia_app::{Files, Inbox, Kind, Message, Write, Written};
 use rfd::AsyncFileDialog;
 
 /// Keeps a dialog in front of the window it belongs to.
@@ -64,7 +64,10 @@ impl Files for DesktopFiles {
                 return;
             };
             match with_ending(file.path(), &endings) {
-                Ok(path) => save(&path, write, &inbox),
+                Ok(path) => {
+                    inbox.saving(&self::name(&path));
+                    save(&path, write, &inbox);
+                }
                 Err(reason) => inbox.saved(&file.file_name(), None, Err(reason)),
             }
         });
@@ -82,16 +85,40 @@ fn deliver(path: &Path, inbox: &Inbox) {
 
 fn save(path: &Path, write: Write, inbox: &Inbox) {
     let result = write(&ending(path)).and_then(|written| {
-        replace(path, &written.contents).map_err(|error| {
-            Message::new(match error.kind() {
-                ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => "save-denied",
-                ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "save-full",
-                _ => "save-unwritable",
-            })
-        })?;
+        let first = (path.to_owned(), written.contents.as_slice());
+        let others = beside(path, &written)?;
+        for (path, contents) in std::iter::once(first).chain(others) {
+            replace(&path, contents).map_err(|error| {
+                Message::new(match error.kind() {
+                    ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => "save-denied",
+                    ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "save-full",
+                    _ => "save-unwritable",
+                })
+            })?;
+        }
         Ok(written.warnings)
     });
     inbox.saved(&name(path), full(path), result);
+}
+
+/// The files that belong beside the one that someone chose. Whoever agreed to
+/// replace that one agreed to replace the whole set, but nobody was asked about
+/// others that are in the way of a new set.
+fn beside<'a>(path: &Path, written: &'a Written) -> Result<Vec<(PathBuf, &'a [u8])>, Message> {
+    let Some(more) = &written.more else {
+        return Ok(Vec::new());
+    };
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let end = path.extension().unwrap_or_default().to_string_lossy();
+    let files: Vec<_> = more
+        .names(&stem)
+        .into_iter()
+        .map(|(name, contents)| (path.with_file_name(format!("{name}.{end}")), contents))
+        .collect();
+    if !path.exists() && files.iter().any(|(path, _)| path.exists()) {
+        return Err(Message::new("save-pages-exist"));
+    }
+    Ok(files)
 }
 
 /// Replaces a file in one step. Whatever goes wrong before that, even a power
@@ -224,6 +251,31 @@ mod tests {
         assert!(replace(&path, b"new").is_err());
         assert_eq!(fs::read(&path).expect("the file"), b"old");
         fs::set_permissions(&path, before).expect("no protection");
+    }
+
+    #[test]
+    fn pages_go_beside_the_first_one() {
+        let folder = Folder::new("pages");
+        let written = Written {
+            contents: b"2".to_vec(),
+            warnings: Vec::new(),
+            more: Some(melodia_app::More {
+                first: "-2".to_owned(),
+                files: vec![("-3".to_owned(), b"3".to_vec())],
+            }),
+        };
+        let names = |name: &str| {
+            let files = beside(&folder.0.join(name), &written);
+            files.map(|files| files[0].0.clone())
+        };
+        assert_eq!(names("Song-2.png"), Ok(folder.0.join("Song-3.png")));
+        // Someone typed another name.
+        assert_eq!(names("Op. 5.png"), Ok(folder.0.join("Op. 5-3.png")));
+        // Nobody was asked about page 3.
+        fs::write(folder.0.join("Song-3.png"), b"old").expect("a file");
+        assert_eq!(names("Song-2.png"), Err(Message::new("save-pages-exist")));
+        fs::write(folder.0.join("Song-2.png"), b"old").expect("a file");
+        assert!(names("Song-2.png").is_ok(), "the set is replaced");
     }
 
     #[test]
