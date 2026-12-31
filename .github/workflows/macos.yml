@@ -10,9 +10,11 @@ on:
 permissions:
   contents: read
 
+# On main, a run that has started finishes, and only the newest one waits, so
+# that a row of merges doesn't use up the machines that pull requests need.
 concurrency:
-  group: macos-${{ github.head_ref || github.sha }}
-  cancel-in-progress: true
+  group: macos-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:

@@ -578,6 +578,7 @@ mod tests {
                     y: inches(top + height),
                 },
                 moments: Vec::new(),
+                staves: Vec::new(),
             }
         };
         let page = Page {
