@@ -25,8 +25,14 @@ impl Item {
     pub(crate) fn is_ready(&self) -> bool {
         matches!(
             self.choice,
-            Choice::Tool(Tool::Selection | Tool::SimpleEntry | Tool::HandGrabber | Tool::Zoom)
-                | Choice::Duration(_)
+            Choice::Tool(
+                Tool::Selection
+                    | Tool::SimpleEntry
+                    | Tool::Lyrics
+                    | Tool::Chord
+                    | Tool::HandGrabber
+                    | Tool::Zoom
+            ) | Choice::Duration(_)
                 | Choice::Modifier(_)
         )
     }
@@ -105,6 +111,8 @@ impl Tool {
         match self {
             Self::Selection => "hint-selection",
             Self::SimpleEntry => "hint-simple-entry",
+            Self::Lyrics => "hint-lyrics",
+            Self::Chord => "hint-chord",
             Self::HandGrabber => "hint-hand-grabber",
             Self::Zoom => "hint-zoom",
             tool => TOOLS

@@ -30,6 +30,8 @@ mod sheet;
 mod text;
 mod theme;
 mod tool;
+mod typing;
+mod words;
 mod writing;
 
 use std::sync::{
@@ -48,7 +50,7 @@ use melodia_edit::{Changed, Editor, Refusal, SimpleEntry};
 use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_midi::{KeyEvent, Keyboards};
-use melodia_model::Document;
+use melodia_model::{Document, LyricLine};
 use options::OptionsDialog;
 use palette::Palettes;
 use player::Player;
@@ -59,6 +61,7 @@ use selecting::Selecting;
 use sheet::Arrangement;
 use text::Text;
 use tool::Tool;
+use typing::Typing;
 use writing::{Leaving, Next};
 
 pub use file::{Files, Inbox, Kind, Message, More, Opened, Read, Reader, Write, Written};
@@ -141,6 +144,10 @@ pub struct App {
     tool: Tool,
     simple: SimpleEntry,
     selecting: Selecting,
+    /// The words that are being typed into the score.
+    typing: Option<Typing>,
+    /// The verse, chorus or section that is typed.
+    lyric_line: LyricLine,
     /// Whether clicks in Simple Entry take notes out.
     erases: bool,
     /// Why the last key or click did nothing.
@@ -290,6 +297,8 @@ impl App {
             tool: Tool::Selection,
             simple: SimpleEntry::default(),
             selecting: Selecting::default(),
+            typing: None,
+            lyric_line: LyricLine::Verse(1),
             erases: false,
             refusal: None,
             editor: Editor::new(document),
@@ -370,6 +379,7 @@ impl App {
         let is_writing = self.is_writing();
         let pointer = match self.tool {
             _ if is_writing => Pointer::Write,
+            _ if self.is_typing_tool() => Pointer::Type,
             Tool::HandGrabber => Pointer::Pan,
             Tool::Zoom => Pointer::Zoom,
             Tool::Selection if self.proof.is_none() => Pointer::Choose,
@@ -402,12 +412,15 @@ impl App {
             self.stay();
             if is_writing {
                 self.click(touch);
+            } else if self.is_typing_tool() {
+                self.click_to_type(touch);
             } else {
                 self.touch_selection(touch);
             }
             // The score is laid out again before it is shown.
             ui.ctx().request_repaint();
         }
+        self.show_typing(ui);
         self.dialogs(ui.ctx());
     }
 
@@ -470,6 +483,10 @@ impl App {
                 | Action::FitWidth
                 | Action::SwitchView
         );
+        // Words count as written before anything happens to the score.
+        if !action.only_looks() {
+            self.store_typed();
+        }
         match action {
             Action::New => self.leave_for(ctx, Next::New),
             Action::Undo => self.undo(),
@@ -643,6 +660,7 @@ impl App {
         self.inbox.score += 1;
         self.simple.forget();
         self.selecting.forget();
+        self.typing = None;
         self.refusal = None;
         if self.is_writing() {
             self.simple.start(&self.editor);
@@ -697,6 +715,7 @@ impl App {
                     self.run(ui.ctx(), Action::ZoomTo);
                 }
                 self.layers(ui);
+                self.lyric_lines(ui);
                 if self.in_scroll_view() {
                     return;
                 }

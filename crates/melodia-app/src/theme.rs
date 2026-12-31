@@ -6,12 +6,18 @@ use egui::{
     Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke,
     TextStyle, Theme, Vec2, Visuals,
 };
+use melodia_text::Font;
 
 /// Smallest height of anything that can be clicked.
 const CONTROL_HEIGHT: f32 = 26.0;
 
 /// The line that follows the music. It lets the notes under it show.
 pub(crate) const CURSOR: Color32 = Color32::from_rgba_premultiplied(15, 66, 128, 128);
+
+/// The font of the words in a score.
+pub(crate) fn words() -> FontFamily {
+    FontFamily::Name("words".into())
+}
 
 pub(crate) fn apply(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -22,6 +28,13 @@ pub(crate) fn apply(ctx: &Context) {
         .entry(FontFamily::Proportional)
         .or_default()
         .insert(0, "Inter".to_owned());
+    // Words that are typed into the score look as they do on the page.
+    let serif = Font::get(melodia_text::FontId::serif(false, false)).data();
+    let serif = FontData::from_static(serif);
+    fonts.font_data.insert("Serif".to_owned(), Arc::new(serif));
+    let mut all = vec!["Serif".to_owned()];
+    all.extend(fonts.families[&FontFamily::Proportional].clone());
+    fonts.families.insert(words(), all);
     ctx.set_fonts(fonts);
 
     ctx.set_visuals_of(Theme::Light, light());

@@ -35,12 +35,12 @@ pub(crate) struct Target {
 }
 
 /// A staff in one measure, as it is on a page.
-struct Room<'a> {
-    page: usize,
-    area: &'a MeasureArea,
-    staff: StaffId,
-    top: Length,
-    space: Length,
+pub(crate) struct Room<'a> {
+    pub(crate) page: usize,
+    pub(crate) area: &'a MeasureArea,
+    pub(crate) staff: StaffId,
+    pub(crate) top: Length,
+    pub(crate) space: Length,
     /// What is read on its bottom line.
     bottom_line: i32,
 }
@@ -83,7 +83,7 @@ impl<'a> Room<'a> {
     }
 
     /// Where a place in the music is.
-    fn of(document: &Document, pages: &'a [Page], place: Place) -> Option<Self> {
+    pub(crate) fn of(document: &Document, pages: &'a [Page], place: Place) -> Option<Self> {
         pages.iter().enumerate().find_map(|(page, content)| {
             let mut areas = content.measures.iter();
             let area = areas.find(|area| area.measure == place.measure)?;
@@ -91,7 +91,7 @@ impl<'a> Room<'a> {
         })
     }
 
-    fn bottom(&self) -> Length {
+    pub(crate) fn bottom(&self) -> Length {
         self.top + self.space * 4
     }
 
@@ -108,7 +108,7 @@ impl<'a> Room<'a> {
     }
 
     /// Where the music at a moment is, or would be.
-    fn x_at(&self, document: &Document, pages: &[Page], at: Fraction) -> Length {
+    pub(crate) fn x_at(&self, document: &Document, pages: &[Page], at: Fraction) -> Length {
         let piece = document.pieces.iter().find(|own| own.id == self.area.piece);
         let length = piece.map_or(Fraction::ZERO, |piece| {
             piece.measure_length(self.area.index)
@@ -239,7 +239,7 @@ fn rest(value: NoteValue) -> char {
 }
 
 /// The corners of the box around glyphs.
-fn bounds(shape: &Shape) -> Option<(Point, Point)> {
+pub(crate) fn bounds(shape: &Shape) -> Option<(Point, Point)> {
     let Shape::Glyphs(run) = shape else {
         return None;
     };
