@@ -8,6 +8,7 @@ fn shown(editor: &Editor) -> Vec<(MarkId, String)> {
                 let entry = entry_at_id(editor, entry);
                 format!("{:?} on {entry}", mark.kind)
             }
+            Mark::Line(line) => format!("{:?}", line.kind),
             Mark::Expression(_, mark) => format!("{:?} at {}", mark.kind, mark.at),
         };
         (id, text)

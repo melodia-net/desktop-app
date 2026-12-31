@@ -3,6 +3,7 @@ menu-edit = Édition
 menu-utilities = Utilitaires
 menu-document = Document
 menu-view = Affichage
+menu-lyrics = Paroles
 menu-window = Fenêtre
 menu-help = Aide
 
@@ -99,6 +100,43 @@ typing-lyric = { $kind ->
     [section] Syllabe, section { $number }
 }
 typing-chord = Accord
+lyrics-window = Fenêtre des paroles
+lyrics-text = { $kind ->
+   *[verse] Paroles du couplet { $number }
+    [chorus] Paroles du refrain { $number }
+    [section] Paroles de la section { $number }
+}
+lyrics-click = Placer par clic
+lyrics-click-help = Cliquer sur une note lui donne la syllabe suivante. Ctrl+clic continue tant qu’il en reste.
+lyrics-waiting = { $count ->
+    [0] { "" }
+    [one] 1 syllabe sans note
+   *[other] { $count } syllabes sans note
+}
+lyrics-later = Décaler les paroles à droite depuis cette note
+lyrics-later-gap = Décaler à droite jusqu’à la prochaine note libre
+lyrics-earlier = Décaler les paroles à gauche vers cette note
+lyrics-earlier-gap = Décaler à gauche jusqu’à la prochaine note libre
+lyrics-number = Mettre le numéro devant cette syllabe
+lyrics-auto-number = Numéroter automatiquement
+lyrics-number-verses = Couplets
+lyrics-number-choruses = Refrains
+lyrics-number-sections = Sections
+lyrics-text-side = Justification
+lyrics-text-left = Bord gauche de la syllabe
+lyrics-text-centre = Milieu de la syllabe
+lyrics-text-right = Bord droit de la syllabe
+lyrics-note-side = Alignement
+lyrics-note-left = À gauche de la note
+lyrics-note-centre = Au milieu de la note
+lyrics-note-right = À droite de la note
+lyrics-usual-place = Place habituelle
+lyrics-clone = { $kind ->
+   *[verse] Copier le couplet { $number } vers
+    [chorus] Copier le refrain { $number } vers
+    [section] Copier la section { $number } vers
+}
+lyrics-staff = { $name } (portée { $number })
 status-voice = Voix { $number }
 status-tuplet = Ensuite : groupe de { $count }
 status-inserts = Insertion
@@ -134,6 +172,7 @@ refusal-gone = Cet élément n’est plus dans la partition.
 refusal-too-long = Il n’y a plus de place pour cela dans la mesure.
 refusal-out-of-range = Cette note est trop haute ou trop basse.
 refusal-not-possible = Cela n’est pas possible ici.
+refusal-no-words = Il ne reste plus de syllabe pour cette note. En écrire d’autres dans la fenêtre des paroles.
 refusal-no-chord = Un accord commence par une lettre de A à G. N.C. signifie « pas d’accord ».
 
 ask-save-title = Enregistrer les modifications ?

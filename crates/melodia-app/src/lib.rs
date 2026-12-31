@@ -19,6 +19,7 @@ mod info;
 mod ink;
 mod instruments;
 mod keys;
+mod lyrics;
 mod marking;
 mod measure;
 mod menu;
@@ -39,6 +40,7 @@ mod prompt;
 mod recipe;
 mod save;
 mod selecting;
+mod shape;
 mod sheet;
 mod signing;
 mod speedy;
@@ -67,6 +69,7 @@ use export::{PictureDialog, Round, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
 use format::PageDialog;
+use lyrics::LyricsWindow;
 use marking::Marking;
 use measure::Unit;
 use melodia_edit::{
@@ -89,7 +92,7 @@ use selecting::Selecting;
 use sheet::Arrangement;
 use signing::Signing;
 use text::Text;
-use tool::Tool;
+use tool::{Shape, Tool};
 use typing::Typing;
 use wizard::Wizard;
 use writing::{Leaving, Next};
@@ -193,10 +196,13 @@ pub struct App {
     typing: Option<Typing>,
     /// The verse, chorus or section that is typed.
     lyric_line: LyricLine,
+    lyrics: LyricsWindow,
     /// The open dialog for a clef, key or time signature.
     signing: Option<Signing>,
     placing: Placing,
     marking: Marking,
+    /// What the Smart Shape tool draws while no key is held.
+    shape: Shape,
     /// The tool that the next key in Simple Entry belongs to.
     waits: Option<Tool>,
     /// The letter or digit that is held down in a tool that knows such keys.
@@ -375,9 +381,11 @@ impl App {
             selecting: Selecting::default(),
             typing: None,
             lyric_line: LyricLine::Verse(1),
+            lyrics: LyricsWindow::default(),
             signing: None,
             placing: Placing::default(),
             marking: Marking::default(),
+            shape: Shape::Slur,
             waits: None,
             held: None,
             erases: false,
@@ -479,6 +487,7 @@ impl App {
             }
         }
         if has_keys {
+            self.press_lyric_keys(ui.ctx());
             for action in action::pressed(ui.ctx(), score_has_focus) {
                 self.run(ui.ctx(), action);
             }
@@ -502,6 +511,7 @@ impl App {
             _ => Pointer::Look,
         };
         let is_marking = self.is_marking();
+        let drags = self.drags();
         let is_placing = self.is_placing();
         // What a part has in another place than the score.
         let moved = if self.is_part() {
@@ -537,7 +547,8 @@ impl App {
             placing::draw(document, layout, placing, pages)
         };
         let marking = &self.marking;
-        let draw_marks = |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages);
+        let draw_marks =
+            |pages: &[Page], _: Option<canvas::Spot>| marking.ink(document, pages, &drags);
         let draw: Option<&canvas::Draw<'_>> = match pointer {
             Pointer::Write if is_writing => Some(&draw),
             Pointer::Write => Some(&draw_frame),
@@ -562,6 +573,8 @@ impl App {
             self.stay();
             if is_writing {
                 self.click(touch);
+            } else if self.is_assigning() {
+                self.assign_words(touch);
             } else if self.is_typing_tool() {
                 self.click_to_type(touch);
             } else if self.is_speedy() {
@@ -579,6 +592,7 @@ impl App {
             ui.ctx().request_repaint();
         }
         self.show_typing(ui);
+        self.show_lyrics_window(ui.ctx());
         self.dialogs(ui.ctx());
         self.guard(ui.ctx());
     }
@@ -766,6 +780,19 @@ impl App {
                 }
             }
             Action::FileInfo => self.info_open = true,
+            Action::LyricsWindow
+            | Action::ClickAssignment
+            | Action::LyricsLater
+            | Action::LyricsLaterToGap
+            | Action::LyricsEarlier
+            | Action::LyricsEarlierToGap
+            | Action::LyricNumber
+            | Action::NumberVerses
+            | Action::NumberChoruses
+            | Action::NumberSections
+            | Action::LyricText(_)
+            | Action::LyricNote(_)
+            | Action::LyricUsualPlace => self.run_lyrics(action),
             Action::Print => self.open_print_dialog(),
             Action::About => self.about_open = true,
         }

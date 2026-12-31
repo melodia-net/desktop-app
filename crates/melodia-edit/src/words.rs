@@ -2,13 +2,14 @@
 //! both from what someone types.
 
 use melodia_model::{
-    Alteration, ChordNote, ChordSymbol, EntryId, Fraction, Interval, LyricLine, MeasureId, Pitch,
-    StaffId, Step, Syllable,
+    Alteration, ChordNote, ChordSymbol, EntryId, Fraction, Interval, LyricLine, LyricStyle,
+    MeasureId, Pitch, StaffId, Step, Syllable,
 };
 
 use crate::change::Change;
 use crate::command::Refusal;
 use crate::enter::Written;
+use crate::verse::{self, LyricVoice};
 use crate::{find, modify};
 
 /// A change to the words or the chord symbols of a score.
@@ -23,6 +24,50 @@ pub enum WordEdit {
         /// What it says, as it sounds. Nothing takes it away.
         name: Option<ChordName>,
     },
+    /// Writes all words of a line of lyrics anew. They go under the notes that
+    /// have words already, one after the other. What is left waits.
+    Verse {
+        /// Whose words.
+        voice: LyricVoice,
+        /// The line of lyrics.
+        line: LyricLine,
+        /// The words, with hyphens between their syllables.
+        text: String,
+    },
+    /// Puts the next waiting word under a note.
+    Assign {
+        /// The note.
+        entry: EntryId,
+        /// The line of lyrics.
+        line: LyricLine,
+        /// Goes on with the notes after it until no word waits.
+        all: bool,
+        /// Where to take words from if none wait for the voice of the note.
+        from: LyricVoice,
+    },
+    /// Moves the words from a note on by one note.
+    Shift {
+        /// The first note.
+        entry: EntryId,
+        /// The line of lyrics.
+        line: LyricLine,
+        /// To later notes. Otherwise to earlier ones, over the first word.
+        later: bool,
+        /// Moves only what comes before the next note without a word.
+        to_gap: bool,
+    },
+    /// Copies a line of lyrics to the notes of another voice that start at the
+    /// same time.
+    Clone {
+        /// Whose words.
+        from: LyricVoice,
+        /// Who gets them.
+        to: LyricVoice,
+        /// The line of lyrics.
+        line: LyricLine,
+    },
+    /// Changes how all lyrics are numbered and placed.
+    Style(LyricStyle),
 }
 
 /// What is sung on a note in one line of lyrics.
@@ -71,12 +116,30 @@ impl WordEdit {
                 write_chord(change, *spot, name.as_ref())?;
                 Ok((None, None))
             }
+            Self::Verse { voice, line, text } => verse::write(change, *voice, *line, text),
+            Self::Assign {
+                entry,
+                line,
+                all,
+                from,
+            } => verse::assign(change, *entry, *line, *all, *from),
+            Self::Shift {
+                entry,
+                line,
+                later,
+                to_gap,
+            } => verse::shift(change, *entry, *line, *later, *to_gap),
+            Self::Style(style) => {
+                *change.lyric_style() = *style;
+                Ok((None, None))
+            }
+            Self::Clone { from, to, line } => verse::clone(change, *from, *to, *line),
         }
     }
 }
 
 impl LyricEdit {
-    fn apply(&self, change: &mut Change<'_>) -> Result<(), Refusal> {
+    pub(crate) fn apply(&self, change: &mut Change<'_>) -> Result<(), Refusal> {
         let (slot, index) = change.find_entry(self.entry)?;
         change.go_on_from(slot);
         let is_rest = slot.entries(change.document()).1[index].is_rest();

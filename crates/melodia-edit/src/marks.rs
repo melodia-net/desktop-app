@@ -1,16 +1,16 @@
-//! Articulations and expressions.
+//! Articulations and expressions, and what they share with lines.
 
 use std::collections::BTreeSet;
 
 use melodia_model::{
-    Anchor, Articulation, ArticulationKind, Document, EntryId, Expression, ExpressionKind, MarkId,
-    MeasureId, Placement, Scope,
+    Anchor, Articulation, ArticulationKind, Document, EntryId, Expression, ExpressionKind, Line,
+    LineKind, MarkId, MeasureId, Piece, Placement, Scope,
 };
 
 use crate::change::Change;
 use crate::command::Refusal;
 use crate::enter::Written;
-use crate::{Corner, find, modify};
+use crate::{Corner, find, lines, modify};
 
 /// A mark in a score, with what it is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,6 +19,8 @@ pub enum Mark<'a> {
     Articulation(EntryId, &'a Articulation),
     /// A mark in a measure.
     Expression(MeasureId, &'a Expression),
+    /// From one place to another.
+    Line(&'a Line),
 }
 
 /// An expression that is about to be written.
@@ -51,6 +53,10 @@ pub enum MarkEdit {
     Expression(NewExpression),
     /// Puts them on a side.
     Placement(Placement),
+    /// Makes lines something else.
+    Line(LineKind),
+    /// Moves one or both ends of a line.
+    Ends(Option<Anchor>, Option<Anchor>),
     /// Puts articulations on another entry, or expressions at another moment.
     Attach(Anchor),
 }
@@ -65,10 +71,18 @@ fn is_for_all(kind: &ExpressionKind) -> bool {
     )
 }
 
-/// All articulations and expressions, in the order of the score.
+/// All articulations and expressions, in the order of the score, with the lines
+/// of each piece after them.
 pub fn marks(document: &Document) -> impl Iterator<Item = (MarkId, Mark<'_>)> {
-    let measures = document.pieces.iter().flat_map(|piece| &piece.measures);
-    measures.flat_map(|measure| {
+    document.pieces.iter().flat_map(|piece| {
+        let lines = piece.lines.iter();
+        let lines = lines.map(|line| (line.id, Mark::Line(line)));
+        in_measures(piece).chain(lines)
+    })
+}
+
+fn in_measures(piece: &Piece) -> impl Iterator<Item = (MarkId, Mark<'_>)> {
+    piece.measures.iter().flat_map(|measure| {
         let expressions = measure.expressions.iter();
         let expressions = expressions.map(|own| (own.id, Mark::Expression(measure.id, own)));
         let layers = measure.music.values().flat_map(|music| &music.layers);
@@ -178,6 +192,8 @@ struct Found {
     articulations: Vec<(EntryId, MarkId)>,
     /// The measure of each expression.
     expressions: Vec<(MeasureId, MarkId)>,
+    /// The piece of each line.
+    lines: Vec<(usize, MarkId)>,
 }
 
 fn find_all(change: &Change<'_>, ids: &[MarkId]) -> Result<Found, Refusal> {
@@ -185,16 +201,23 @@ fn find_all(change: &Change<'_>, ids: &[MarkId]) -> Result<Found, Refusal> {
     let mut found = Found {
         articulations: Vec::new(),
         expressions: Vec::new(),
+        lines: Vec::new(),
     };
     for (id, mark) in marks(change.document()) {
         if wanted.contains(&id) {
             match mark {
+                Mark::Line(_) => {}
                 Mark::Articulation(entry, _) => found.articulations.push((entry, id)),
                 Mark::Expression(measure, _) => found.expressions.push((measure, id)),
             }
         }
     }
-    if found.articulations.len() + found.expressions.len() < wanted.len() {
+    for (index, piece) in change.document().pieces.iter().enumerate() {
+        let own = piece.lines.iter().filter(|line| wanted.contains(&line.id));
+        found.lines.extend(own.map(|line| (index, line.id)));
+    }
+    let count = found.articulations.len() + found.expressions.len() + found.lines.len();
+    if count < wanted.len() {
         return Err(Refusal::Gone);
     }
     Ok(found)
@@ -219,6 +242,7 @@ pub(crate) fn delete(change: &mut Change<'_>, ids: &[MarkId]) -> Result<Written,
     for (measure, id) in found.expressions {
         expressions(change, measure)?.retain(|own| own.id != id);
     }
+    lines::edit(change, &found.lines, |_| false)?;
     Ok((None, None))
 }
 
@@ -230,10 +254,13 @@ pub(crate) fn edit(
     let found = find_all(change, ids)?;
     let fits = match edit {
         MarkEdit::Articulation(..) | MarkEdit::Attach(Anchor::Entry(_)) => {
-            found.expressions.is_empty()
+            found.expressions.is_empty() && found.lines.is_empty()
         }
         MarkEdit::Expression(_) | MarkEdit::Attach(Anchor::Position(_)) => {
-            found.articulations.is_empty()
+            found.articulations.is_empty() && found.lines.is_empty()
+        }
+        MarkEdit::Line(_) | MarkEdit::Ends(..) => {
+            found.articulations.is_empty() && found.expressions.is_empty()
         }
         MarkEdit::Placement(_) => true,
     };
@@ -269,6 +296,18 @@ pub(crate) fn edit(
             }
         }
     }
+    lines::edit(change, &found.lines, |line| {
+        match edit {
+            MarkEdit::Placement(placement) => line.placement = *placement,
+            MarkEdit::Line(kind) => line.kind = kind.clone(),
+            MarkEdit::Ends(start, end) => {
+                line.start = start.unwrap_or(line.start);
+                line.end = end.unwrap_or(line.end);
+            }
+            _ => {}
+        }
+        true
+    })?;
     for (measure, id) in found.expressions {
         let all = expressions(change, measure)?;
         let Some(place) = all.iter().position(|own| own.id == id) else {

@@ -9,6 +9,7 @@ use melodia_model::{
 
 use crate::bar::{Context, StaffState};
 use crate::ink::{Ink, Profile, sp, with_music_font};
+use crate::lyrics::FirstWords;
 use crate::page::{Block, Paper, Size, draw_page_text, draw_system, fill_pages, mm, texts_height};
 use crate::rests::Joined;
 use crate::system::{Fit, Score};
@@ -65,6 +66,8 @@ pub(crate) struct Known<S = Drawn> {
     measures: Vec<Measure>,
     /// The staves with lyrics.
     sung: HashSet<StaffId>,
+    /// The words that get a number when lines are numbered.
+    first_words: FirstWords,
     pub(crate) spans: HashSet<Span>,
     pub(crate) systems: Vec<S>,
 }
@@ -295,6 +298,7 @@ impl<S> Known<S> {
             staves: score.context.staves.clone(),
             measures,
             sung,
+            first_words: score.context.first_words.clone(),
             spans,
             systems,
         };
@@ -341,6 +345,10 @@ impl<S> Known<S> {
                 touched[span.from] = true;
                 touched[span.to] = true;
             }
+        }
+        let first_words = &score.context.first_words;
+        for (measure, ..) in self.first_words.symmetric_difference(first_words) {
+            touched[*measure] = true;
         }
         // What is drawn along a line depends on both of its ends.
         let direct = touched.clone();
