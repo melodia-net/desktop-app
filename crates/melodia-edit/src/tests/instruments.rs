@@ -1,7 +1,7 @@
 use melodia_model::{
     Expression, ExpressionKind, Family, GroupSymbol, InstrumentId, KeySignature, NewInstrument,
     NewScore, NewTempo, PageFormat, PieceInfo, Position, Scope, Sound, StaffAttributes, StaffId,
-    Text,
+    Text, WaitingLyrics,
 };
 
 use super::*;
@@ -185,6 +185,14 @@ fn an_instrument_goes_with_everything_on_its_staves() {
     let marks = marks.map(|scope| mark(ids, scope));
     piece.measures[1].expressions = marks.to_vec();
     piece.measures[0].staff_mut(flute).layers[0].first[0].notes[0].cross_staff = Some(upper);
+    let words = |staff| WaitingLyrics {
+        staff,
+        layer: 0,
+        second: false,
+        line: LyricLine::Verse(1),
+        text: "A-men".to_owned(),
+    };
+    piece.waiting_lyrics = vec![words(flute), words(lower)];
     let mut editor = Editor::new(document.clone());
 
     let remove = Command::RemoveInstruments(vec![id(&editor, "Piano")]);
@@ -193,6 +201,7 @@ fn an_instrument_goes_with_everything_on_its_staves() {
     let piece = &editor.document().pieces[0];
     assert_eq!(piece.lines, [kept]);
     assert_eq!(piece.measures[1].expressions, marks[..2]);
+    assert_eq!(piece.waiting_lyrics, [words(flute)]);
     let first = &piece.measures[0].music;
     assert!(!first.contains_key(&upper));
     assert_eq!(first[&flute].layers[0].first[0].notes[0].cross_staff, None);

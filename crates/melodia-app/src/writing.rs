@@ -549,6 +549,9 @@ impl App {
         if self.is_no_chord() {
             return Some("refusal-no-chord");
         }
+        if self.has_no_words() {
+            return Some("refusal-no-words");
+        }
         Some(match self.refusal? {
             Refusal::Gone => "refusal-gone",
             Refusal::TooLong => "refusal-too-long",

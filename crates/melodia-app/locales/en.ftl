@@ -3,6 +3,7 @@ menu-edit = Edit
 menu-utilities = Utilities
 menu-document = Document
 menu-view = View
+menu-lyrics = Lyrics
 menu-window = Window
 menu-help = Help
 
@@ -110,6 +111,43 @@ typing-lyric = { $kind ->
     [section] Syllable, section { $number }
 }
 typing-chord = Chord symbol
+lyrics-window = Lyrics Window
+lyrics-text = { $kind ->
+   *[verse] Words of verse { $number }
+    [chorus] Words of chorus { $number }
+    [section] Words of section { $number }
+}
+lyrics-click = Click Assignment
+lyrics-click-help = Click a note to give it the next word. Ctrl+click goes on until no word is left.
+lyrics-waiting = { $count ->
+    [0] { "" }
+    [one] 1 syllable without a note
+   *[other] { $count } syllables without a note
+}
+lyrics-later = Move Words Right from Here
+lyrics-later-gap = Move Words Right up to the Next Free Note
+lyrics-earlier = Move Words Left to Here
+lyrics-earlier-gap = Move Words Left up to the Next Free Note
+lyrics-number = Include Lyric Number
+lyrics-auto-number = Auto-Number
+lyrics-number-verses = Verses
+lyrics-number-choruses = Choruses
+lyrics-number-sections = Sections
+lyrics-text-side = Justification
+lyrics-text-left = Left Edge of the Syllable
+lyrics-text-centre = Middle of the Syllable
+lyrics-text-right = Right Edge of the Syllable
+lyrics-note-side = Alignment
+lyrics-note-left = Left of the Note
+lyrics-note-centre = Middle of the Note
+lyrics-note-right = Right of the Note
+lyrics-usual-place = Usual Place
+lyrics-clone = { $kind ->
+   *[verse] Clone Verse { $number } to
+    [chorus] Clone Chorus { $number } to
+    [section] Clone Section { $number } to
+}
+lyrics-staff = { $name } (staff { $number })
 status-voice = Voice { $number }
 status-tuplet = Next: tuplet of { $count }
 status-inserts = Insert
@@ -146,6 +184,7 @@ refusal-gone = This is no longer in the score.
 refusal-too-long = There is no room for this in the measure.
 refusal-out-of-range = This note is too high or too low.
 refusal-not-possible = That does not work here.
+refusal-no-words = No word is left for this note. Type more in the Lyrics window.
 refusal-no-chord = A chord symbol starts with a letter from A to G. N.C. means no chord.
 
 ask-save-title = Save changes?

@@ -202,6 +202,11 @@ fn remove_music(change: &mut Change<'_>, piece: usize, staves: &[StaffId]) {
     if change.document().pieces[piece].lines.iter().any(is_loose) {
         change.lines(piece).retain(|line| !is_loose(line));
     }
+    let waiting = &change.document().pieces[piece].waiting_lyrics;
+    if waiting.iter().any(|words| is_gone(&words.staff)) {
+        let waiting = change.waiting_lyrics(piece);
+        waiting.retain(|words| !is_gone(&words.staff));
+    }
 }
 
 fn all_entries(music: &melodia_model::StaffMeasure) -> impl Iterator<Item = &Entry> {

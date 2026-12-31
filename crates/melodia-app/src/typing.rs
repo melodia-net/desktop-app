@@ -3,21 +3,21 @@
 
 use egui::{
     Align2, Area, Color32, Context, Event, EventFilter, FontId, Id, Key, Margin, Order, Pos2, Rect,
-    Role, TextEdit, Ui, UiBuilder, WidgetInfo,
+    TextEdit, Ui, UiBuilder,
     text::{CCursor, CCursorRange},
     vec2,
 };
 use fluent_bundle::FluentArgs;
 use melodia_edit::{ChordTyping, Done, Editor, Go, LyricTyping, Refusal};
-use melodia_model::{Document, LyricLine};
+use melodia_model::{Document, EntryId, LyricLine};
 use melodia_text::Font;
 
 use crate::{
     App,
-    action::Action,
+    action::{self, Action},
     canvas::{Gesture, Touch},
     cursor::Line,
-    page, theme,
+    lyrics, page, theme,
     tool::Tool,
     words::{self, Field},
 };
@@ -88,6 +88,35 @@ impl App {
     /// Whether clicks choose where to type.
     pub(crate) fn is_typing_tool(&self) -> bool {
         matches!(self.tool, Tool::Lyrics | Tool::Chord) && self.proof.is_none()
+    }
+
+    /// The note that is being given words, and their line.
+    pub(crate) fn typed_entry(&self) -> Option<(EntryId, LyricLine)> {
+        let What::Lyric(typing) = self.typing.as_ref()?.what else {
+            return None;
+        };
+        Some((typing.entry(), typing.line()))
+    }
+
+    /// Whether the field for lyrics says something. The score may not know yet.
+    pub(crate) fn has_typed_word(&self) -> bool {
+        let has_word = |typing: &Typing| !typing.text.trim().is_empty();
+        self.typed_entry().is_some() && self.typing.as_ref().is_some_and(has_word)
+    }
+
+    /// Takes the keys that place a syllable, before they zoom the page.
+    pub(crate) fn press_lyric_keys(&mut self, ctx: &Context) {
+        if self.typed_entry().is_none() || !ctx.memory(|memory| memory.has_focus(field_id())) {
+            return;
+        }
+        let actions: Vec<Action> = ctx.input_mut(|input| {
+            let keys = action::LYRIC_KEYS.iter();
+            let pressed = keys.filter(|(keys, _)| input.consume_shortcut(keys));
+            pressed.map(|(_, action)| *action).collect()
+        });
+        for action in actions {
+            self.run(ctx, action);
+        }
     }
 
     fn start_typing(&mut self, what: What) {
@@ -213,7 +242,7 @@ impl App {
     }
 
     /// Goes on to another line of lyrics.
-    fn choose_lyric_line(&mut self, line: LyricLine) {
+    pub(crate) fn choose_lyric_line(&mut self, line: LyricLine) {
         self.lyric_line = line;
         let Some(What::Lyric(typing)) = self.typing.as_ref().map(|typing| typing.what) else {
             return;
@@ -354,49 +383,23 @@ impl App {
 
     /// Chooses the line of lyrics to type in, in the status bar.
     pub(crate) fn lyric_lines(&mut self, ui: &mut Ui) {
-        if !self.is_typing_tool() || self.tool != Tool::Lyrics {
+        if !self.is_typing_tool() || self.tool != Tool::Lyrics || self.lyrics.is_open {
             return;
         }
         ui.separator();
-        let mut line = self.lyric_line;
-        let name = self.text.get_with("lyric-line", &line_values(line));
-        let step = |ui: &mut Ui, sign: &str, name: &str| {
-            let name = self.text.get(name);
-            let button = ui.small_button(sign).on_hover_text(name.clone());
-            button.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
-            button.clicked()
-        };
-        // From the right.
-        if step(ui, "+", "lyric-line-next") {
-            line = with_number(line, number(line).saturating_add(1));
-        }
-        if step(ui, "−", "lyric-line-previous") {
-            line = with_number(line, number(line).saturating_sub(1).max(1));
-        }
-        ui.menu_button(name, |ui| {
-            for kind in [
-                LyricLine::Verse(number(line)),
-                LyricLine::Chorus(number(line)),
-                LyricLine::Section(number(line)),
-            ] {
-                let name = self.text.get_with("lyric-line", &line_values(kind));
-                if ui.selectable_label(kind == line, name).clicked() {
-                    line = kind;
-                }
-            }
-        });
+        let line = lyrics::choose_line(ui, &self.text, self.lyric_line);
         if line != self.lyric_line {
             self.choose_lyric_line(line);
         }
     }
 }
 
-fn number(line: LyricLine) -> u8 {
+pub(crate) fn number(line: LyricLine) -> u8 {
     let (LyricLine::Verse(number) | LyricLine::Chorus(number) | LyricLine::Section(number)) = line;
     number
 }
 
-fn with_number(line: LyricLine, number: u8) -> LyricLine {
+pub(crate) fn with_number(line: LyricLine, number: u8) -> LyricLine {
     match line {
         LyricLine::Verse(_) => LyricLine::Verse(number),
         LyricLine::Chorus(_) => LyricLine::Chorus(number),

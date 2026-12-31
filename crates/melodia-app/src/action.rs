@@ -1,6 +1,7 @@
 //! Everything a menu item or a keyboard shortcut can do.
 
 use egui::{Event, Key, KeyboardShortcut, Modifiers};
+use melodia_model::LyricSide;
 
 use crate::{
     shortcuts::{Keys, Place, Shortcuts},
@@ -90,6 +91,25 @@ pub(crate) enum Action {
     SpaceSystems,
     DocumentOptions,
     ScoreManager,
+    LyricsWindow,
+    /// Clicks give notes their words.
+    ClickAssignment,
+    /// Moves words on by a note, all of them or up to a note without one.
+    LyricsLater,
+    LyricsLaterToGap,
+    LyricsEarlier,
+    LyricsEarlierToGap,
+    /// The number of the verse before one syllable.
+    LyricNumber,
+    /// Numbers before the first words of all lines of a kind.
+    NumberVerses,
+    NumberChoruses,
+    NumberSections,
+    /// The point of the syllable that is under its note.
+    LyricText(LyricSide),
+    /// The point of the note that the syllable is under.
+    LyricNote(LyricSide),
+    LyricUsualPlace,
     Mixer,
     About,
     /// Opens the shortcut editor.
@@ -155,6 +175,31 @@ const CLIPBOARD: [(KeyboardShortcut, Action); 3] = [
     (keys(CTRL, Key::X), Action::Cut),
     (keys(CTRL, Key::C), Action::Copy),
     (keys(CTRL, Key::V), Action::Paste),
+];
+
+/// The keys that the Lyrics tool takes from the others while someone types.
+pub(crate) const LYRIC_KEYS: &[(KeyboardShortcut, Action)] = &[
+    (
+        keys(CTRL_SHIFT, Key::OpenBracket),
+        Action::LyricNote(LyricSide::Left),
+    ),
+    (
+        keys(CTRL_SHIFT, Key::Quote),
+        Action::LyricNote(LyricSide::Centre),
+    ),
+    (
+        keys(CTRL_SHIFT, Key::CloseBracket),
+        Action::LyricNote(LyricSide::Right),
+    ),
+    (
+        keys(CTRL, Key::OpenBracket),
+        Action::LyricText(LyricSide::Left),
+    ),
+    (keys(CTRL, Key::Quote), Action::LyricText(LyricSide::Centre)),
+    (
+        keys(CTRL, Key::CloseBracket),
+        Action::LyricText(LyricSide::Right),
+    ),
 ];
 
 impl Action {
@@ -226,6 +271,17 @@ impl Action {
         Self::ManageParts,
         Self::DocumentOptions,
         Self::ScoreManager,
+        Self::LyricsWindow,
+        Self::ClickAssignment,
+        Self::LyricsLater,
+        Self::LyricsLaterToGap,
+        Self::LyricsEarlier,
+        Self::LyricsEarlierToGap,
+        Self::LyricNumber,
+        Self::NumberVerses,
+        Self::NumberChoruses,
+        Self::NumberSections,
+        Self::LyricUsualPlace,
         Self::About,
         Self::Shortcuts,
     ];
@@ -254,6 +310,7 @@ impl Action {
                 | Self::LastPage
                 | Self::GoToPage
                 | Self::Shortcuts
+                | Self::LyricsWindow
                 | Self::About
         )
     }
@@ -336,6 +393,23 @@ impl Action {
             Self::SpaceSystems => "layout-space",
             Self::DocumentOptions => "document-options",
             Self::ScoreManager => "window-score-manager",
+            Self::LyricsWindow => "lyrics-window",
+            Self::ClickAssignment => "lyrics-click",
+            Self::LyricsLater => "lyrics-later",
+            Self::LyricsLaterToGap => "lyrics-later-gap",
+            Self::LyricsEarlier => "lyrics-earlier",
+            Self::LyricsEarlierToGap => "lyrics-earlier-gap",
+            Self::LyricNumber => "lyrics-number",
+            Self::NumberVerses => "lyrics-number-verses",
+            Self::NumberChoruses => "lyrics-number-choruses",
+            Self::NumberSections => "lyrics-number-sections",
+            Self::LyricText(LyricSide::Left) => "lyrics-text-left",
+            Self::LyricText(LyricSide::Centre) => "lyrics-text-centre",
+            Self::LyricText(LyricSide::Right) => "lyrics-text-right",
+            Self::LyricNote(LyricSide::Left) => "lyrics-note-left",
+            Self::LyricNote(LyricSide::Centre) => "lyrics-note-centre",
+            Self::LyricNote(LyricSide::Right) => "lyrics-note-right",
+            Self::LyricUsualPlace => "lyrics-usual-place",
             Self::About => "help-about",
             Self::Shortcuts => "edit-shortcuts",
             Self::AssignTool(_) => "shortcuts-assign-tool",
@@ -346,9 +420,10 @@ impl Action {
         }
     }
 
-    /// The keys that belong to the clipboard.
+    /// The keys that belong to the clipboard, or to the Lyrics tool.
     pub(crate) fn fixed_keys(self) -> Option<Keys> {
-        let (keys, _) = CLIPBOARD.iter().find(|(_, action)| *action == self)?;
+        let mut all = CLIPBOARD.iter().chain(LYRIC_KEYS);
+        let (keys, _) = all.find(|(_, action)| *action == self)?;
         Some(Keys::of(keys.logical_key, None, keys.modifiers))
     }
 

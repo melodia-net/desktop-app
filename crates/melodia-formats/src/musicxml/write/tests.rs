@@ -266,12 +266,10 @@ fn marks_and_lines_come_back() {
         placement: Placement::Above,
         joins_below: false,
     }];
-    let word = |text: &str, connection| Syllable {
-        line: LyricLine::Verse(1),
-        text: Text::plain(text),
-        connection,
-    };
+    let word =
+        |text: &str, connection| Syllable::new(LyricLine::Verse(1), Text::plain(text), connection);
     entries[0].lyrics = vec![word("glo", LyricConnection::Hyphen)];
+    entries[0].lyrics[0].numbered = true;
     entries[1].lyrics = vec![word("ria", LyricConnection::Extender)];
     let (first, last) = (entries[0].id, entries[3].id);
     put(&mut score, 0, 0, entries);
@@ -379,6 +377,8 @@ fn marks_and_lines_come_back() {
     let entries = first_layer(&read, 0, 0);
     assert_eq!(entries[0].articulations[0].kind, ArticulationKind::Accent);
     assert_eq!(entries[0].lyrics[0].connection, LyricConnection::Hyphen);
+    assert!(entries[0].lyrics[0].numbered);
+    assert_eq!(entries[0].lyrics[0].text.to_plain(), "glo");
     assert_eq!(entries[1].lyrics[0].connection, LyricConnection::Extender);
     assert_eq!(read.lines.len(), lines.len());
     for (kind, ..) in &lines {

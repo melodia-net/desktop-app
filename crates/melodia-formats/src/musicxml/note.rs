@@ -494,20 +494,25 @@ fn read_lyric(node: Node<'_, '_>) -> Option<Syllable> {
     let digits: String = number.chars().filter(char::is_ascii_digit).collect();
     let number_value = digits.parse().unwrap_or(1);
     let name = number.to_ascii_lowercase();
+    let line = if name.contains("chorus") {
+        LyricLine::Chorus(number_value)
+    } else if name.contains("section") {
+        LyricLine::Section(number_value)
+    } else {
+        LyricLine::Verse(number_value)
+    };
+    // Programs write the number of a verse as a part of its first word.
+    let numbered = text.strip_prefix(&format!("{number_value}."));
+    let numbered = numbered.map(|word| word.trim_start_matches([' ', '\u{A0}']).to_owned());
+    let numbered = numbered.filter(|word| !word.is_empty());
+    let connection = match child_text(node, "syllabic") {
+        Some("begin" | "middle") => LyricConnection::Hyphen,
+        _ if extends => LyricConnection::Extender,
+        _ => LyricConnection::End,
+    };
     Some(Syllable {
-        line: if name.contains("chorus") {
-            LyricLine::Chorus(number_value)
-        } else if name.contains("section") {
-            LyricLine::Section(number_value)
-        } else {
-            LyricLine::Verse(number_value)
-        },
-        text: Text::plain(text),
-        connection: match child_text(node, "syllabic") {
-            Some("begin" | "middle") => LyricConnection::Hyphen,
-            _ if extends => LyricConnection::Extender,
-            _ => LyricConnection::End,
-        },
+        numbered: numbered.is_some(),
+        ..Syllable::new(line, Text::plain(numbered.unwrap_or(text)), connection)
     })
 }
 

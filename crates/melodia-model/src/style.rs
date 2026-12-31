@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Length, PageTextKind, StaffStyle, is_default};
+use crate::{Length, LyricLine, LyricPlace, PageTextKind, StaffStyle, is_default};
 
 /// The look of a document: fonts, sizes, thicknesses and distances.
 ///
@@ -17,6 +17,8 @@ pub struct Styles {
     pub text_font: String,
     /// The look of each kind of text.
     pub texts: TextStyles,
+    /// How lyrics are numbered and placed.
+    pub lyrics: LyricStyle,
     /// Thicknesses and distances.
     pub engraving: Engraving,
     /// How far notes are apart.
@@ -42,6 +44,46 @@ pub struct SharedStyle {
     pub revision: u32,
 }
 
+/// How lyrics are numbered and placed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LyricStyle {
+    /// Writes its number before the first word of every verse.
+    pub number_verses: bool,
+    /// The same for choruses.
+    pub number_choruses: bool,
+    /// The same for sections.
+    pub number_sections: bool,
+    /// Where syllables are under their notes.
+    pub place: LyricPlace,
+    /// Where syllables are that are held by more notes.
+    pub held_place: LyricPlace,
+}
+
+impl Default for LyricStyle {
+    fn default() -> Self {
+        Self {
+            number_verses: false,
+            number_choruses: false,
+            number_sections: false,
+            place: LyricPlace::CENTRED,
+            held_place: LyricPlace::LEFT,
+        }
+    }
+}
+
+impl LyricStyle {
+    /// Whether the first word of a line gets its number.
+    #[must_use]
+    pub const fn numbers(&self, line: LyricLine) -> bool {
+        match line {
+            LyricLine::Verse(_) => self.number_verses,
+            LyricLine::Chorus(_) => self.number_choruses,
+            LyricLine::Section(_) => self.number_sections,
+        }
+    }
+}
+
 impl Default for Styles {
     fn default() -> Self {
         Self {
@@ -49,6 +91,7 @@ impl Default for Styles {
             music_font: "Bravura".to_owned(),
             text_font: "Libertinus Serif".to_owned(),
             texts: TextStyles::default(),
+            lyrics: LyricStyle::default(),
             engraving: Engraving::default(),
             spacing: Spacing::default(),
             staff_styles: Vec::new(),

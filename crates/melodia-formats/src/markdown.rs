@@ -203,11 +203,8 @@ mod tests {
             let music = piece.measures[index / 4].music.entry(staff).or_default();
             let id = EntryId::from(1000 + u32::try_from(index).unwrap());
             let mut entry = Entry::rest(id, NoteValue::Quarter);
-            entry.lyrics.push(Syllable {
-                line: *line,
-                text: Text::plain(text),
-                connection,
-            });
+            let text = Text::plain(text);
+            entry.lyrics.push(Syllable::new(*line, text, connection));
             music.layers[0].first.push(entry);
         }
     }

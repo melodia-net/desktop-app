@@ -125,19 +125,41 @@ impl Editor {
         Ok(done)
     }
 
+    /// Runs a command as a part of the last step if the score is still as it was
+    /// after that one, given by its state. Someone who types a word undoes it
+    /// as a whole.
+    ///
+    /// # Errors
+    /// Says why nothing was changed.
+    pub fn run_on(&mut self, command: &Command, state: Option<State>) -> Result<Done, Refusal> {
+        if self.done.is_empty() || state != Some(self.state()) {
+            return self.run(command);
+        }
+        // Words that wait for a note are not seen, but still belong together.
+        let done = self.join_last(command)?;
+        self.undone.clear();
+        Ok(done)
+    }
+
     /// Runs a command as a part of the step before it, so that both are undone
     /// together.
     pub(crate) fn add_to_last(&mut self, command: &Command) -> Result<Done, Refusal> {
+        // Someone may have used the mixer in between, which is undone by itself.
+        if self.done.last().is_none_or(|step| step.changed.is_unseen()) {
+            return self.run(command);
+        }
+        self.join_last(command)
+    }
+
+    fn join_last(&mut self, command: &Command) -> Result<Done, Refusal> {
         let Some(mut step) = self.done.pop() else {
             return self.run(command);
         };
-        if step.changed.is_unseen() {
-            // Someone used the mixer in between, which is undone by itself.
-            self.done.push(step);
-            return self.run(command);
-        }
         let result = self.change(std::slice::from_ref(command));
         let result = result.map(|(log, done)| {
+            // The score is another one than after the step so far.
+            self.last += 1;
+            step.number = self.last;
             step.logs.push(log);
             let changed = both(Some(step.changed.clone()), Some(done.changed.clone()));
             step.changed = changed.unwrap_or(Changed::Everything);

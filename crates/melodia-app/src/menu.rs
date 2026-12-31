@@ -137,6 +137,7 @@ impl App {
                     .max_height(below - 16.0)
                     .show(ui, |ui| self.items(ui, view, &mut chosen));
             });
+            self.lyrics_menu(ui, &mut chosen);
             ui.menu_button(self.text.get("menu-window"), |ui| {
                 self.items(ui, &[&[Action::ScoreManager]], &mut chosen);
                 ui.separator();
@@ -265,6 +266,14 @@ impl App {
             | Action::StepDown
             | Action::PlayHere
             | Action::EditInstrument => self.can_act(action),
+            Action::LyricsLater
+            | Action::LyricsLaterToGap
+            | Action::LyricsEarlier
+            | Action::LyricsEarlierToGap => self.typed_entry().is_some(),
+            Action::LyricNumber
+            | Action::LyricText(_)
+            | Action::LyricNote(_)
+            | Action::LyricUsualPlace => self.has_typed_word(),
             _ => true,
         }
     }
@@ -274,6 +283,11 @@ impl App {
         let arrangement = match action {
             Action::BreakPage => return Some(self.breaks_page()),
             Action::SwitchView => return Some(self.preferences.scroll_view),
+            Action::LyricsWindow => return Some(self.lyrics.is_open),
+            action if self.is_lyric_choice(action).is_some() => {
+                return self.is_lyric_choice(action);
+            }
+            Action::ClickAssignment => return Some(self.is_assigning()),
             Action::Mixer => return self.player.as_ref().map(|player| player.mixer.is_open),
             Action::PagesSingle => Arrangement::Single,
             Action::PagesFacing => Arrangement::Facing,
