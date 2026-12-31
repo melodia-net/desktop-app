@@ -15,6 +15,7 @@ workspace = true
 eframe = { workspace = true, features = ["persistence", "wayland", "wgpu", "x11"] }
 melodia-app.workspace = true
 melodia-finale.workspace = true
+melodia-midi.workspace = true
 pollster.workspace = true
 rfd.workspace = true
 sys-locale.workspace = true

@@ -64,6 +64,7 @@ pub fn setup(language: &str, interface_proof: bool) -> Setup {
         printers: None,
         readers: Vec::new(),
         sounds: None,
+        keyboards: None,
         interface_proof,
         test_build: None,
     }

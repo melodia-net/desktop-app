@@ -18,6 +18,7 @@ melodia-edit = { path = "crates/melodia-edit" }
 melodia-engrave = { path = "crates/melodia-engrave" }
 melodia-finale = { path = "crates/melodia-finale" }
 melodia-formats = { path = "crates/melodia-formats" }
+melodia-midi = { path = "crates/melodia-midi" }
 melodia-model = { path = "crates/melodia-model" }
 melodia-play = { path = "crates/melodia-play" }
 melodia-render = { path = "crates/melodia-render" }

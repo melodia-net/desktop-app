@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use egui::{DragValue, Role, Sense, StrokeKind, Ui, Vec2, WidgetInfo};
 use fluent_bundle::FluentArgs;
-use melodia_audio::{Playback, PlaybackError, SoundBank, State};
+use melodia_audio::{Hands, Instrument, Playback, PlaybackError, SoundBank, State};
 use melodia_model::{Document, Fraction, InstrumentId, MeasureId, Note, Piece, StaffId};
-use melodia_play::{Place, Timeline, perform, try_notes};
+use melodia_play::{Place, Timeline, perform, sound_of, try_notes};
 
 use crate::{
     Message,
@@ -40,6 +40,8 @@ pub(crate) struct Player {
     playback: Playback,
     /// Plays notes while someone writes them.
     trial: Playback,
+    /// Sounds what someone plays on a MIDI keyboard.
+    live: Instrument,
     /// The number of each measure. An upbeat has 0.
     numbers: Vec<i32>,
     /// Tells after an edit where each measure went.
@@ -63,6 +65,7 @@ impl Player {
         Some(Self {
             playback: Playback::new(SoundBank::new(sounds).ok()?),
             trial: Playback::new(SoundBank::new(sounds).ok()?),
+            live: Instrument::new(SoundBank::new(sounds).ok()?),
             numbers: Vec::new(),
             measures: Vec::new(),
             timeline: Timeline::default(),
@@ -72,6 +75,12 @@ impl Player {
             place: None,
             starts: 0,
         })
+    }
+
+    /// Plays the keys of a MIDI keyboard, with the instrument of the first
+    /// staff.
+    pub(crate) fn hands(&self) -> Hands {
+        self.live.hands()
     }
 
     /// Takes the first piece of a new score.
@@ -92,6 +101,9 @@ impl Player {
         self.playback.stop();
         self.is_ready = false;
         let piece = document.pieces.first();
+        if let Some((piece, staff)) = piece.and_then(|piece| Some((piece, piece.staves.first()?))) {
+            self.live.set_sound(sound_of(piece, staff.id));
+        }
         self.numbers = piece.map(numbers).unwrap_or_default();
         let measures = piece.map_or(&[][..], |piece| &piece.measures);
         let measures = measures.iter().map(|measure| measure.id).collect();
@@ -121,6 +133,7 @@ impl Player {
         };
         let notes = try_notes(piece, staff, notes);
         self.playback.leave();
+        self.live.leave();
         self.trial.set_performance(Arc::new(notes));
         self.trial.play(Duration::ZERO);
     }
@@ -184,6 +197,7 @@ impl Player {
         }
         self.prepare(document);
         self.trial.leave();
+        self.live.leave();
         self.starts += 1;
         let from = self.playback.position();
         let is_over = self.is_over();
@@ -258,6 +272,19 @@ impl Player {
             ctx.request_repaint_after(wait);
         }
         problem
+    }
+
+    /// Keeps the MIDI keyboard sounding, also while the window is hidden.
+    pub(crate) fn update_live(&mut self, ctx: &egui::Context) {
+        if self.live.is_waiting() && !self.is_playing() {
+            // Some sound cards serve only one at a time.
+            self.playback.leave();
+            self.trial.leave();
+        }
+        self.live.update();
+        if let Some(wait) = self.live.next_update() {
+            ctx.request_repaint_after(wait);
+        }
     }
 
     /// Where the cursor stands. A score that nobody plays has none.

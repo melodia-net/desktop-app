@@ -111,6 +111,8 @@ midir supports MIDI devices on all three systems. The target is under 10 ms from
 
 Melodia listens to every keyboard that is plugged in, so there is nothing to choose before playing. The systems have no common way to tell when one comes or goes, so `melodia-midi` looks twice a second. On macOS, whether it finds keyboards that are plugged in after the start still has to be tried on a real Mac. A keyboard that is unplugged lets go of its keys.
 
+Played keys go from the MIDI thread straight to the sound thread, with the instrument of the first staff. The interface only opens the sound card with the first key, and closes it after a minute without any, because some cards serve only one program at a time. Keys are silent while another window is in front.
+
 ### Files
 
 | Format | Plan |
