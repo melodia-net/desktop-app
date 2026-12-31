@@ -249,9 +249,11 @@ fn asks_before_work_is_lost() {
     // What is saved can go without a question.
     press(&mut window, Modifiers::COMMAND, Key::N);
     assert!(!asks(&window));
+    click(&mut window, "Create");
     keys(&mut window, &[Key::D]);
     press(&mut window, Modifiers::COMMAND, Key::N);
     click(&mut window, "Save");
+    click(&mut window, "Create");
     keys(&mut window, &[Key::E]);
     let files = disk.0.borrow();
     let all: Vec<_> = files

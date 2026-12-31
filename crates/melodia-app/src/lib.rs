@@ -14,6 +14,7 @@ mod file;
 mod icon;
 mod info;
 mod ink;
+mod instruments;
 mod keys;
 mod measure;
 mod menu;
@@ -32,6 +33,7 @@ mod speedy;
 mod text;
 mod theme;
 mod tool;
+mod wizard;
 mod writing;
 
 use std::sync::{
@@ -62,6 +64,7 @@ use selecting::Selecting;
 use sheet::Arrangement;
 use text::Text;
 use tool::Tool;
+use wizard::Wizard;
 use writing::{Leaving, Next};
 
 pub use backup::{Backup, Backups};
@@ -160,6 +163,7 @@ pub struct App {
     about_open: bool,
     info_open: bool,
     test_build: Option<&'static str>,
+    wizard: Wizard,
     pictures: PictureDialog,
     printers: Option<Box<dyn Printers>>,
     print_dialog: PrintDialog,
@@ -241,6 +245,7 @@ impl App {
         ];
         readers.extend(setup.readers);
         let (inbox, deliveries) = Inbox::new(ctx, readers);
+        let wizard = Wizard::new(&setup.languages);
         let proof = setup.interface_proof;
         let document = Document::default();
         let mut player = setup.sounds.and_then(Player::new);
@@ -313,6 +318,7 @@ impl App {
             about_open: false,
             info_open: false,
             test_build: setup.test_build,
+            wizard,
             pictures: PictureDialog::default(),
             printers: setup.printers,
             print_dialog: PrintDialog::default(),
@@ -498,6 +504,7 @@ impl App {
         );
         match action {
             Action::New => self.leave_for(ctx, Next::New),
+            Action::NewEmpty => self.leave_for(ctx, Next::NewEmpty),
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::Cut
@@ -816,6 +823,7 @@ impl App {
                 None => {}
             }
         }
+        self.show_wizard(ctx);
         self.picture_dialog(ctx);
         self.show_print_dialog(ctx);
         self.ask_about_leaving(ctx);
