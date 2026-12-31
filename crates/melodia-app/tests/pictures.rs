@@ -9,6 +9,19 @@ mod common;
 use egui::{Key, Modifiers, Theme, Vec2};
 use egui_kittest::{Harness, kittest::Queryable};
 
+/// Printers to show in the dialog.
+struct Office;
+
+impl melodia_app::Printers for Office {
+    fn list(&self) -> Vec<String> {
+        vec!["Office printer".to_owned()]
+    }
+
+    fn set_up(&self, _printer: &str, _page: (melodia_model::Length, melodia_model::Length)) {}
+
+    fn print(&self, _job: melodia_app::PrintJob, _inbox: melodia_app::Inbox) {}
+}
+
 type Window = Harness<'static, Option<melodia_app::App>>;
 
 struct Picture {
@@ -31,6 +44,7 @@ fn take(picture: &Picture, prepare: impl FnOnce(&mut Window)) {
     disk.0.borrow_mut().push(file);
     let setup = melodia_app::Setup {
         files: Box::new(disk),
+        printers: Some(Box::new(Office)),
         sounds: Some(include_bytes!(
             "../../melodia-audio/sounds/MuseScore_General_Lite.sf3"
         )),
@@ -144,6 +158,29 @@ fn pictures() {
         window.key_press_modifiers(Modifiers::COMMAND, Key::O);
         window.run();
         window.key_press_modifiers(Modifiers::COMMAND, Key::E);
+    });
+    let export = Picture {
+        name: "export-pictures",
+        ..quartet
+    };
+    take(&export, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.get_by_label("File").click();
+        window.run();
+        window.get_by_label("Export").click();
+        window.run();
+        window.get_by_label_contains("Pictures").click();
+    });
+    let print = Picture {
+        name: "print",
+        language: "fr",
+        ..quartet
+    };
+    take(&print, |window| {
+        window.key_press_modifiers(Modifiers::COMMAND, Key::O);
+        window.run();
+        window.key_press_modifiers(Modifiers::COMMAND, Key::P);
     });
     let info = Picture {
         name: "file-info",

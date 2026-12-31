@@ -64,6 +64,41 @@ pub struct Written {
     pub contents: Vec<u8>,
     /// What this kind of file cannot hold.
     pub warnings: Vec<Message>,
+    /// Files that belong beside this one.
+    pub more: Option<More>,
+}
+
+impl Written {
+    pub(crate) fn new(contents: Vec<u8>) -> Self {
+        Self {
+            contents,
+            warnings: Vec::new(),
+            more: None,
+        }
+    }
+}
+
+/// The other pages of a score, when each page is a file. Their names differ only
+/// in the end, such as `Song-1.png` and `Song-2.png`.
+#[derive(Debug)]
+pub struct More {
+    /// The end that belongs to the first file.
+    pub first: String,
+    /// The end of each other name, and the contents of that file.
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+impl More {
+    /// The names of the other files, for the name of the first, all without
+    /// their endings.
+    #[must_use]
+    pub fn names<'a>(&'a self, first: &str) -> Vec<(String, &'a [u8])> {
+        let start = first.strip_suffix(&self.first).unwrap_or(first);
+        self.files
+            .iter()
+            .map(|(end, contents)| (format!("{start}{end}"), contents.as_slice()))
+            .collect()
+    }
 }
 
 /// Makes the contents of a file with an ending. It may take its time, so the
@@ -84,7 +119,8 @@ pub trait Files {
     fn take_dropped(&self, file: egui::DroppedFileHandle, inbox: Inbox);
 
     /// Asks where to save, suggests a name without its ending, saves there and
-    /// tells the inbox. Does nothing if nobody chooses. It must not wait.
+    /// tells the inbox when it starts and ends. Does nothing if nobody chooses.
+    /// It must not wait.
     fn save_as(&self, name: &str, kinds: Vec<Kind>, write: Write, inbox: Inbox);
 
     /// Replaces the file at a path from an earlier delivery, and tells the
@@ -161,6 +197,20 @@ pub(crate) enum Delivery {
         path: Option<String>,
         result: Result<Box<LaidOut>, Message>,
     },
+    /// A copy of the score in another kind of file is being made.
+    Exporting {
+        name: String,
+    },
+    /// The printer has all pages, or someone cancelled and it has none.
+    Printed {
+        name: String,
+        result: Result<bool, Message>,
+    },
+    Exported {
+        name: String,
+        /// What did not go into the file.
+        result: Result<Vec<Message>, Message>,
+    },
     Saved {
         /// The [`Inbox::state`] that was saved.
         state: State,
@@ -184,6 +234,8 @@ pub struct Inbox {
     pub(crate) score: u64,
     /// The state of that score that is being saved.
     pub(crate) state: State,
+    /// Whether a copy is made, and not the score's own file.
+    pub(crate) exports: bool,
 }
 
 impl Inbox {
@@ -195,6 +247,7 @@ impl Inbox {
             sender,
             score: 0,
             state: State::default(),
+            exports: false,
         };
         (inbox, receiver)
     }
@@ -229,14 +282,36 @@ impl Inbox {
         });
     }
 
+    /// Tells the app that someone chose a place, and writing starts.
+    pub fn saving(&self, name: &str) {
+        if self.exports {
+            self.send(Delivery::Exporting {
+                name: name.to_owned(),
+            });
+        }
+    }
+
     /// Tells the app that a file was saved, with the warnings from [`Written`],
     /// or why it was not.
     pub fn saved(&self, name: &str, path: Option<String>, result: Result<Vec<Message>, Message>) {
+        if self.exports {
+            let name = name.to_owned();
+            return self.send(Delivery::Exported { name, result });
+        }
         self.send(Delivery::Saved {
             score: self.score,
             state: self.state,
             name: name.to_owned(),
             path,
+            result,
+        });
+    }
+
+    /// Tells the app that the printer has all pages, that someone cancelled, or
+    /// why nothing was printed.
+    pub fn printed(&self, name: &str, result: Result<bool, Message>) {
+        self.send(Delivery::Printed {
+            name: name.to_owned(),
             result,
         });
     }
