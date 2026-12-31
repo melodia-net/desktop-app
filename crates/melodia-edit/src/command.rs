@@ -1,0 +1,208 @@
+use std::fmt;
+
+use melodia_model::{
+    AccidentalDisplay, Alteration, Beam, Duration, EntryId, Grace, MeasureId, NoteId, Pitch,
+    StemDirection, Tie, Tuplet,
+};
+
+use crate::{Changed, Place};
+
+/// A change to a score.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Writes an entry over what is at a place. Music that is only partly
+    /// covered makes room, and everything after it stays where it is.
+    Enter {
+        /// Where it starts.
+        place: Place,
+        /// What to write.
+        entry: NewEntry,
+    },
+    /// Writes an entry at a place and moves what follows in the measure later.
+    Insert {
+        /// Where it starts.
+        place: Place,
+        /// What to write.
+        entry: NewEntry,
+    },
+    /// Writes a tuplet over what is at a place. It holds the entry, then rests.
+    EnterTuplet {
+        /// Where it starts.
+        place: Place,
+        /// The tuplet.
+        tuplet: Tuplet,
+        /// Its first entry.
+        entry: NewEntry,
+    },
+    /// Makes an entry the first of a new tuplet, which is filled with rests.
+    StartTuplet {
+        /// The entry.
+        entry: EntryId,
+        /// The tuplet.
+        tuplet: Tuplet,
+    },
+    /// Takes entries out. What follows in the measure moves earlier. A tuplet is
+    /// filled up with rests, and goes with its last note.
+    Delete(Vec<EntryId>),
+    /// Takes single notes out of their chords. An entry goes with its last
+    /// note.
+    DeleteNotes(Vec<NoteId>),
+    /// Adds notes to a chord, or turns a rest into a note. Pitches that are
+    /// already there are left out.
+    AddNotes {
+        /// The entry.
+        entry: EntryId,
+        /// What to add.
+        pitches: Vec<Pitch>,
+    },
+    /// Changes notes, chords and rests as a whole.
+    EditEntries {
+        /// Which ones.
+        entries: Vec<EntryId>,
+        /// What to change.
+        edit: EntryEdit,
+    },
+    /// Changes single notes.
+    EditNotes {
+        /// Which ones.
+        notes: Vec<NoteId>,
+        /// What to change.
+        edit: NoteEdit,
+    },
+    /// Fills voices with rests to the end of their measures. Each place stands
+    /// for its voice. A voice without entries stays empty.
+    FillWithRests(Vec<Place>),
+    /// Adds empty measures at the end of a piece, given by one of its measures.
+    /// A final barline moves along.
+    AddMeasures {
+        /// Any measure of the piece.
+        piece_of: MeasureId,
+        /// How many.
+        count: usize,
+    },
+    /// Puts empty measures before a measure.
+    InsertMeasures {
+        /// The measure that they come before.
+        before: MeasureId,
+        /// How many.
+        count: usize,
+    },
+    /// Takes measures out of the score, with everything in them. A piece keeps
+    /// at least one.
+    DeleteMeasures(Vec<MeasureId>),
+}
+
+/// An entry that is about to be written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewEntry {
+    /// How long it is written.
+    pub duration: Duration,
+    /// The notes. A rest has none.
+    pub pitches: Vec<Pitch>,
+    /// Ties the notes to the next ones.
+    pub tie: bool,
+    /// Makes it a grace note, which is put before what is at the place and
+    /// covers nothing.
+    pub grace: Option<Grace>,
+}
+
+impl NewEntry {
+    /// A rest.
+    #[must_use]
+    pub fn rest(duration: impl Into<Duration>) -> Self {
+        Self::notes(duration, &[])
+    }
+
+    /// A note or chord.
+    #[must_use]
+    pub fn notes(duration: impl Into<Duration>, pitches: &[Pitch]) -> Self {
+        Self {
+            duration: duration.into(),
+            pitches: pitches.to_vec(),
+            tie: false,
+            grace: None,
+        }
+    }
+}
+
+/// A change to a note, chord or rest as a whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryEdit {
+    /// How long it is written. What follows in the measure moves along.
+    Duration(Duration),
+    /// Makes it a grace note, or an ordinary one again. What follows moves
+    /// along.
+    Grace(Option<Grace>),
+    /// Turns notes into a rest.
+    Rest,
+    /// The direction of the stem.
+    Stem(StemDirection),
+    /// How it is beamed to the entry before it.
+    Beam(Beam),
+    /// Whether it is left out of print.
+    Hidden(bool),
+}
+
+/// A change to a single note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoteEdit {
+    /// Another pitch. A tie to a note that follows takes that one along.
+    Pitch(Pitch),
+    /// Raises or lowers it by staff positions. It then follows the key.
+    Steps(i32),
+    /// Raises or lowers it by an octave or more, with the same accidental.
+    Octaves(i8),
+    /// Sharp, flat, natural and so on, on the same line or space. Counted from
+    /// the written note, as on a transposing instrument.
+    Alteration(Alteration),
+    /// Raises or lowers it by semitones, on the same line or space.
+    Semitones(i8),
+    /// Spells it as the other note with the same sound.
+    Respell,
+    /// A tie to the next note.
+    Tie(Option<Tie>),
+    /// Whether the accidental is printed.
+    Accidental(AccidentalDisplay),
+}
+
+/// What came of a command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Done {
+    /// What looks different now.
+    pub changed: Changed,
+    /// The entry that was written or changed, if there is one in particular.
+    pub entry: Option<EntryId>,
+    /// The last note that was written or changed, if there is one in
+    /// particular.
+    pub note: Option<NoteId>,
+}
+
+/// Why a command changed nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// What it was about is no longer in the score.
+    Gone,
+    /// The measure or tuplet has no room for it.
+    TooLong,
+    /// The note would be higher or lower than any instrument, or have more than
+    /// a double accidental.
+    OutOfRange,
+    /// It cannot be done to this, such as a tie on a rest.
+    NotPossible,
+    /// It would change nothing.
+    NothingToDo,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Gone => "it is no longer in the score",
+            Self::TooLong => "there is no room for it",
+            Self::OutOfRange => "the note is out of range",
+            Self::NotPossible => "that is not possible here",
+            Self::NothingToDo => "nothing would change",
+        })
+    }
+}
+
+impl std::error::Error for Refusal {}

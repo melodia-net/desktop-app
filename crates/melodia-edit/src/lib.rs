@@ -2,4 +2,43 @@
 //! filters and transposition.
 //!
 //! Menus, tools, MIDI input, scripts and tests all change a score through the
-//! commands of this crate, never directly.
+//! [`Command`]s of this crate, never directly. An [`Editor`] holds the score,
+//! runs the commands and can undo every one of them.
+//!
+//! A command either does all of its work or refuses and changes nothing. It
+//! says which measures look different afterwards, so that only those need to be
+//! laid out again.
+//!
+//! ```
+//! use melodia_edit::{Command, Editor, NewEntry, Place};
+//! use melodia_model::{Alteration, Clef, Document, Fraction, NoteValue, Pitch, Step};
+//!
+//! let document = Document::with_instrument("Flute", &[Clef::TREBLE], 4);
+//! let piece = &document.pieces[0];
+//! let start = Place::new(piece.staves[0].id, piece.measures[0].id, Fraction::ZERO);
+//! let mut editor = Editor::new(document);
+//!
+//! let g = Pitch::new(Step::G, Alteration::NATURAL, 4);
+//! let entry = NewEntry::notes(NoteValue::Quarter, &[g]);
+//! editor.run(&Command::Enter { place: start, entry }).unwrap();
+//! assert_eq!(editor.document().pieces[0].entries().count(), 1);
+//! editor.undo();
+//! assert_eq!(editor.document().pieces[0].entries().count(), 0);
+//! ```
+
+mod change;
+mod command;
+mod editor;
+mod enter;
+mod find;
+mod measures;
+mod modify;
+mod nodes;
+mod place;
+mod rests;
+#[cfg(test)]
+mod tests;
+
+pub use command::{Command, Done, EntryEdit, NewEntry, NoteEdit, Refusal};
+pub use editor::{Changed, Editor, State};
+pub use place::{Place, pitch_at};

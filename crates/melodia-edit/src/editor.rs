@@ -1,0 +1,163 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use melodia_model::{Document, MeasureId};
+
+use crate::change::{Change, Log};
+use crate::command::{Command, Done, Refusal};
+
+/// The part of a score that a step changed.
+///
+/// It names what is different in the score. What is drawn can also change next
+/// to it, as where a tie arrives from the measure before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Changed {
+    /// Only what is in these measures, and the lines over them.
+    Measures(BTreeSet<MeasureId>),
+    /// Possibly all of it, as after a new key.
+    Everything,
+}
+
+/// A score that is being written, with all the steps that led to it.
+#[derive(Debug)]
+pub struct Editor {
+    document: Arc<Document>,
+    done: Vec<Step>,
+    undone: Vec<Step>,
+    /// The number of the last step ever made.
+    last: u64,
+    /// The state that is on the disk.
+    saved: State,
+}
+
+#[derive(Debug)]
+struct Step {
+    number: u64,
+    commands: Vec<Command>,
+    /// What to put back to undo it, or to do it again.
+    log: Log,
+    changed: Changed,
+}
+
+/// Stands for the score as it is after a certain step. Two equal states are the
+/// same score.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct State(u64);
+
+impl Editor {
+    /// Starts to edit a score that has just been opened or made.
+    #[must_use]
+    pub fn new(document: impl Into<Arc<Document>>) -> Self {
+        Self {
+            document: document.into(),
+            done: Vec::new(),
+            undone: Vec::new(),
+            last: 0,
+            saved: State(0),
+        }
+    }
+
+    /// The score as it is now.
+    ///
+    /// Someone who keeps a clone, for example to save it, keeps the score as it
+    /// is at this moment. The next change then has to copy it, so give it back
+    /// soon.
+    #[must_use]
+    pub const fn document(&self) -> &Arc<Document> {
+        &self.document
+    }
+
+    /// Runs a command as one step.
+    ///
+    /// # Errors
+    /// Says why nothing was changed.
+    pub fn run(&mut self, command: &Command) -> Result<Done, Refusal> {
+        self.run_all(std::slice::from_ref(command))
+    }
+
+    /// Runs commands that are undone together, and returns what came of the
+    /// last one.
+    ///
+    /// # Errors
+    /// If one refuses, none of them changes anything.
+    pub fn run_all(&mut self, commands: &[Command]) -> Result<Done, Refusal> {
+        let mut change = Change::new(Arc::make_mut(&mut self.document));
+        let mut written = (None, None);
+        for command in commands {
+            match command.apply(&mut change) {
+                Ok(done) => written = done,
+                Err(refusal) => {
+                    change.cancel();
+                    return Err(refusal);
+                }
+            }
+        }
+        let (log, changed) = change.finish().ok_or(Refusal::NothingToDo)?;
+        self.last += 1;
+        self.undone.clear();
+        self.done.push(Step {
+            number: self.last,
+            commands: commands.to_vec(),
+            log,
+            changed: changed.clone(),
+        });
+        let (entry, note) = written;
+        Ok(Done {
+            changed,
+            entry,
+            note,
+        })
+    }
+
+    /// Takes the last step back. Nothing if there is none.
+    pub fn undo(&mut self) -> Option<Changed> {
+        let step = self.done.pop()?;
+        let step = self.put_back(step);
+        let changed = step.changed.clone();
+        self.undone.push(step);
+        Some(changed)
+    }
+
+    /// Does the last undone step again. Nothing if there is none.
+    pub fn redo(&mut self) -> Option<Changed> {
+        let step = self.undone.pop()?;
+        let step = self.put_back(step);
+        let changed = step.changed.clone();
+        self.done.push(step);
+        Some(changed)
+    }
+
+    fn put_back(&mut self, step: Step) -> Step {
+        let document = Arc::make_mut(&mut self.document);
+        let log = step.log.put_back(document);
+        Step { log, ..step }
+    }
+
+    /// The steps that can be undone, from the last one back.
+    pub fn undo_steps(&self) -> impl ExactSizeIterator<Item = &[Command]> {
+        self.done.iter().rev().map(|step| step.commands.as_slice())
+    }
+
+    /// The steps that can be done again, from the next one on.
+    pub fn redo_steps(&self) -> impl ExactSizeIterator<Item = &[Command]> {
+        let steps = self.undone.iter().rev();
+        steps.map(|step| step.commands.as_slice())
+    }
+
+    /// The state of the score now, to give to [`Editor::saved`] later.
+    #[must_use]
+    pub fn state(&self) -> State {
+        State(self.done.last().map_or(0, |step| step.number))
+    }
+
+    /// Notes that the score was saved as it was in a state.
+    pub fn saved(&mut self, state: State) {
+        self.saved = state;
+    }
+
+    /// Whether the score differs from the one that was saved or opened last.
+    #[must_use]
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.saved != self.state()
+    }
+}

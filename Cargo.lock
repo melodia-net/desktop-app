@@ -2180,6 +2180,9 @@ dependencies = [
 [[package]]
 name = "melodia-edit"
 version = "0.0.0"
+dependencies = [
+ "melodia-model",
+]
 
 [[package]]
 name = "melodia-engrave"
