@@ -402,10 +402,19 @@ impl Part<'_, '_> {
             let said = self.writer.plain(&syllable.text);
             let goes_on = syllable.connection == LyricConnection::Hyphen;
             let place = (one.staff, one.voice, syllable.line);
-            let went_on = self.open_words.insert(place, goes_on).unwrap_or(false);
+            let before = self.open_words.insert(place, goes_on);
+            let (is_first, went_on) = (before.is_none(), before.unwrap_or(false));
             if said.is_empty() {
                 continue;
             }
+            let (LyricLine::Verse(digits) | LyricLine::Chorus(digits) | LyricLine::Section(digits)) =
+                syllable.line;
+            let styles = &self.writer.document.styles.lyrics;
+            let said = if syllable.numbered || (styles.numbers(syllable.line) && is_first) {
+                format!("{digits}.\u{A0}{said}")
+            } else {
+                said
+            };
             let number = match syllable.line {
                 LyricLine::Verse(number) => number.to_string(),
                 LyricLine::Chorus(number) => format!("chorus{number}"),

@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use melodia_model::{
     Adjustments, Anchor, Document, Element, EntryId, Fraction, Handle, Ids, InstrumentId, Layer,
-    Layout, Length, Line, Measure, MeasureId, Mix, Note, NoteId, Offset, Passage, Piece, PieceId,
-    Staff,
+    Layout, Length, Line, LyricStyle, Measure, MeasureId, Mix, Note, NoteId, Offset, Passage,
+    Piece, PieceId, Staff, WaitingLyrics,
 };
 
 use crate::find::{self, Slot};
@@ -33,6 +33,11 @@ enum Old {
         piece: usize,
         lines: Vec<Line>,
     },
+    WaitingLyrics {
+        piece: usize,
+        words: Vec<WaitingLyrics>,
+    },
+    LyricStyle(LyricStyle),
     /// The score or a part.
     Layout {
         index: usize,
@@ -100,6 +105,13 @@ impl Old {
             Self::Lines { piece, mut lines } => {
                 std::mem::swap(&mut document.pieces[piece].lines, &mut lines);
                 Self::Lines { piece, lines }
+            }
+            Self::WaitingLyrics { piece, mut words } => {
+                std::mem::swap(&mut document.pieces[piece].waiting_lyrics, &mut words);
+                Self::WaitingLyrics { piece, words }
+            }
+            Self::LyricStyle(style) => {
+                Self::LyricStyle(std::mem::replace(&mut document.styles.lyrics, style))
             }
             Self::Layout { index, mut layout } => {
                 std::mem::swap(&mut document.layouts[index], &mut *layout);
@@ -279,6 +291,23 @@ impl<'a> Change<'a> {
         lines
     }
 
+    /// How lyrics are numbered and placed, to change.
+    pub(crate) fn lyric_style(&mut self) -> &mut LyricStyle {
+        let style = &mut self.document.styles.lyrics;
+        self.log.push(Old::LyricStyle(*style));
+        style
+    }
+
+    /// The words of a piece that have no note, to change.
+    pub(crate) fn waiting_lyrics(&mut self, piece: usize) -> &mut Vec<WaitingLyrics> {
+        let words = &mut self.document.pieces[piece].waiting_lyrics;
+        self.log.push(Old::WaitingLyrics {
+            piece,
+            words: words.clone(),
+        });
+        words
+    }
+
     /// The score or a part, to change.
     pub(crate) fn layout(&mut self, index: usize) -> &mut Layout {
         // Later entries of the log are put back first, so once is only enough
@@ -441,6 +470,10 @@ impl<'a> Change<'a> {
             Old::Layout { index, layout } => self.document.layouts.get(*index) != Some(layout),
             Old::Layouts(layouts) => self.document.layouts != *layouts,
             Old::Lines { piece, lines } => self.document.pieces[*piece].lines != *lines,
+            Old::LyricStyle(style) => self.document.styles.lyrics != *style,
+            Old::WaitingLyrics { piece, words } => {
+                self.document.pieces[*piece].waiting_lyrics != *words
+            }
             Old::Mix {
                 piece,
                 instrument,
@@ -555,6 +588,8 @@ impl<'a> Change<'a> {
                     }
                     changed.insert(measure.id);
                 }
+                // They are on no page.
+                Old::WaitingLyrics { .. } => {}
                 Old::Width { measure, .. } => {
                     changed.insert(*measure);
                 }
@@ -562,6 +597,7 @@ impl<'a> Change<'a> {
                 | Old::Layout { .. }
                 | Old::Layouts(_)
                 | Old::Staves { .. }
+                | Old::LyricStyle(_)
                 | Old::Move { .. } => {
                     return Changed::Everything;
                 }

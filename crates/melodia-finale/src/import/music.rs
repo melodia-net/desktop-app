@@ -649,26 +649,28 @@ pub(super) fn step(from_c: i64) -> Step {
 
 fn syllable(source: &exchange::Lyric) -> Syllable {
     let number = small(source.number);
-    let text = source.text.as_str();
-    let text = if source.shown_number.is_empty() {
-        text.to_owned()
+    let line = match source.kind.as_str() {
+        "chorus" => LyricLine::Chorus(number),
+        "section" => LyricLine::Section(number),
+        _ => LyricLine::Verse(number),
+    };
+    let shown = source.shown_number.trim();
+    let numbered = shown == format!("{number}.");
+    let text = if shown.is_empty() || numbered {
+        source.text.clone()
     } else {
-        // The number of the verse, before its first word.
-        format!("{} {text}", source.shown_number.trim())
+        // Some other number before the first word.
+        format!("{shown} {}", source.text)
+    };
+    let connection = if source.hyphen_after {
+        LyricConnection::Hyphen
+    } else if source.extends_to.is_some() {
+        LyricConnection::Extender
+    } else {
+        LyricConnection::End
     };
     Syllable {
-        line: match source.kind.as_str() {
-            "chorus" => LyricLine::Chorus(number),
-            "section" => LyricLine::Section(number),
-            _ => LyricLine::Verse(number),
-        },
-        text: Text::plain(text),
-        connection: if source.hyphen_after {
-            LyricConnection::Hyphen
-        } else if source.extends_to.is_some() {
-            LyricConnection::Extender
-        } else {
-            LyricConnection::End
-        },
+        numbered,
+        ..Syllable::new(line, Text::plain(text), connection)
     }
 }

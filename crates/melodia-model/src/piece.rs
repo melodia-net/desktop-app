@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Articulation, ArticulationKind, Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument,
-    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, Mix, Offset,
-    PieceId, Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature,
-    is_default, timed,
+    InstrumentId, Interval, KeySignature, Layer, Line, LyricLine, MarkId, Measure, MeasureId, Mix,
+    Offset, PieceId, Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text,
+    TimeSignature, is_default, timed,
 };
 
 /// One piece of music, such as a song or a movement.
@@ -35,6 +35,27 @@ pub struct Piece {
     /// How measures are numbered, in order of their first measure.
     #[serde(default, skip_serializing_if = "is_default")]
     pub numbering: Vec<NumberRegion>,
+    /// Words that were typed in the Lyrics window and have no note yet.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub waiting_lyrics: Vec<WaitingLyrics>,
+}
+
+/// Words that will go under the notes of a voice, after the ones that are there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WaitingLyrics {
+    /// The staff.
+    pub staff: StaffId,
+    /// The layer, from 0.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub layer: usize,
+    /// Whether it is the second voice of the layer.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub second: bool,
+    /// Verse, chorus or section.
+    pub line: LyricLine,
+    /// The words, with hyphens between their syllables.
+    pub text: String,
 }
 
 /// Title, composer and the like.
@@ -123,6 +144,7 @@ impl Piece {
             measures: Vec::new(),
             lines: Vec::new(),
             numbering: Vec::new(),
+            waiting_lyrics: Vec::new(),
         }
     }
 

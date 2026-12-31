@@ -107,6 +107,13 @@ fn sample() -> Document {
             y: Length::from_evpu(-44),
         }),
     });
+    piece.waiting_lyrics.push(WaitingLyrics {
+        staff: upper,
+        layer: 1,
+        second: true,
+        line: LyricLine::Chorus(2),
+        text: "wait-ing".to_owned(),
+    });
 
     let triplet = Tuplet {
         count: 3,
@@ -157,6 +164,11 @@ fn sample() -> Document {
             line: LyricLine::Verse(1),
             text: "la".into(),
             connection: LyricConnection::Hyphen,
+            numbered: true,
+            place: Some(LyricPlace {
+                note: LyricSide::Left,
+                text: LyricSide::Right,
+            }),
         }],
         size: 70,
         hidden: true,
