@@ -1900,6 +1900,7 @@ dependencies = [
  "eframe",
  "melodia-app",
  "sys-locale",
+ "winit",
 ]
 
 [[package]]

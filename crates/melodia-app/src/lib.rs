@@ -50,8 +50,14 @@ impl App {
     /// that Melodia has.
     #[must_use]
     pub fn new(ctx: &egui::Context, languages: &[String]) -> Self {
-        // These shortcuts zoom the score. By default egui scales the interface.
-        ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        ctx.options_mut(|options| {
+            // These shortcuts zoom the score. By default egui scales the interface.
+            options.zoom_with_keyboard = false;
+            // Finale does not close on Ctrl+Q, and AltGr+Q would press it too.
+            if !cfg!(target_os = "macos") {
+                options.quit_shortcuts.clear();
+            }
+        });
         theme::apply(ctx);
         Self {
             text: Text::new(languages),

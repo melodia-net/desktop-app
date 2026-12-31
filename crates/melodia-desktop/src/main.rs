@@ -3,7 +3,10 @@
 // Without this, Windows opens a console behind the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod keyboard;
+
 use eframe::egui;
+use winit::event_loop::EventLoop;
 
 struct Desktop(melodia_app::App);
 
@@ -26,7 +29,8 @@ fn main() -> eframe::Result {
             .with_icon(egui::IconData::default()),
         ..Default::default()
     };
-    eframe::run_native(
+    let events = EventLoop::with_user_event().build()?;
+    let window = eframe::create_native(
         melodia_app::NAME,
         options,
         Box::new(move |creation| {
@@ -38,5 +42,8 @@ fn main() -> eframe::Result {
             };
             Ok(Box::new(Desktop(start(&creation.egui_ctx, &languages))))
         }),
-    )
+        &events,
+    );
+    events.run_app(&mut keyboard::NamedKeys(window))?;
+    Ok(())
 }
