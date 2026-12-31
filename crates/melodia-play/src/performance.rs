@@ -125,26 +125,7 @@ impl Performance {
     #[must_use]
     pub fn new(parts: Vec<Part>, notes: Vec<Note>, volumes: Vec<Volume>) -> Self {
         let mut events = Vec::with_capacity(notes.len() * 2 + volumes.len());
-        for note in join_unisons(notes) {
-            if note.part >= parts.len() {
-                continue;
-            }
-            let mut add = |time, event| {
-                events.push(TimedEvent {
-                    time,
-                    part: note.part,
-                    event,
-                });
-            };
-            add(
-                note.start,
-                Event::NoteOn {
-                    key: note.key,
-                    velocity: note.velocity,
-                },
-            );
-            add(note.end, Event::NoteOff { key: note.key });
-        }
+        add_notes(&mut events, notes, parts.len());
         let end = events.iter().map(|event| event.time).max();
         let end = end.unwrap_or(Duration::ZERO);
         events.extend(
@@ -161,6 +142,18 @@ impl Performance {
         );
         events.sort_by_key(|event| (event.time, event.event.order()));
         Self { parts, events, end }
+    }
+
+    /// Lets one more player join in.
+    #[must_use]
+    pub(crate) fn with_part(mut self, part: Part, notes: Vec<Note>) -> Self {
+        self.parts.push(part);
+        add_notes(&mut self.events, notes, self.parts.len());
+        self.events
+            .sort_by_key(|event| (event.time, event.event.order()));
+        let last = self.events.last().map(|event| event.time);
+        self.end = self.end.max(last.unwrap_or(Duration::ZERO));
+        self
     }
 
     /// The players.
@@ -186,6 +179,29 @@ impl Performance {
     #[must_use]
     pub fn end(&self) -> Duration {
         self.end
+    }
+}
+
+fn add_notes(events: &mut Vec<TimedEvent>, notes: Vec<Note>, parts: usize) {
+    for note in join_unisons(notes) {
+        if note.part >= parts {
+            continue;
+        }
+        let mut add = |time, event| {
+            events.push(TimedEvent {
+                time,
+                part: note.part,
+                event,
+            });
+        };
+        add(
+            note.start,
+            Event::NoteOn {
+                key: note.key,
+                velocity: note.velocity,
+            },
+        );
+        add(note.end, Event::NoteOff { key: note.key });
     }
 }
 

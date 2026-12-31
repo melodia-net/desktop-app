@@ -14,7 +14,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | Milestone 1: Open and look | 32 | 27 | 1 |
 | Milestone 2: Write a piece | 4 | 14 | 25 |
 | Milestone 3: Everyday work | 0 | 1 | 37 |
-| Milestone 4: Book | 0 | 0 | 28 |
+| Milestone 4: Book | 1 | 1 | 26 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
@@ -190,7 +190,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | |
 | IO-04 | Convert a whole folder of Finale files | T2 | S | |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M | |
-| IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | |
+| IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | started |
 | IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S | |
 | MRG-01 | ScoreMerger: join files end to end as movements, keeping their measure numbers and left/right pages | T2 | L | |
 | BOOK-01 | **Several pieces in one document**, each with its own title, composer, instruments, keys, numbering and layout. *Dorico calls these flows* | T2 | XL | |
@@ -200,7 +200,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | BOOK-05 | Running heads that show the current piece or chapter automatically | T2 | M | |
 | BOOK-06 | **Table of contents and index of titles or composers, always up to date.** *Finale has none that we found* | T2 | M | |
 | BOOK-07 | One look for the whole book, changed in one place | T2 | M | |
-| BOOK-09 | Short excerpts: hidden time signature, no closing barline, cropped tightly to the music | T2 | M | |
+| BOOK-09 | Short excerpts: hidden time signature, no closing barline, cropped tightly to the music | T2 | M | working |
 | BOOK-10 | Linked export: re-export every excerpt into the same files in one command, so Word or InDesign updates | T2 | M | |
 | BOOK-11 | Print-ready PDF: PDF/X, bleed, crop marks, true black, CMYK or greyscale images | T2 | L | |
 | BOOK-12 | Good page turns, and pieces that start on a left or right page | T2 | M | |

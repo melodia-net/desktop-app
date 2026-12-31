@@ -21,6 +21,8 @@ pub(crate) struct Paper<'a> {
     /// How much of the first and of the other pages is taken by texts at the
     /// bottom.
     footers: (Length, Length),
+    /// The pages that stay empty after the music.
+    blank_after: u16,
 }
 
 impl<'a> Paper<'a> {
@@ -36,6 +38,7 @@ impl<'a> Paper<'a> {
             format: &layout.page,
             first_number: layout.first_page_number,
             footers: (footer(1), footer(2)),
+            blank_after: layout.blank_pages_after,
         }
     }
 
@@ -111,6 +114,8 @@ pub(crate) struct Block {
     /// A distance from there, or from the top margin, that was set by hand.
     pub(crate) fixed: Option<Length>,
     pub(crate) starts_page: bool,
+    /// The pages that stay empty before it.
+    pub(crate) blank_pages: u16,
 }
 
 /// A page with its systems and the space that is added between them.
@@ -121,6 +126,18 @@ pub(crate) struct Sheet {
     extra: Length,
     /// How much of the slack is given up, out of [`SQUEEZED`].
     squeeze: i32,
+}
+
+impl Sheet {
+    /// A page without music, before the system with this number.
+    fn blank(before: usize) -> Self {
+        Self {
+            blocks: before..before,
+            first: Length::ZERO,
+            extra: Length::ZERO,
+            squeeze: 0,
+        }
+    }
 }
 
 /// All the slack of a full page.
@@ -191,6 +208,7 @@ pub(crate) fn fill_pages(blocks: &[&Block], paper: &Paper<'_>, title_height: Len
     let count = blocks.len();
     // The least cost of everything from a system on, where its page ends. The
     // first page is the only one that differs from the others.
+    let is_first_blank = blocks.first().is_some_and(|block| block.blank_pages > 0);
     let cost_of = |start: usize, end: usize, index: usize, rest: i64| {
         let (left, gaps, slack) = room(&blocks[start..end], index);
         if left < -slack && end > start + 1 {
@@ -210,7 +228,7 @@ pub(crate) fn fill_pages(blocks: &[&Block], paper: &Paper<'_>, title_height: Len
     };
     let mut best: Vec<(i64, usize)> = vec![(0, count); count + 1];
     for start in (0..count).rev() {
-        let index = usize::from(start > 0);
+        let index = usize::from(start > 0 || is_first_blank);
         let mut choice = (i64::MAX, start + 1);
         for (end, &(rest, _)) in best.iter().enumerate().skip(start + 1) {
             let Some(cost) = cost_of(start, end, index, rest) else {
@@ -230,6 +248,7 @@ pub(crate) fn fill_pages(blocks: &[&Block], paper: &Paper<'_>, title_height: Len
     while start < count {
         let end = best[start].1;
         let own = &blocks[start..end];
+        sheets.extend((0..own[0].blank_pages).map(|_| Sheet::blank(start)));
         let index = sheets.len();
         let (left, gaps, slack) = room(own, index);
         let squeeze = if left < Length::ZERO && slack > Length::ZERO {
@@ -256,13 +275,9 @@ pub(crate) fn fill_pages(blocks: &[&Block], paper: &Paper<'_>, title_height: Len
         start = end;
     }
     if sheets.is_empty() {
-        sheets.push(Sheet {
-            blocks: 0..0,
-            first: Length::ZERO,
-            extra: Length::ZERO,
-            squeeze: 0,
-        });
+        sheets.push(Sheet::blank(0));
     }
+    sheets.extend((0..paper.blank_after).map(|_| Sheet::blank(count)));
     sheets
 }
 
@@ -390,6 +405,7 @@ fn finish_system(score: &Score<'_>, system: System<'_>, size: Size) -> (Block, P
         slack: Length::ZERO,
         fixed: None,
         starts_page: false,
+        blank_pages: 0,
     };
     (block, above, below)
 }

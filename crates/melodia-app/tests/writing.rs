@@ -412,6 +412,53 @@ fn measures_are_copied_pasted_and_deleted() {
 }
 
 #[test]
+fn selected_measures_go_into_a_picture_and_into_word() {
+    let (mut window, disk) = with_a_tune();
+    let tune = document(&mut window, &disk);
+    let ask = |window: &mut Window, item: &str| {
+        click(window, "File");
+        click(window, "Export");
+        window.get_by_label_contains(item).click();
+        window.run();
+    };
+    let last = |disk: &Disk| disk.0.borrow().last().cloned().expect("a file");
+
+    let before = disk.0.borrow().len();
+    ask(&mut window, "Word");
+    // Nothing is selected yet, so this does nothing.
+    click(&mut window, "The selected measures");
+    click(&mut window, "OK");
+    let (name, whole) = last(&disk);
+    assert!(name.ends_with(".docx") && !name.contains(" m"), "{name}");
+    assert!(whole.starts_with(b"PK"));
+
+    let second = on_staff(&window, &tune, 1, 0.5, 4);
+    click_at(&mut window, second, Modifiers::NONE);
+    ask(&mut window, "Word");
+    click(&mut window, "The selected measures");
+    click(&mut window, "OK");
+    let (name, part) = last(&disk);
+    assert!(name.ends_with(" m2.docx"), "{name}");
+    assert!(part.len() < whole.len());
+
+    ask(&mut window, "Pictures");
+    click(&mut window, "The selected measures");
+    let bare = |window: &mut Window| {
+        click(window, "OK");
+        let (name, file) = last(&disk);
+        assert!(name.ends_with(" m2.png"), "{name}");
+        // The width is the first number in the file.
+        u32::from_be_bytes(file[16..20].try_into().expect("four bytes"))
+    };
+    let narrow = bare(&mut window);
+    assert!(narrow < 1200, "cropped to the music: {narrow}");
+    ask(&mut window, "Pictures");
+    click(&mut window, "With barline at the end");
+    assert!(bare(&mut window) > narrow);
+    assert_eq!(disk.0.borrow().len(), before + 3);
+}
+
+#[test]
 fn some_notes_are_dragged_transposed_and_carried() {
     let (mut window, disk) = with_a_tune();
     let tune = document(&mut window, &disk);

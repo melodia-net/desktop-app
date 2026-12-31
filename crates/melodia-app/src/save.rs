@@ -78,6 +78,15 @@ impl App {
             Ok(Written::new(contents))
         })
     }
+    /// A name for a file with the open part.
+    pub(crate) fn suggested_part_name(&self) -> String {
+        let name = self.suggested_name();
+        let layout = self.open_layout().filter(|_| self.is_part());
+        layout.map_or(name.clone(), |layout| {
+            let part = crate::parts::name(&self.text, self.editor.document(), layout);
+            format!("{name}-{}", file_name(&part))
+        })
+    }
 
     /// The name of the open file, or the title of the score.
     pub(crate) fn suggested_name(&self) -> String {
@@ -88,11 +97,8 @@ impl App {
         });
         let title = || {
             let piece = self.editor.document().pieces.first()?;
-            // These mean something in a path.
-            let forbidden = |letter: char| r#"\/:*?"<>|"#.contains(letter) || letter.is_control();
-            let title = piece.info.title.replace(forbidden, " ");
-            let title = title.trim().trim_end_matches('.');
-            (!title.is_empty()).then(|| title.to_owned())
+            let title = file_name(&piece.info.title);
+            (!title.is_empty()).then_some(title)
         };
         file.or_else(title)
             .unwrap_or_else(|| self.text.get("untitled"))
@@ -120,6 +126,7 @@ fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
             LeftOut::Line => "left-out-line",
             LeftOut::Note => "left-out-note",
             LeftOut::HiddenMark => "left-out-hidden-mark",
+            LeftOut::Mix => "left-out-mix",
             LeftOut::Symbol => "left-out-symbol",
             LeftOut::TextSymbol => "left-out-text-symbol",
             LeftOut::StaffStyle => "left-out-staff-style",
@@ -130,4 +137,11 @@ fn musicxml(document: &Document, ending: &str) -> Result<Written, Message> {
         warnings: warnings.collect(),
         ..Written::new(contents)
     })
+}
+
+/// Leaves out what means something in a path.
+pub(crate) fn file_name(name: &str) -> String {
+    let forbidden = |letter: char| r#"\/:*?"<>|"#.contains(letter) || letter.is_control();
+    let name = name.replace(forbidden, " ");
+    name.trim().trim_end_matches('.').to_owned()
 }

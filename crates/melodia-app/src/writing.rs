@@ -122,6 +122,7 @@ impl App {
         } else if self.is_speedy() {
             self.speedy.start(&self.editor);
         }
+        self.keep_to_layout();
         self.reveals = true;
     }
 
@@ -273,6 +274,12 @@ impl App {
 
     /// Notes that the pages no longer show the score as it is.
     pub(crate) fn score_changed(&mut self, changed: Changed) {
+        if changed.is_unseen() {
+            if let Some(player) = &mut self.player {
+                player.mix_changed(self.editor.document());
+            }
+            return;
+        }
         self.edited = Some(match self.edited.take() {
             Some(before) => before.and(changed),
             None => changed,
@@ -286,10 +293,15 @@ impl App {
     /// Lays out what is about to be shown, if it was edited. The other view waits
     /// until someone looks at it.
     pub(crate) fn lay_out(&mut self) {
+        self.keep_to_layout();
         let document = self.editor.document();
         let scroll = self.in_scroll_view();
         if scroll && self.strips_are_old {
-            let new = melodia_engrave::strips(document);
+            let new = document
+                .layout(self.layout)
+                .map_or_else(Vec::new, |layout| {
+                    melodia_engrave::strips_of(document, layout)
+                });
             let count = new.len();
             let is_other = |index: &usize| self.strips.get(*index) != new.get(*index);
             let changed: Vec<_> = (0..count).filter(is_other).collect();
@@ -297,7 +309,7 @@ impl App {
             self.strips = new;
             self.strips_are_old = false;
         } else if !scroll && let Some(edited) = self.edited.take() {
-            let changed = self.pages.update(document, &edited);
+            let changed = self.pages.update(document, self.layout, &edited);
             self.page_view.show_edited(&changed, self.pages.all().len());
         }
         if std::mem::take(&mut self.reveals) {

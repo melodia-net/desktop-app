@@ -32,6 +32,9 @@ pub struct Layout {
     /// How each piece is laid out. A piece that is missing uses the defaults.
     #[serde(default, skip_serializing_if = "is_default")]
     pub pieces: BTreeMap<PieceId, PieceLayout>,
+    /// Pages left empty after the music.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blank_pages_after: u16,
     /// Text on the pages, such as the title and page numbers.
     #[serde(default, skip_serializing_if = "is_default")]
     pub texts: Vec<PageText>,
@@ -53,6 +56,7 @@ impl Layout {
             concert_pitch: false,
             join_rests: None,
             pieces: BTreeMap::new(),
+            blank_pages_after: 0,
             texts: Vec::new(),
             adjustments: Adjustments::default(),
         }
@@ -87,6 +91,9 @@ pub struct SystemSettings {
     /// Whether a system must start at this measure.
     #[serde(default, skip_serializing_if = "is_default")]
     pub start: SystemStart,
+    /// Pages left empty before this system, which then starts a page.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blank_pages: u16,
     /// Keeps the measures up to the next set start on this system.
     #[serde(default, skip_serializing_if = "is_default")]
     pub locked: bool,
@@ -128,6 +135,9 @@ pub struct SystemStaff {
     /// Distance from the top line of the system's first staff to this one's.
     #[serde(default, skip_serializing_if = "is_default")]
     pub distance: Option<Length>,
+    /// Size in percent, on top of the system's and the staff's own.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub size: Option<u16>,
     /// Shows or hides the staff here.
     #[serde(default, skip_serializing_if = "is_default")]
     pub visible: Option<bool>,

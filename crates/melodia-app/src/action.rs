@@ -9,6 +9,8 @@ pub(crate) enum Action {
     Save,
     SaveAs,
     ExportPdf,
+    ExportAllPdfs,
+    ExportWord,
     ExportPictures,
     ExportMusicXml,
     FileInfo,
@@ -47,7 +49,13 @@ pub(crate) enum Action {
     FirstPage,
     LastPage,
     GoToPage,
+    NextPart,
+    PreviousPart,
+    /// The part that was open before.
+    LastPart,
+    ManageParts,
     DocumentOptions,
+    Mixer,
     About,
 }
 
@@ -64,6 +72,9 @@ const fn keys(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
 /// with more modifiers come first, because Ctrl also matches Ctrl+Alt.
 const SHORTCUTS: &[(KeyboardShortcut, Action)] = &[
     (keys(CTRL_ALT, Key::A), Action::DocumentOptions),
+    (keys(CTRL_ALT, Key::Period), Action::NextPart),
+    (keys(CTRL_ALT, Key::Comma), Action::PreviousPart),
+    (keys(CTRL_ALT, Key::Slash), Action::LastPart),
     (keys(CTRL_SHIFT, Key::S), Action::SaveAs),
     (keys(CTRL, Key::N), Action::New),
     (keys(CTRL, Key::O), Action::Open),
@@ -141,6 +152,8 @@ impl Action {
             Self::Save => "file-save",
             Self::SaveAs => "file-save-as",
             Self::ExportPdf => "file-export-pdf",
+            Self::ExportAllPdfs => "file-export-all-pdfs",
+            Self::ExportWord => "file-export-word",
             Self::ExportPictures => "file-export-pictures",
             Self::ExportMusicXml => "file-export-musicxml",
             Self::Print => "file-print",
@@ -158,6 +171,7 @@ impl Action {
             Self::Play => "play-start",
             Self::Rewind => "play-rewind",
             Self::Preferences => "edit-preferences",
+            Self::Mixer => "mixer",
             Self::SwitchView => "view-scroll",
             Self::PagesSingle => "view-pages-single",
             Self::PagesFacing => "view-pages-facing",
@@ -177,6 +191,10 @@ impl Action {
             Self::PreviousPage => "view-previous-page",
             Self::FirstPage => "view-first-page",
             Self::LastPage => "view-last-page",
+            Self::NextPart => "part-next",
+            Self::PreviousPart => "part-previous",
+            Self::LastPart => "part-last",
+            Self::ManageParts => "parts-manage",
             Self::DocumentOptions => "document-options",
             Self::About => "help-about",
         }
