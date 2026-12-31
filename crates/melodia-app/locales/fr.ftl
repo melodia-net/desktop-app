@@ -181,6 +181,10 @@ left-out-note = { $count ->
     [one] { $count } note sans durée a été laissée de côté.
    *[other] { $count } notes sans durée ont été laissées de côté.
 }
+left-out-drawing = { $count ->
+    [one] { $count } dessin a été laissé de côté.
+   *[other] { $count } dessins ont été laissés de côté.
+}
 left-out-hidden-mark = { $count ->
     [one] { $count } indication cachée dans la partition a été laissée de côté.
    *[other] { $count } indications cachées dans la partition ont été laissées de côté.

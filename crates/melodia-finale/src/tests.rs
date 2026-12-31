@@ -5,8 +5,8 @@ use melodia_model::{
     AccidentalDisplay, Alteration, Anchor, Beam, Clef, ClefSign, Duration, Dynamic, Element,
     ExpressionKind, Fraction, GroupSymbol, Handle, Insert, Interval, Length, LineKind,
     LyricConnection, NoteValue, Offset, PageHand, PageSide, PageTextKind, Piece, Pitch, Placement,
-    Scope, Segment, ShowNumbers, Step, SystemStart, TextContent, TimeSymbol, Tremolo, TupletNumber,
-    timed,
+    Scope, Segment, ShowNumbers, Step, Stroke, SystemStart, TextContent, TimeSymbol, Tremolo,
+    TupletNumber, timed,
 };
 use serde_json::{Value, json};
 
@@ -920,4 +920,35 @@ fn a_tempo_repeated_above_the_strings_is_only_in_the_score() {
     assert!(score.hidden_marks.iter().eq([&marks[2].id]));
     assert!(cello.hidden_marks.iter().eq([&marks[0].id]));
     assert_eq!(losses(&import), []);
+}
+
+#[test]
+fn a_drawing_keeps_its_lines() {
+    let drawing = |strokes: &[[i64; 5]]| {
+        json!({
+            "measure": 1, "staff": 1, "at": [0, 1], "kind": "shape", "offset": [-300, -400],
+            "horizontal": "manual", "vertical": "manual", "strokes": strokes,
+        })
+    };
+    let import = read(
+        1,
+        &json!({
+            "staves": [{"id": 1, "clef": 0, "lines": 5}],
+            "expressions": [drawing(&[[64, -640, 6400, 1280, 512]]), drawing(&[])],
+        }),
+    );
+    let [text] = piece(&import).measures[0].texts.as_slice() else {
+        panic!("one drawing");
+    };
+    let place = |x, y| Offset {
+        x: Length::from_evpu(x),
+        y: Length::from_evpu(y),
+    };
+    let expected = Stroke {
+        from: place(1, 10),
+        to: place(100, -20),
+        thickness: Length::from_evpu(8),
+    };
+    assert_eq!(text.strokes, [expected]);
+    assert_eq!(losses(&import), [Loss::ShapeExpression]);
 }

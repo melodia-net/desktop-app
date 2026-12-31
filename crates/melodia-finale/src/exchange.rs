@@ -416,6 +416,8 @@ exchange! {
         /// The same from a note, where that reaches further.
         entry_offset: i64,
         enclosure: Option<String>,
+        /// The lines of a drawing: both ends and the thickness, in 1/64 EVPU.
+        strokes: Vec<[i64; 5]>,
     }
     /// A slur, hairpin or other line.
     struct Shape {

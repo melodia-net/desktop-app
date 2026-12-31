@@ -39,6 +39,8 @@ pub enum LeftOut {
     Note,
     /// A mark that only changes playback, or that only the parts show.
     HiddenMark,
+    /// A drawing that belongs to a measure.
+    Drawing,
     /// A special symbol on a note.
     Symbol,
     /// A music symbol within a text.

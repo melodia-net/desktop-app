@@ -303,7 +303,20 @@
                     }
                   ]
                 },
-                "placement": "above"
+                "placement": "above",
+                "strokes": [
+                  {
+                    "from": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "to": {
+                      "x": 3072,
+                      "y": -768
+                    },
+                    "thickness": 512
+                  }
+                ]
               }
             ],
             "music": {

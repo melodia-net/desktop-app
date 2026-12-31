@@ -2,13 +2,13 @@ use std::collections::HashSet;
 
 use melodia_model::{
     Anchor, ChordNote, ChordSymbol, Element, Expression, ExpressionKind, Fraction, Handle, Layer,
-    Line, LineKind, LineStyle, MeasureText, Metronome, PedalStyle, Piece, Placement, Position,
-    Scope, Segment, StaffId, Tempo, Text, TextContent, timed,
+    Line, LineKind, LineStyle, MeasureText, Metronome, Offset, PedalStyle, Piece, Placement,
+    Position, Scope, Segment, StaffId, Stroke, Tempo, Text, TextContent, timed,
 };
 
 use super::music::{placement, step};
 use super::symbols::{dynamic, dynamic_letters, metronome_note};
-use super::{Importer, small};
+use super::{Importer, small, units};
 use crate::Loss;
 use crate::exchange::{self, ChordPart, Run, Shape, ShapeEnd};
 
@@ -42,6 +42,7 @@ impl Importer<'_> {
                 at,
                 text,
                 placement,
+                strokes: Vec::new(),
             });
         }
         for source in &self.score.chords {
@@ -103,14 +104,18 @@ impl Importer<'_> {
         (scope, is_repeated): (Scope, bool),
         piece: &mut Piece,
     ) {
-        if source.kind == "shape" {
+        if source.kind == "shape" && source.strokes.is_empty() {
             self.lose(Loss::ShapeExpression);
             return;
         }
         let Some((index, at)) = self.moment(source.measure, source.at) else {
             return;
         };
-        let content = self.expression_kind(source);
+        let content = if source.strokes.is_empty() {
+            self.expression_kind(source)
+        } else {
+            Some(Content::Text(Text::default()))
+        };
         // Some of Finale's own hidden marks have no text at all.
         let Some(content) = content else { return };
         let id = self.ids.next();
@@ -196,6 +201,7 @@ impl Importer<'_> {
                 at,
                 text,
                 placement,
+                strokes: source.strokes.iter().map(stroke).collect(),
             }),
             Content::Text(_) => {}
         }
@@ -446,6 +452,19 @@ impl From<ExpressionKind> for Content {
 /// Finale's numbers for the top and the bottom staff of every system.
 const TOP_STAFF: i64 = -1;
 const BOTTOM_STAFF: i64 = -2;
+
+/// Finale's heights go up.
+fn stroke(&[x1, y1, x2, y2, thickness]: &[i64; 5]) -> Stroke {
+    let place = |x: i64, y: i64| Offset {
+        x: units(x),
+        y: units(-y),
+    };
+    Stroke {
+        from: place(x1, y1),
+        to: place(x2, y2),
+        thickness: units(thickness),
+    }
+}
 
 /// The side of a staff that a height above its top line is on, and how far it is
 /// from where Melodia measures the marks that are moved by hand.

@@ -176,6 +176,7 @@ impl Importer<'_> {
                 at: Fraction::ZERO,
                 text,
                 placement: Placement::Above,
+                strokes: Vec::new(),
             });
         }
     }

@@ -181,6 +181,10 @@ left-out-note = { $count ->
     [one] One note without a length was left out.
    *[other] { $count } notes without a length were left out.
 }
+left-out-drawing = { $count ->
+    [one] One drawing was left out.
+   *[other] { $count } drawings were left out.
+}
 left-out-hidden-mark = { $count ->
     [one] One mark that the score hides was left out.
    *[other] { $count } marks that the score hides were left out.

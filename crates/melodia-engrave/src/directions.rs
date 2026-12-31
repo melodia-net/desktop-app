@@ -4,7 +4,7 @@
 use melodia_model::{
     Anchor, Dynamic, Element, ExpressionKind, Fraction, Length, Line, LineKind, LineStyle, MarkId,
     Metronome, NavigationKind, NoteValue, Offset, PedalStyle, Placement, Scope, Segment, StaffId,
-    Tempo, Text, TextLook, Until,
+    Stroke, Tempo, Text, TextLook, Until,
 };
 use melodia_text::smufl;
 
@@ -562,6 +562,43 @@ struct DrawnText {
     baseline: Length,
 }
 
+/// A text beside a staff, with its look, its side and the lines around it.
+type Found<'a> = (
+    MarkId,
+    Fraction,
+    &'a Text,
+    &'a TextLook,
+    Placement,
+    &'a [Stroke],
+);
+
+/// The area of a text and its lines, from where the text starts.
+fn drawing_box(line: &[Run], strokes: &[Stroke]) -> Rect {
+    let areas = strokes.iter().map(|stroke| {
+        let (from, to, half) = (stroke.from, stroke.to, stroke.thickness / 2);
+        Rect::new(
+            from.x.min(to.x) - half,
+            from.y.min(to.y) - half,
+            from.x.max(to.x) + half,
+            from.y.max(to.y) + half,
+        )
+    });
+    let text = (!line.is_empty()).then(|| text_box(line));
+    let areas = text.into_iter().chain(areas);
+    areas.reduce(Rect::union).unwrap_or_else(|| text_box(line))
+}
+
+fn draw_strokes(ink: &mut Ink, element: Element, strokes: &[Stroke], at: Point) {
+    let place = |offset: Offset| Point {
+        x: at.x + offset.x,
+        y: at.y + offset.y,
+    };
+    for stroke in strokes {
+        let (from, to) = (place(stroke.from), place(stroke.to));
+        ink.line(Some(element), from, to, stroke.thickness);
+    }
+}
+
 fn draw_staff_texts(
     score: &Score<'_>,
     system: &mut System<'_>,
@@ -573,7 +610,7 @@ fn draw_staff_texts(
     for measure in system.measures.clone() {
         let own = &score.context.piece.measures[measure];
         let start = score.context.starts[measure];
-        let mut found: Vec<(MarkId, Fraction, &Text, &TextLook, Placement)> = Vec::new();
+        let mut found: Vec<Found<'_>> = Vec::new();
         for expression in &own.expressions {
             let look_and_text = match &expression.kind {
                 ExpressionKind::Technique(text) => Some((text, &texts.technique)),
@@ -591,6 +628,7 @@ fn draw_staff_texts(
                     text,
                     look,
                     expression.placement,
+                    &[],
                 ));
             }
         }
@@ -602,24 +640,27 @@ fn draw_staff_texts(
                     &text.text,
                     &texts.technique,
                     text.placement,
+                    &text.strokes,
                 ));
             }
         }
-        for (id, at, text, look, placement) in found {
+        for (id, at, text, look, placement, strokes) in found {
             let element = Element::Mark(id);
             let above = placement != Placement::Below;
             let line = words::line(text, look);
             let x = system.x_of(start + at);
-            let own = text_box(&line).moved(x, Length::ZERO);
+            let own = drawing_box(&line, strokes).moved(x, Length::ZERO);
             let staff = &mut system.staves[index];
             let by = score.moved(id);
             let y = match by {
                 Some(_) => line_by_hand(above),
                 None => rest_on(staff, own, above, sp(50), sp(100)),
             };
-            let area = staff.ink.text(Some(element), &line, Point { x, y });
+            let at_text = Point { x, y };
+            let area = staff.ink.text(Some(element), &line, at_text);
+            draw_strokes(&mut staff.ink, element, strokes, at_text);
             let by = by.unwrap_or_default();
-            staff.block(area.moved(by.x, by.y));
+            staff.block(own.moved(by.x, y + by.y));
             drawn.push(DrawnText {
                 start: start + at,
                 above,
@@ -993,23 +1034,24 @@ pub(crate) fn draw_above_system(score: &Score<'_>, system: &mut System<'_>) {
             let by = by.unwrap_or_default();
             staff.block(area.moved(by.x, by.y));
         }
-        for text in own.texts.iter() {
+        for text in &own.texts {
             if text.scope != Scope::Piece || !score.shows(text.id) {
                 continue;
             }
             let line = words::line(&text.text, &texts.technique);
             let x = system.x_of(score.context.starts[measure] + text.at);
-            let area = text_box(&line).moved(x, Length::ZERO);
+            let area = drawing_box(&line, &text.strokes).moved(x, Length::ZERO);
             let staff = &mut system.staves[0];
             let by = score.moved(text.id);
             let y = match by {
                 Some(_) => line_by_hand(true),
                 None => rest_on(staff, area, true, sp(80), sp(150)),
             };
-            let element = Some(Element::Mark(text.id));
-            let area = staff.ink.text(element, &line, Point { x, y });
+            let element = Element::Mark(text.id);
+            staff.ink.text(Some(element), &line, Point { x, y });
+            draw_strokes(&mut staff.ink, element, &text.strokes, Point { x, y });
             let by = by.unwrap_or_default();
-            staff.block(area.moved(by.x, by.y));
+            staff.block(area.moved(by.x, y + by.y));
         }
         draw_rehearsal_marks(score, system, measure, left);
     }

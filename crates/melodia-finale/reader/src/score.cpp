@@ -1305,6 +1305,101 @@ private:
         return "manual";
     }
 
+    // The straight lines of a drawing: both ends and the thickness, all in 1/64
+    // EVPU. Empty when it has anything else, because half a drawing misleads.
+    void strokes(const others::ShapeDef& shape)
+    {
+        struct Place
+        {
+            double x{}, y{}, scaleX{1}, scaleY{1};
+        };
+        struct Line
+        {
+            double x1, y1, x2, y2, thickness;
+        };
+        constexpr double UNIT = 64;
+        constexpr std::size_t MOST = 1000;
+        std::optional<Place> group;
+        Place place;
+        // A group does not change how thick its lines are, as Finale's PDFs show.
+        double penScale = 1;
+        double x = 0, y = 0, startX = 0, startY = 0, thickness = 0;
+        std::vector<Line> path, lines;
+        bool isSimple = true;
+
+        const auto inside = [](const Place& outer, const auto& start) {
+            return Place{outer.x + outer.scaleX * start.originX, outer.y + outer.scaleY * start.originY,
+                outer.scaleX * start.scaleX / 1000, outer.scaleY * start.scaleY / 1000};
+        };
+        const auto draw = [&](double toX, double toY) {
+            path.push_back({place.x + place.scaleX * x, place.y + place.scaleY * y, place.x + place.scaleX * toX,
+                place.y + place.scaleY * toY, thickness * penScale});
+            x = toX;
+            y = toY;
+        };
+        shape.iterateInstructions([&](const ShapeDefInstruction::Decoded& step) {
+            using enum ShapeDefInstructionType;
+            const auto is = [&]<typename Data>(auto&& use) {
+                const auto* data = std::get_if<Data>(&step.data);
+                isSimple = isSimple && data;
+                if (data) {
+                    use(*data);
+                }
+            };
+            switch (step.type) {
+            case StartGroup:
+                is.template operator()<ShapeDefInstruction::StartGroup>([&](const auto& start) {
+                    // Groups in groups and turned drawings are rare.
+                    isSimple = isSimple && !group && !start.rotation;
+                    group = inside({}, start);
+                });
+                break;
+            case EndGroup: group.reset(); break;
+            case StartObject:
+                is.template operator()<ShapeDefInstruction::StartObject>([&](const auto& start) {
+                    isSimple = isSimple && !start.rotation;
+                    place = inside(group.value_or(Place{}), start);
+                    penScale = (std::abs(start.scaleX) + std::abs(start.scaleY)) / 2000.0;
+                    x = y = startX = startY = 0;
+                });
+                break;
+            case RMoveTo:
+                is.template operator()<ShapeDefInstruction::RMoveTo>([&](const auto& by) {
+                    startX = x += by.dx;
+                    startY = y += by.dy;
+                });
+                break;
+            case RLineTo:
+                is.template operator()<ShapeDefInstruction::RLineTo>([&](const auto& by) { draw(x + by.dx, y + by.dy); });
+                break;
+            case ClosePath: draw(startX, startY); break;
+            case LineWidth:
+                is.template operator()<ShapeDefInstruction::LineWidth>([&](const auto& width) { thickness = width.efix; });
+                break;
+            case SetDash:
+                is.template operator()<ShapeDefInstruction::SetDash>([&](const auto& dash) { isSimple = isSimple && !dash.spaceLength; });
+                break;
+            case Stroke:
+                lines.insert(lines.end(), path.begin(), path.end());
+                path.clear();
+                break;
+            case VerticalMode: break;
+            default: isSimple = false;
+            }
+            return isSimple && lines.size() + path.size() < MOST;
+        });
+        if (!isSimple || lines.size() + path.size() >= MOST) {
+            return;
+        }
+        for (const auto& line : lines) {
+            m_json.open('[');
+            for (const auto value : {line.x1 * UNIT, line.y1 * UNIT, line.x2 * UNIT, line.y2 * UNIT, line.thickness}) {
+                m_json.value(static_cast<int>(std::lround(std::clamp(value, -1e9, 1e9))));
+            }
+            m_json.close(']');
+        }
+    }
+
     void expressions()
     {
         for (const auto& assign : m_doc->getOthers()->getArray<others::MeasureExprAssign>(SCORE_PARTID)) {
@@ -1331,10 +1426,8 @@ private:
                 if (assign->showStaffList != ScoreAndPart) {
                     m_json.field("only_in", assign->showStaffList == ScoreOnly ? "score" : "parts");
                 }
-                if (const auto def = assign->getTextExpression()) {
-                    const auto group = assign->getMarkingCategory();
-                    m_json.field("kind", category(group ? group->categoryType : others::MarkingCategory::CategoryType::Misc));
-                    runs("text", assign->getRawTextCtx(SCORE_PARTID));
+                const auto group = assign->getMarkingCategory();
+                const auto place = [&](const auto& def) {
                     const bool fromCategory = def->useCategoryPos && group;
                     m_json.field("horizontal", horizontal(fromCategory ? group->horzAlign : def->horzMeasExprAlign));
                     m_json.field("vertical", vertical(fromCategory ? group->vertAlign : def->vertMeasExprAlign));
@@ -1343,6 +1436,11 @@ private:
                     m_json.optional("entry_offset", fromCategory ? group->vertOffsetEntry : def->yAdjustEntry);
                     const auto justify = fromCategory ? group->justification : def->horzExprJustification;
                     m_json.field("align", justify == AlignJustify::Left ? "left" : justify == AlignJustify::Right ? "right" : "center");
+                };
+                if (const auto def = assign->getTextExpression()) {
+                    m_json.field("kind", category(group ? group->categoryType : others::MarkingCategory::CategoryType::Misc));
+                    runs("text", assign->getRawTextCtx(SCORE_PARTID));
+                    place(def);
                     if (def->hasEnclosure) {
                         if (const auto enclosure = def->getEnclosure()) {
                             using enum others::Enclosure::Shape;
@@ -1353,8 +1451,12 @@ private:
                     if (def->playbackType != others::PlaybackType::None) {
                         m_json.optional("playback_value", def->value);
                     }
-                } else if (assign->getShapeExpression()) {
+                } else if (const auto shape = assign->getShapeExpression()) {
                     m_json.field("kind", "shape");
+                    if (const auto drawing = shape->getShape()) {
+                        list("strokes", [&] { strokes(*drawing); });
+                    }
+                    place(shape);
                 } else {
                     throw std::runtime_error("its definition is missing");
                 }

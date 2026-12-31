@@ -4,9 +4,9 @@ use melodia_model::{
     Alteration, Anchor, ArpeggioDirection, Articulation, ArticulationKind, Beam, ChordNote,
     ChordSymbol, Clef, ClefChange, Document, Dynamic, Element, Entry, EntryId, Expression,
     ExpressionKind, Fraction, GroupSymbol, Handle, Interval, Length, Line, LineKind, LineStyle,
-    LyricConnection, LyricLine, MeasureId, Note, NoteId, NoteValue, Offset, PageHand, PieceLayout,
-    Pitch, Placement, Position, Scope, Segment, StaffGroup, Step, Syllable, SystemSettings,
-    SystemStaff, SystemStart, Tempo, Text, Tie,
+    LyricConnection, LyricLine, MeasureId, MeasureText, Note, NoteId, NoteValue, Offset, PageHand,
+    PieceLayout, Pitch, Placement, Position, Scope, Segment, StaffGroup, Step, Stroke, Syllable,
+    SystemSettings, SystemStaff, SystemStart, Tempo, Text, Tie,
 };
 
 use std::collections::BTreeSet;
@@ -917,4 +917,38 @@ fn a_layout_can_hide_a_mark_and_a_staff_can_have_its_own_tempo() {
     document.layouts[0].hidden_marks.insert(id);
     assert_eq!(height(&document, ids[1]), None);
     assert!(height(&document, ids[0]).is_some());
+}
+
+#[test]
+fn a_drawing_is_drawn_from_the_place_of_its_text() {
+    let mut document = piano(1, &[NoteValue::Quarter; 4]);
+    let id = document.ids.next();
+    let scope = Scope::Staff(document.pieces[0].staves[0].id);
+    let place = |x, y| Offset {
+        x: Length::from_evpu(x),
+        y: Length::from_evpu(y),
+    };
+    document.pieces[0].measures[0].texts.push(MeasureText {
+        id,
+        scope,
+        at: Fraction::ZERO,
+        text: Text::default(),
+        placement: Placement::Above,
+        strokes: vec![Stroke {
+            from: place(0, 0),
+            to: place(100, -30),
+            thickness: Length::from_evpu(8),
+        }],
+    });
+    let pages = layout(&document);
+    let [line] = of(&pages, Element::Mark(id))[..] else {
+        panic!("one line");
+    };
+    let Shape::Line { from, to, .. } = line.shape else {
+        panic!("a line");
+    };
+    // Scaling may round by less than anything can print.
+    let rise = (to.x - from.x).scale(30, 100);
+    assert!((from.y - to.y - rise).abs() < Length::from_units(4));
+    assert!(from.y < pages[0].measures[0].top_left.y);
 }

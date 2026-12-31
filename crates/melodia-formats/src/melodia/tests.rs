@@ -257,6 +257,14 @@ fn sample() -> Document {
             at: Fraction::ZERO,
             text: text(TextContent::Music("\u{E520}".to_owned())),
             placement: Placement::Above,
+            strokes: vec![Stroke {
+                from: Offset::default(),
+                to: Offset {
+                    x: Length::from_evpu(48),
+                    y: Length::from_evpu(-12),
+                },
+                thickness: Length::from_evpu(8),
+            }],
         }],
         music: BTreeMap::from([(upper, music)]),
     };

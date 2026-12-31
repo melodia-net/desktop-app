@@ -179,6 +179,9 @@ impl Part<'_, '_> {
                     }
                     continue;
                 }
+                if !text.strokes.is_empty() && self.scope(text.scope).is_some() {
+                    self.writer.leave_out(LeftOut::Drawing);
+                }
                 let look = &self.writer.document.styles.texts.technique;
                 if let Some(staff) = self.scope(text.scope)
                     && let Some(words) =
