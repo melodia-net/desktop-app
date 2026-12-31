@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Articulation, ArticulationKind, Barline, Clef, Entry, EntryId, Fraction, Ids, Instrument,
-    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, Mix, PieceId,
-    Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature, is_default,
-    timed,
+    InstrumentId, Interval, KeySignature, Layer, Line, MarkId, Measure, MeasureId, Mix, Offset,
+    PieceId, Sound, Staff, StaffAttributes, StaffGroup, StaffId, Styles, Text, TimeSignature,
+    is_default, timed,
 };
 
 /// One piece of music, such as a song or a movement.
@@ -72,6 +72,29 @@ pub struct NumberRegion {
     /// Which numbers are printed.
     #[serde(default, skip_serializing_if = "is_default")]
     pub show: ShowNumbers,
+    /// The staves that have them, besides those with the attribute
+    /// [`measure_numbers`](crate::StaffAttributes::measure_numbers).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub staves: NumberedStaves,
+    /// Where a number starts, from the top line of its staff at the start of its
+    /// measure. Without it, numbers stand clear of the music.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub place: Option<Offset>,
+}
+
+/// The staves of a system that have measure numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NumberedStaves {
+    /// The top one.
+    #[default]
+    Top,
+    /// The bottom one.
+    Bottom,
+    /// Both of them.
+    TopAndBottom,
+    /// Neither.
+    None,
 }
 
 /// Which measure numbers are printed.

@@ -7,7 +7,9 @@ use melodia_model::{
     TimeSignature, Tuplet,
 };
 
-use crate::{Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, PartEdit, Place, Region};
+use crate::{
+    Changed, Clip, Corner, Extent, KeyNotes, LayoutEdit, PartEdit, Place, Region, WordEdit,
+};
 
 /// A change to a score.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +113,8 @@ pub enum Command {
     /// Takes measures out of the score, with everything in them. A piece keeps
     /// at least one.
     DeleteMeasures(Vec<MeasureId>),
+    /// Changes lyrics and chord symbols.
+    Words(WordEdit),
     /// Changes the pages of the score or of a part. The music stays the same.
     EditLayout {
         /// The score or the part.

@@ -1,10 +1,10 @@
 use melodia_model::{
     Barline, Ending, Fraction, KeyChange, KeySignature, Measure, MeasureText, Mode, Navigation,
-    NavigationKind, NoteValue, NumberRegion, Piece, Placement, Scope, ShowNumbers, Text, TimePart,
-    TimeSignature, TimeSymbol, Until,
+    NavigationKind, NoteValue, NumberRegion, NumberedStaves, Offset, Piece, Placement, Scope,
+    ShowNumbers, Text, TimePart, TimeSignature, TimeSymbol, Until,
 };
 
-use super::{EDU_PER_WHOLE, Importer, MeasurePlace, small};
+use super::{EDU_PER_WHOLE, Importer, MeasurePlace, small, units};
 use crate::Loss;
 use crate::exchange::{self, Key, Signature};
 
@@ -176,6 +176,7 @@ impl Importer<'_> {
                 at: Fraction::ZERO,
                 text,
                 placement: Placement::Above,
+                strokes: Vec::new(),
             });
         }
     }
@@ -195,6 +196,8 @@ impl Importer<'_> {
             first_number,
             prefix: String::new(),
             show: ShowNumbers::Never,
+            staves: NumberedStaves::default(),
+            place: None,
         };
         let mut covered = 0;
         for (start, region) in regions {
@@ -214,6 +217,16 @@ impl Importer<'_> {
                     None if region.at_system_start => ShowNumbers::Systems,
                     None => ShowNumbers::Never,
                 },
+                staves: match (region.on_top, region.on_bottom) {
+                    (true, true) => NumberedStaves::TopAndBottom,
+                    (true, false) => NumberedStaves::Top,
+                    (false, true) => NumberedStaves::Bottom,
+                    (false, false) => NumberedStaves::None,
+                },
+                place: region.offset.map(|[x, y]| Offset {
+                    x: units(x * 64),
+                    y: units(y * -64),
+                }),
             });
             covered = match self.places.get(&region.to_measure) {
                 Some(&end) => end,

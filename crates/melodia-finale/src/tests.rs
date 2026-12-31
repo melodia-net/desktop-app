@@ -4,9 +4,9 @@
 use melodia_model::{
     AccidentalDisplay, Alteration, Anchor, Beam, Clef, ClefSign, Duration, Dynamic, Element,
     ExpressionKind, Fraction, GroupSymbol, Handle, Insert, Interval, Length, LineKind,
-    LyricConnection, NoteValue, Offset, PageHand, PageSide, PageTextKind, Piece, Pitch, Placement,
-    Scope, Segment, ShowNumbers, Step, SystemStart, TextContent, TimeSymbol, Tremolo, TupletNumber,
-    timed,
+    LyricConnection, NoteValue, NumberedStaves, Offset, PageHand, PageSide, PageTextKind, Piece,
+    Pitch, Placement, Scope, Segment, ShowNumbers, Step, Stroke, SystemStart, TextContent,
+    TimeSymbol, Tremolo, TupletNumber, timed,
 };
 use serde_json::{Value, json};
 
@@ -137,6 +137,13 @@ fn a_triplet_is_as_long_as_in_finale() {
     assert_eq!(entries[1].beam, Beam::Join);
     assert_eq!(timed(Fraction::ZERO, entries)[3].at, Fraction::new(1, 4));
     assert_eq!(losses(&import), []);
+}
+
+#[test]
+fn what_the_helper_only_counts_is_reported() {
+    let import = read(1, &json!({"left_out": {"adjustments": 3, "ossias": 1}}));
+    assert_eq!(losses(&import), [Loss::Adjustment, Loss::Ossia]);
+    assert_eq!(import.report.losses[&Loss::Adjustment], 3);
 }
 
 #[test]
@@ -889,4 +896,104 @@ fn a_clef_change_before_the_first_notes_is_kept() {
     let staff = &piece.staves[0];
     assert_eq!(staff.clef, Clef::TREBLE);
     assert_eq!(piece.clef_at(staff.id, 2, Fraction::ZERO), Clef::BASS);
+}
+
+#[test]
+fn a_tempo_repeated_above_the_strings_is_only_in_the_score() {
+    let tempo = |staff: i64, only_in: Option<&str>| {
+        json!({
+            "measure": 1, "staff": staff, "at": [0, 1], "kind": "tempo", "staff_list": 1,
+            "only_in": only_in, "vertical": "above_staff",
+            "text": [{"text": "Largo", "size": 12}],
+        })
+    };
+    let import = read(
+        1,
+        &json!({
+            "staves": [{"id": 1, "clef": 0, "lines": 5}, {"id": 2, "clef": 1, "lines": 5}],
+            "instruments": [[1], [2]],
+            "parts": [{"id": 0, "staves": [1, 2]}, {"id": 3, "name": "Cello", "staves": [2]}],
+            "expressions": [
+                tempo(2, Some("score")), tempo(-1, None), tempo(-1, None), tempo(-2, Some("parts")),
+            ],
+        }),
+    );
+    let piece = piece(&import);
+    let marks = &piece.measures[0].expressions;
+    let strings = Scope::Staff(piece.staves[1].id);
+    let scopes: Vec<_> = marks.iter().map(|mark| mark.scope).collect();
+    assert_eq!(scopes, [strings, Scope::Piece, strings]);
+    let [score, cello] = import.document.layouts.as_slice() else {
+        panic!("two layouts");
+    };
+    assert!(score.hidden_marks.iter().eq([&marks[2].id]));
+    assert!(cello.hidden_marks.iter().eq([&marks[0].id]));
+    assert_eq!(losses(&import), []);
+}
+
+#[test]
+fn a_drawing_keeps_its_lines() {
+    let drawing = |strokes: &[[i64; 5]]| {
+        json!({
+            "measure": 1, "staff": 1, "at": [0, 1], "kind": "shape", "offset": [-300, -400],
+            "horizontal": "manual", "vertical": "manual", "strokes": strokes,
+        })
+    };
+    let import = read(
+        1,
+        &json!({
+            "staves": [{"id": 1, "clef": 0, "lines": 5}],
+            "expressions": [drawing(&[[64, -640, 6400, 1280, 512]]), drawing(&[])],
+        }),
+    );
+    let [text] = piece(&import).measures[0].texts.as_slice() else {
+        panic!("one drawing");
+    };
+    let place = |x, y| Offset {
+        x: Length::from_evpu(x),
+        y: Length::from_evpu(y),
+    };
+    let expected = Stroke {
+        from: place(1, 10),
+        to: place(100, -20),
+        thickness: Length::from_evpu(8),
+    };
+    assert_eq!(text.strokes, [expected]);
+    assert_eq!(losses(&import), [Loss::ShapeExpression]);
+}
+
+#[test]
+fn measure_numbers_keep_their_staves_and_place() {
+    let score = |only_there: bool| {
+        let import = read(
+            1,
+            &json!({
+                "staves": [
+                    {"id": 1, "clef": 0, "lines": 5, "hide_measure_numbers": true},
+                    {"id": 2, "clef": 1, "lines": 5},
+                ],
+                "number_regions": [{
+                    "from_measure": 1, "to_measure": 2, "first_number": 1, "at_system_start": true,
+                    "on_top": true, "only_there": only_there, "offset": [6, 44],
+                }],
+            }),
+        );
+        piece(&import).clone()
+    };
+    let piece = score(false);
+    let region = &piece.numbering[0];
+    assert_eq!(region.staves, NumberedStaves::Top);
+    let place = region.place.unwrap();
+    assert_eq!(
+        (place.x, place.y),
+        (Length::from_evpu(6), Length::from_evpu(-44))
+    );
+    let shown = |piece: &Piece| {
+        let staves = piece.staves.iter();
+        staves
+            .map(|staff| staff.attributes.measure_numbers)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&piece), [false, true]);
+    assert_eq!(shown(&score(true)), [false, false]);
 }

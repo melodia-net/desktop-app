@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use melodia_model::{
     Anchor, ChordNote, ChordSymbol, Clef, Dynamic, EntryId, Expression, ExpressionKind, Fraction,
-    Interval, Line, LineKind, LineStyle, Metronome, Navigation, NavigationKind, PedalStyle, Pitch,
-    Placement, Scope, Tempo, Text, TextContent, TextLook, TextStyles, Until,
+    Interval, Line, LineKind, LineStyle, MarkId, Metronome, Navigation, NavigationKind, PedalStyle,
+    Pitch, Placement, Scope, Tempo, Text, TextContent, TextLook, TextStyles, Until,
 };
 
 use super::super::symbols::symbol_name;
@@ -173,6 +173,15 @@ impl Part<'_, '_> {
                 }
             }
             for text in &measure.texts {
+                if self.is_hidden(text.id) {
+                    if self.scope(text.scope).is_some() {
+                        self.writer.leave_out(LeftOut::HiddenMark);
+                    }
+                    continue;
+                }
+                if !text.strokes.is_empty() && self.scope(text.scope).is_some() {
+                    self.writer.leave_out(LeftOut::Drawing);
+                }
                 let look = &self.writer.document.styles.texts.technique;
                 if let Some(staff) = self.scope(text.scope)
                     && let Some(words) =
@@ -192,6 +201,12 @@ impl Part<'_, '_> {
         }
         self.lines(&mut items);
         items
+    }
+
+    /// Whether the score, which is what the file shows, leaves a mark to the parts.
+    fn is_hidden(&self, mark: MarkId) -> bool {
+        let score = self.writer.document.layouts.first();
+        score.is_some_and(|score| score.hidden_marks.contains(&mark))
     }
 
     /// The staff of this instrument that something is for. What is for the
@@ -238,6 +253,7 @@ impl Part<'_, '_> {
     }
 
     fn expression(&mut self, source: &Expression, staff: usize, letters: usize) -> Option<Item> {
+        let is_hidden = source.hidden || self.is_hidden(source.id);
         let styles: &TextStyles = &self.writer.document.styles.texts;
         let mut types = Vec::new();
         let mut sound = Vec::new();
@@ -289,7 +305,7 @@ impl Part<'_, '_> {
                 }
             }
         }
-        if source.hidden || types.is_empty() {
+        if is_hidden || types.is_empty() {
             // Only a tempo can do something without being seen.
             if sound.is_empty() {
                 writer.leave_out(LeftOut::HiddenMark);

@@ -67,8 +67,11 @@ exchange! {
         measure_texts: Vec<MeasureText>,
         number_regions: Vec<NumberRegion>,
         parts: Vec<Part>,
+        left_out: LeftOut,
         messages: Vec<Message>,
     }
+    /// How often the file has something that is nowhere else in this answer.
+    struct LeftOut { adjustments: usize, pictures: usize, ossias: usize, }
     /// The programs that made the file.
     struct Source { created: Program, modified: Program, }
     struct Program { version: [i64; 2], year: i64, }
@@ -180,6 +183,7 @@ exchange! {
         hide_keys: Option<bool>,
         hide_times: Option<bool>,
         hide_rests: Option<bool>,
+        hide_measure_numbers: Option<bool>,
         hide_stems: Option<bool>,
         hide_ties: Option<bool>,
         hide_dots: Option<bool>,
@@ -280,6 +284,12 @@ exchange! {
         hidden: bool,
         at_system_start: bool,
         every: Option<i64>,
+        on_top: bool,
+        on_bottom: bool,
+        /// Not on staves that would show them otherwise.
+        only_there: bool,
+        /// From the top line of the staff, at the start of the measure.
+        offset: Option<Offset>,
         font: String,
         /// In points.
         size: i64,
@@ -413,6 +423,8 @@ exchange! {
         /// The same from a note, where that reaches further.
         entry_offset: i64,
         enclosure: Option<String>,
+        /// The lines of a drawing: both ends and the thickness, in 1/64 EVPU.
+        strokes: Vec<[i64; 5]>,
     }
     /// A slur, hairpin or other line.
     struct Shape {

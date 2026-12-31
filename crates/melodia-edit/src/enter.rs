@@ -65,6 +65,7 @@ impl Command {
             } => signatures::set_time(change, *from, *extent, time, *rebar),
             Self::DeleteMeasures(which) => measures::delete(change, which),
             Self::SetPages(all) => pages::set_pages(change, all),
+            Self::Words(edit) => edit.apply(change),
             Self::EditLayout { layout, edit } => pages::edit(change, *layout, edit),
             Self::SetParts(parts) => pages::set_parts(change, parts),
             Self::Mix { instrument, mix } => change.mix(*instrument, *mix).map(|()| (None, None)),
