@@ -11,11 +11,11 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 
 | Milestone | Working | Started | Planned |
 | --- | --- | --- | --- |
-| Milestone 1: Open and look | 32 | 28 | 0 |
-| Milestone 2: Write a piece | 5 | 15 | 23 |
-| Milestone 3: Everyday work | 1 | 0 | 37 |
-| Milestone 4: Book | 3 | 1 | 24 |
-| Milestone 5: Windows 1.0 | 0 | 5 | 29 |
+| Milestone 1: Open and look | 37 | 23 | 0 |
+| Milestone 2: Write a piece | 12 | 19 | 12 |
+| Milestone 3: Everyday work | 6 | 3 | 29 |
+| Milestone 4: Book | 3 | 2 | 23 |
+| Milestone 5: Windows 1.0 | 3 | 5 | 26 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
 
@@ -46,8 +46,8 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | MEA-02 | Measure attributes: barline styles, width, hidden key or time, begins a new section, allow split | T1 | M | started |
 | MEA-04 | **Measure-number regions:** several schemes, restarts, position, frequency, enclosures, separate settings for parts | T1 | M | started |
 | MEA-05 | Time signatures: simple, compound, composite, common and cut, large, hidden, "display as" another | T1 | M | working |
-| MEA-06 | Key signatures: major, minor, courtesy, cancellation rules | T1 | S | started |
-| MEA-09 | Clefs: 18 standard, mid-measure changes, size and position, custom clef designer | T1 | M | started |
+| MEA-06 | Key signatures: major, minor, courtesy, cancellation rules | T1 | S | working |
+| MEA-09 | Clefs: 18 standard, mid-measure changes, size and position, custom clef designer | T1 | M | working |
 | MEA-10 | Repeats: barlines, first and second endings, D.C., D.S., Coda, Fine, custom text, multiple passes, playing correctly | T1 | L | started |
 | MEA-12 | Multimeasure rests: style, numbering, threshold, automatic in parts | T1 | M | working |
 | MRK-09 | **Slurs:** automatic shape and collision avoidance, plus full manual shaping | T1 | L | working |
@@ -67,13 +67,13 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | ENG-09 | Vertical collision removal between staves and systems, without needing a plug-in | T1 | XL | started |
 | ENG-11 | Every manual move can be reset, and survives re-layout | T1 | L | started |
 | ENG-12 | **SMuFL music fonts**, choosing one per document or element. Finale's own fonts are under the SIL Open Font License, so we can include them | T1 | M | working |
-| ENG-17 | Screen and print from one renderer, so they always match | T1 | L | started |
+| ENG-17 | Screen and print from one renderer, so they always match | T1 | L | working |
 | PAG-01 | Page size, portrait and landscape, custom sizes | T1 | S | working |
 | PAG-02 | Page margins: all pages, one page, **different left and right pages**, first page | T1 | M | working |
 | PAG-03 | System margins, distances, indents, for the first and later systems | T1 | M | working |
 | PAG-05 | Page Format for score and for parts, and Redefine Pages | T1 | M | started |
 | PAG-10 | Automatic layout, or update only when asked | T1 | M | started |
-| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | started |
+| PAG-12 | Print: ranges, odd and even pages, score and parts in chosen numbers, reverse order, fit to paper | T1 | M | working |
 | PLY-01 | Play, pause, stop, from any measure, for chosen staves, with a moving cursor | T1 | L | working |
 | PLY-02 | A free built-in sound set, so it plays straight after install | T1 | M | working |
 | PLY-03 | Tempo marks, dynamics, hairpins, articulations and repeats heard as written | T1 | L | working |
@@ -81,7 +81,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | IO-02 | **Open `.mus`** (Finale 2012 and older) | T1 | L | working |
 | IO-03 | A report after opening: what came across, what needs checking | T1 | M | working |
 | IO-06 | **MusicXML 4.0 import and export**, plain and compressed, whole folders and linked parts | T1 | L | started |
-| IO-08 | **PDF export**, vector, fonts embedded, titled automatically, score and each part | T1 | M | started |
+| IO-08 | **PDF export**, vector, fonts embedded, titled automatically, score and each part | T1 | M | working |
 | IO-16 | A documented, open Melodia file format that works well with version control | T1 | L | started |
 
 ## Milestone 2: Write a piece (43)
@@ -103,17 +103,17 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | UI-17 | Show or hide hidden notes, margins, rulers, layout icons and the measure-number bar | T1 | S | |
 | KEY-02 | Document, window and layout shortcuts; F-keys programmable to tools | T1 | S | |
 | KEY-03 | Selection tool keys and drag modifiers | T1 | M | started |
-| KEY-04 | **Metatools:** user-programmable single keys that place a marking | T1 | M | |
+| KEY-04 | **Metatools:** user-programmable single keys that place a marking | T1 | M | working |
 | KEY-05 | Simple Entry keys: standard, laptop and tablature sets | T1 | M | started |
-| KEY-06 | Speedy Entry keys | T1 | M | |
+| KEY-06 | Speedy Entry keys | T1 | M | started |
 | KEY-08 | Shortcut editor with sets you can copy, reset and share | T1 | M | |
 | KEY-09 | Correct behaviour on non-US keyboards, and on laptops without a keypad | T1 | M | started |
 | ENT-01 | **Simple Entry by mouse:** pick a length, click on the staff | T1 | M | working |
 | ENT-02 | **Simple Entry by keyboard:** a caret that shows the next pitch and length | T1 | L | working |
-| ENT-03 | **Simple Entry with a MIDI keyboard:** choose lengths, play pitches | T1 | M | started |
-| ENT-04 | **Speedy Entry:** editing frame over one measure, crossbar, numbers for lengths | T1 | L | |
-| ENT-05 | Speedy with MIDI: hold notes and press a number; Caps Lock for a fixed length | T1 | M | |
-| ENT-06 | Speedy options: jump to next measure, create measures, check beaming, check extra notes, insert mode | T1 | S | |
+| ENT-03 | **Simple Entry with a MIDI keyboard:** choose lengths, play pitches | T1 | M | working |
+| ENT-04 | **Speedy Entry:** editing frame over one measure, crossbar, numbers for lengths | T1 | L | working |
+| ENT-05 | Speedy with MIDI: hold notes and press a number; Caps Lock for a fixed length | T1 | M | started |
+| ENT-06 | Speedy options: jump to next measure, create measures, check beaming, check extra notes, insert mode | T1 | S | started |
 | ENT-14 | Layer rules: stem and tie direction, rest position, hide when inactive, playback, effect on spacing | T1 | M | |
 | ENT-15 | Move or copy music between layers | T1 | S | |
 | ENT-21 | Fill measures with rests; warn about too many or too few beats | T1 | S | started |
@@ -124,13 +124,13 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | EDT-08 | Respell notes, with spelling preferences | T1 | M | |
 | EDT-13 | Stem direction for a region: up, down, automatic | T1 | S | |
 | SCO-01 | **ScoreManager:** add, delete, reorder and rename instruments, with sound, transposition, clef and notation style in one window | T1 | L | |
-| SCO-02 | Instrument library with names, clefs, ranges, transpositions and sounds | T1 | M | |
+| SCO-02 | Instrument library with names, clefs, ranges, transpositions and sounds | T1 | M | started |
 | MEA-01 | Add, insert, delete measures | T1 | S | started |
-| MEA-03 | Pickup measures, at the start and mid-piece | T1 | M | |
-| MRK-01 | Articulations placed by click, by metatool, or on a region | T1 | M | |
-| MRK-04 | **Expressions by category:** dynamics, tempo marks, tempo alterations, expressive text, technique text, rehearsal marks, miscellaneous | T1 | L | |
-| MRK-07 | Assign an expression to one staff, many staves or a saved staff list | T1 | S | |
-| MRK-08 | Rehearsal marks that number themselves | T1 | S | |
+| MEA-03 | Pickup measures, at the start and mid-piece | T1 | M | started |
+| MRK-01 | Articulations placed by click, by metatool, or on a region | T1 | M | working |
+| MRK-04 | **Expressions by category:** dynamics, tempo marks, tempo alterations, expressive text, technique text, rehearsal marks, miscellaneous | T1 | L | working |
+| MRK-07 | Assign an expression to one staff, many staves or a saved staff list | T1 | S | working |
+| MRK-08 | Rehearsal marks that number themselves | T1 | S | working |
 
 ## Milestone 3: Everyday work (38)
 
@@ -138,7 +138,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | --- | --- | --- | --- | --- |
 | UI-02 | Advanced Tools palette: Special Tools, Note Mover, Graphics, MIDI, Ossia | T2 | S | |
 | UI-14 | Go to measure, bookmarks | T2 | S | |
-| KEY-07 | Lyrics, chord, expression, tuplet and Smart Shape keys | T2 | M | |
+| KEY-07 | Lyrics, chord, expression, tuplet and Smart Shape keys | T2 | M | started |
 | EDT-04 | **Edit Filter:** choose exactly which kinds of item are copied or cleared | T1 | M | |
 | EDT-05 | Copy between documents, and clip files | T1 | M | |
 | SCO-04 | Change instrument mid-piece, with automatic transposition and sound | T2 | M | |
@@ -151,10 +151,10 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | MRK-05 | Category designer: shared font, position and staff list per category | T2 | M | |
 | MRK-06 | Expression designer: text with music symbols, enclosure, position and playback effect | T2 | M | |
 | TXT-02 | Rich text: font, size, style, superscript, baseline, tracking, line spacing, justification, music symbols inside text | T1 | L | |
-| TXT-07 | Lyrics typed directly into the score, with hyphens and extensions | T1 | L | |
+| TXT-07 | Lyrics typed directly into the score, with hyphens and extensions | T1 | L | working |
 | TXT-08 | Lyrics window with verses, choruses and sections; click-assign to notes | T2 | M | |
 | TXT-09 | Automatic verse numbers, elisions, clone, shift, baselines, alignment | T2 | M | |
-| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | |
+| TXT-13 | **Chord symbols** typed or played, any suffix, alternate bass, that transpose and play | T1 | L | working |
 | ENG-03 | Note, beat and time-signature spacing, for the score, a part or a region | T2 | M | |
 | ENG-10 | **Special Tools:** 18 ways to adjust notes, noteheads, accidentals, stems, beams, ties and dots by hand | T2 | L | |
 | OPT-01 | Accidentals, augmentation dots, stems, flags, notes and rests | T1 | M | |
@@ -168,18 +168,18 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | PAG-07 | Move measures between systems; lock and unlock systems | T1 | M | |
 | PAG-08 | Page breaks, space systems evenly, avoid margin collisions | T1 | M | |
 | PAG-09 | Insert blank pages; insert or delete systems | T1 | S | |
-| PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | |
-| PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | |
-| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | |
-| PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | |
-| PRT-06 | Switch between score and parts by shortcut | T2 | S | |
+| PRT-01 | **Linked parts** in the same file: notes and definitions always follow the score | T2 | XL | working |
+| PRT-02 | Positions can differ in a part, shown in another colour, and can be relinked | T2 | L | started |
+| PRT-03 | Each part has its own page format, breaks and spacing | T2 | M | started |
+| PRT-04 | Manage Parts: generate, combine staves, name, order | T2 | M | working |
+| PRT-06 | Switch between score and parts by shortcut | T2 | S | working |
 | IO-09 | **Graphic export** of pages or a selection: SVG, PNG, WebP, PDF, TIFF, JPEG, chosen resolution, transparent background | T1 | M | working |
 
 ## Milestone 4: Book (28)
 
 | ID | Feature | Tier | Size | State |
 | --- | --- | --- | --- | --- |
-| APP-04 | Templates for common ensembles, and saving your own | T2 | M | |
+| APP-04 | Templates for common ensembles, and saving your own | T2 | M | started |
 | APP-05 | Document styles: a reusable look (fonts, spacing, libraries) applied to any new piece | T2 | M | |
 | APP-06 | Several documents open at once, and several windows on one document | T2 | M | |
 | TXT-05 | Frames: standard and custom shapes, borders, word wrap | T2 | M | |
@@ -238,9 +238,9 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | TXT-11 | Export lyrics as text | T2 | S | |
 | TXT-18 | Quick and reliable right-to-left, accented and non-Latin text | T2 | M | |
 | ENG-15 | Cross-staff beaming and three-staff piano writing | T2 | L | started |
-| PLY-04 | Mixer: volume, pan, mute, solo, reverb | T2 | M | |
-| PLY-06 | Swing | T2 | S | |
-| PLY-07 | Metronome click and count-in | T2 | S | |
+| PLY-04 | Mixer: volume, pan, mute, solo, reverb | T2 | M | working |
+| PLY-06 | Swing | T2 | S | working |
+| PLY-07 | Metronome click and count-in | T2 | S | working |
 | IO-07 | MIDI file import and export with options | T2 | L | |
 | IO-11 | Audio export: WAV and MP3. Add FLAC or Opus | T2 | M | |
 | PLG-04 | **Notes, beams and rests:** cautionary accidentals, flat beams, move rests, hide ledger lines, resize noteheads, rhythmic subdivisions, single pitch, slash grace notes, default or real whole rests, voice 2 to layer, note-name noteheads | T2 | M | |

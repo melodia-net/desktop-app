@@ -38,6 +38,8 @@ To see the interface without opening it, `cargo test -p melodia-app --test pictu
 
 `cargo deny` is a separate tool: `cargo install cargo-deny --locked`.
 
+When a feature starts to work, set its **State** in [the milestones](docs/plan/FEATURES-BY-MILESTONE.md) in the same pull request. Leave the counts at the top as they are, because everyone would change the same lines. They are brought up to date now and then.
+
 Keep pull requests small, with tests. The **Ready to merge** check must pass. The macOS check runs too, but it does not hold up a merge.
 
 If `main` moved after the checks of your pull request began, and there is no conflict, you don't have to run them all again. Merge `main` into your branch on your own computer and run `cargo clippy --workspace --all-targets` and the tests of the crates that both sides changed. If they pass, merge the pull request as it is. Two changes can each pass alone and still not fit together. Every merge is checked in full on `main`, and if that fails, repairing `main` comes first.
