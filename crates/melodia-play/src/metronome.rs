@@ -18,15 +18,15 @@ const LEVELS: [u8; 2] = [110, 80];
 const LENGTH: Duration = Duration::from_millis(50);
 
 /// The beats of a measure, as if it were full.
-struct Beats {
-    lengths: Vec<Fraction>,
+pub(crate) struct Beats {
+    pub(crate) lengths: Vec<Fraction>,
     length: Fraction,
     /// What an upbeat leaves out before it.
-    missing: Fraction,
+    pub(crate) missing: Fraction,
 }
 
 impl Beats {
-    fn new(piece: &Piece, measure: usize) -> Self {
+    pub(crate) fn new(piece: &Piece, measure: usize) -> Self {
         let measures = piece.measures.iter().take(measure + 1).rev();
         let time = measures.clone().find_map(|measure| measure.time.clone());
         let lengths = time.unwrap_or_default().beats();

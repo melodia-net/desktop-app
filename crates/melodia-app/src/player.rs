@@ -8,7 +8,7 @@ use egui::{DragValue, Role, Sense, StrokeKind, Ui, Vec2, WidgetInfo};
 use fluent_bundle::FluentArgs;
 use melodia_audio::{Hands, Instrument, Playback, PlaybackError, SoundBank, State};
 use melodia_model::{Document, Fraction, InstrumentId, MeasureId, Note, Piece, StaffId};
-use melodia_play::{Place, Timeline, count_in, perform, sound_of, try_notes};
+use melodia_play::{Place, Swing, Timeline, count_in, perform_with, sound_of, try_notes};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -61,6 +61,8 @@ pub(crate) struct Player {
     /// The instruments that someone switched off.
     muted: BTreeSet<InstrumentId>,
     pub(crate) metronome: Metronome,
+    /// How the piece swings, unless the score decides.
+    swing: Option<Swing>,
     /// Where the last count-in leads.
     counts_to: Option<Duration>,
     /// The measure in the field while someone changes it.
@@ -85,6 +87,7 @@ impl Player {
             timeline: Timeline::default(),
             muted: BTreeSet::new(),
             metronome: Metronome::default(),
+            swing: None,
             counts_to: None,
             edited: None,
             is_ready: false,
@@ -102,6 +105,7 @@ impl Player {
     pub(crate) fn show_new_score(&mut self, document: &Document) {
         self.score_changed(document);
         self.muted.clear();
+        self.swing = None;
         self.starts = 0;
         self.place = None;
         self.prepare(document);
@@ -186,7 +190,8 @@ impl Player {
             let instrument = piece.instrument_of(staff);
             instrument.is_none_or(|instrument| !self.muted.contains(&instrument.id))
         };
-        let rendition = perform(piece, is_heard).with_metronome(piece, self.metronome.clicks);
+        let rendition =
+            perform_with(piece, is_heard, self.swing).with_metronome(piece, self.metronome.clicks);
         self.timeline = rendition.timeline;
         self.playback
             .set_performance(Arc::new(rendition.performance));
@@ -396,6 +401,7 @@ impl Player {
             }
             self.instruments(ui, text, document);
             self.metronome(ui, text, document);
+            self.swing(ui, text, document);
         });
         chosen
     }
@@ -428,6 +434,26 @@ impl Player {
             ui.checkbox(counts_in, text.get("play-count-in"));
         });
         if self.metronome.clicks != before.clicks {
+            self.prepare(document);
+            self.perform_again(document);
+        }
+    }
+
+    /// The menu that chooses how much the music swings.
+    fn swing(&mut self, ui: &mut Ui, text: &Text, document: &Document) {
+        let before = self.swing;
+        ui.menu_button(text.get("play-swing"), |ui| {
+            for (swing, name) in [
+                (None, "swing-written"),
+                (Some(Swing::Straight), "swing-straight"),
+                (Some(Swing::Light), "swing-light"),
+                (Some(Swing::Standard), "swing-standard"),
+                (Some(Swing::Hard), "swing-hard"),
+            ] {
+                ui.radio_value(&mut self.swing, swing, text.get(name));
+            }
+        });
+        if self.swing != before {
             self.prepare(document);
             self.perform_again(document);
         }

@@ -12,6 +12,7 @@ use crate::dynamics::{Loudness, loudness};
 use crate::index::Index;
 use crate::performance::{Note, Part, Performance, Sound, Volume};
 use crate::route::route;
+use crate::swing::{Late, Swing, late};
 use crate::tempo::{Hold, tempo};
 use crate::timeline::{Step, Timeline};
 
@@ -44,6 +45,17 @@ pub struct Rendition {
 /// articulations. `is_heard` chooses the staves that take part.
 #[must_use]
 pub fn perform(piece: &Piece, is_heard: impl Fn(StaffId) -> bool) -> Rendition {
+    perform_with(piece, is_heard, None)
+}
+
+/// Plays a piece like [`perform`], but with another swing than the score asks
+/// for if one is given.
+#[must_use]
+pub fn perform_with(
+    piece: &Piece,
+    is_heard: impl Fn(StaffId) -> bool,
+    swing: Option<Swing>,
+) -> Rendition {
     let index = Index::new(piece);
     let mut start = Fraction::ZERO;
     let steps = route(piece).into_iter().map(|measure| {
@@ -62,6 +74,7 @@ pub fn perform(piece: &Piece, is_heard: impl Fn(StaffId) -> bool) -> Rendition {
         loudness: loudness(piece, &index),
         slurs: slurs(piece, &index),
         pedals: pedals(piece, &index),
+        late: late(piece, &steps, swing),
         timeline: Timeline::new(steps, &tempo),
         index,
         piece,
@@ -135,6 +148,7 @@ struct Player<'a> {
     loudness: BTreeMap<StaffId, Loudness>,
     slurs: HashMap<(StaffId, usize), Vec<(Fraction, Fraction)>>,
     pedals: BTreeMap<StaffId, Vec<(Fraction, Fraction)>>,
+    late: Late,
     timeline: Timeline,
     parts: Vec<Part>,
     /// The number of the part for each sound of each staff.
@@ -146,6 +160,7 @@ struct Player<'a> {
 /// A note in played musical time.
 #[derive(Clone, Copy)]
 struct Tone {
+    staff: StaffId,
     key: u8,
     start: Fraction,
     /// Where the last of its tied notes starts.
@@ -194,6 +209,12 @@ impl Player<'_> {
                 .lasting(self.timeline.end()),
             timeline: self.timeline,
         }
+    }
+
+    /// When a staff plays something, with its swing.
+    fn time(&self, staff: StaffId, played: Fraction) -> Duration {
+        let late = self.late.get(&(staff, played));
+        self.timeline.time(late.copied().unwrap_or(played))
     }
 
     /// Everything that a staff plays, with ties joined.
@@ -307,11 +328,12 @@ impl Player<'_> {
             };
             let (touch, accent) = touch(timed.entry, usual);
             let mut tone = Tone {
+                staff: voice.0,
                 key: 0,
                 start,
                 last: start,
                 end: (start + timed.length).min(step.start + step.length),
-                from: self.timeline.time(start),
+                from: self.time(voice.0, start),
                 level: loudness.at(written),
                 accent: accent + loudness.accent(written),
                 sound: sound(written),
@@ -328,7 +350,7 @@ impl Player<'_> {
             let beat = Tone {
                 start: last.end,
                 last: last.end,
-                from: self.timeline.time(last.end),
+                from: self.time(voice.0, last.end),
                 ..last
             };
             self.play_graces(&graces, &beat, tones);
@@ -339,7 +361,7 @@ impl Player<'_> {
     /// Returns how long the note after them has to wait.
     fn play_graces(&self, graces: &[&Entry], beat: &Tone, tones: &mut Vec<Tone>) -> Duration {
         let unit = beat.start + Fraction::new(1, 32);
-        let quick = (self.timeline.time(unit) - beat.from).min(GRACE);
+        let quick = (self.timeline.time(unit) - self.timeline.time(beat.start)).min(GRACE);
         let all = quick * u32::try_from(graces.len()).unwrap_or(0);
         let wait = if beat.from < all { all } else { Duration::ZERO };
         for (number, grace) in (0_u32..).zip(graces) {
@@ -373,7 +395,7 @@ impl Player<'_> {
         };
         let joined = rolled.map(|_| self.piece.joined_rolls(measure));
         let (below, count) = (joined.iter().flatten().find_map(part)).unwrap_or((0, own.max(1)));
-        let length = self.timeline.time(tone.end).saturating_sub(tone.from);
+        let length = self.time(tone.staff, tone.end).saturating_sub(tone.from);
         // A short chord is rolled faster.
         let roll = ROLL.min(length / 2 / count);
         for (number, note) in (0_u32..).zip(&entry.notes) {
@@ -425,13 +447,13 @@ impl Player<'_> {
             .map(|(start, end)| (self.timeline.time(start), self.timeline.time(end)))
             .collect();
         for tone in tones {
-            let length = self.timeline.time(tone.end).saturating_sub(tone.from);
+            let length = self.time(staff, tone.end).saturating_sub(tone.from);
             let length = match tone.touch {
                 Touch::Usual => length - (length / GAP.0).min(GAP.1),
                 Touch::Full => length,
                 Touch::Short(percent) => {
                     // Only the last of its tied notes is short.
-                    let last = self.timeline.time(tone.last).saturating_sub(tone.from);
+                    let last = self.time(staff, tone.last).saturating_sub(tone.from);
                     last + length.saturating_sub(last) * percent / 100
                 }
                 Touch::For(length) => length,
@@ -456,7 +478,7 @@ impl Player<'_> {
             // The last note keeps its volume while it dies away, so the volume
             // goes back only when something new is played.
             let notes = tones.iter().filter(|tone| tone.start >= swell.end);
-            let notes = notes.map(|tone| tone.from.min(self.timeline.time(tone.start)));
+            let notes = notes.map(|tone| tone.from.min(self.time(staff, tone.start)));
             let next = swells.get(number + 1);
             let next = next.map(|swell| self.timeline.time(swell.start));
             let back = notes.chain(next).min();
