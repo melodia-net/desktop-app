@@ -24,6 +24,11 @@ pub(crate) fn route(piece: &Piece) -> Vec<usize> {
             (start, pass) = (at, 1);
         }
         if let Some(own) = Volta::at(piece, at) {
+            if own.is_only_first(piece, at) && (jump.is_some() || !own.passes.contains(&pass)) {
+                // The music after it takes the place of the last ending.
+                (at, start, pass) = (own.end, own.end, 1);
+                continue;
+            }
             let is_played = if jump.is_some() {
                 own.is_last(piece)
             } else {
@@ -117,6 +122,21 @@ impl Volta {
         Self::at(piece, self.end).is_none()
     }
 
+    /// Whether this ending goes back and has no other ending beside it, as in
+    /// scores that leave out the bracket over the last one.
+    fn is_only_first(&self, piece: &Piece, at: usize) -> bool {
+        let goes_back = self.end.checked_sub(1).and_then(|last| {
+            let measure = piece.measures.get(last)?;
+            measure.repeat_end
+        });
+        let has_before = || {
+            (0..at)
+                .filter_map(|measure| Self::at(piece, measure))
+                .any(|ending| ending.end == at)
+        };
+        goes_back.is_some() && self.is_last(piece) && !has_before()
+    }
+
     /// The highest pass of this ending and those after it.
     fn last_pass(&self, piece: &Piece) -> u8 {
         let mut last = self.passes.iter().copied().max().unwrap_or(1);
@@ -201,6 +221,16 @@ mod tests {
             piece.ending(3, 1, &[3]);
         });
         assert_eq!(three, [1, 2, 1, 2, 1, 3, 4]);
+    }
+
+    #[test]
+    fn a_first_ending_can_stand_alone() {
+        let route = play(4, |piece| {
+            piece.repeat(1, 2, 2);
+            piece.ending(2, 1, &[1]);
+            piece.sign(4, NavigationKind::DaCapo(Until::End));
+        });
+        assert_eq!(route, [1, 2, 1, 3, 4, 1, 3, 4]);
     }
 
     #[test]

@@ -145,6 +145,8 @@ struct Player<'a> {
 struct Tone {
     key: u8,
     start: Fraction,
+    /// Where the last of its tied notes starts.
+    last: Fraction,
     end: Fraction,
     /// When it really starts, which can be a little beside the beat.
     from: Duration,
@@ -222,12 +224,17 @@ impl Player<'_> {
             }
             tones.sort_by_key(|tone| tone.start);
             for tone in tones {
-                let before = tied.remove(&tone.key);
-                let before = before.filter(|index| result[*index].end == tone.start);
+                // Another voice can play the same key while it is held.
+                let before = tied.get(&tone.key).copied().filter(|index| {
+                    result[*index].end == tone.start && !matches!(tone.touch, Touch::For(_))
+                });
+                if before.is_some() {
+                    tied.remove(&tone.key);
+                }
                 // A tied note goes on in the way it was struck.
                 let index = before.unwrap_or(result.len());
                 if let Some(before) = before.and_then(|index| result.get_mut(index)) {
-                    (before.end, before.touch) = (tone.end, tone.touch);
+                    (before.last, before.end, before.touch) = (tone.last, tone.end, tone.touch);
                 } else {
                     result.push(tone);
                 }
@@ -280,6 +287,7 @@ impl Player<'_> {
         let loudness = &self.loudness[&voice.0];
         let slurs = self.slurs.get(&voice).map_or(&[][..], Vec::as_slice);
         let mut graces: Vec<&Entry> = Vec::new();
+        let mut last: Option<Tone> = None;
         for timed in entries {
             if timed.entry.grace.is_some() {
                 graces.push(timed.entry);
@@ -303,6 +311,7 @@ impl Player<'_> {
             let mut tone = Tone {
                 key: 0,
                 start,
+                last: start,
                 end: (start + timed.length).min(step.start + step.length),
                 from: self.timeline.time(start),
                 level: loudness.at(written),
@@ -314,6 +323,17 @@ impl Player<'_> {
             tone.from += self.play_graces(&graces, &tone, tones);
             graces.clear();
             self.play_entry(timed.entry, &tone, tones);
+            last = Some(tone);
+        }
+        // Grace notes at the end, as after a trill.
+        if let Some(last) = last {
+            let beat = Tone {
+                start: last.end,
+                last: last.end,
+                from: self.timeline.time(last.end),
+                ..last
+            };
+            self.play_graces(&graces, &beat, tones);
         }
     }
 
@@ -372,6 +392,7 @@ impl Player<'_> {
                         let end = (start + stroke).min(tone.end);
                         tones.push(Tone {
                             start,
+                            last: start,
                             end,
                             from: self.timeline.time(start).max(note.from),
                             touch: Touch::Full,
@@ -400,7 +421,11 @@ impl Player<'_> {
             let length = match tone.touch {
                 Touch::Usual => length - (length / GAP.0).min(GAP.1),
                 Touch::Full => length,
-                Touch::Short(percent) => length * percent / 100,
+                Touch::Short(percent) => {
+                    // Only the last of its tied notes is short.
+                    let last = self.timeline.time(tone.last).saturating_sub(tone.from);
+                    last + length.saturating_sub(last) * percent / 100
+                }
                 Touch::For(length) => length,
             };
             let mut end = tone.from + length;
@@ -427,7 +452,10 @@ impl Player<'_> {
             let next = swells.get(number + 1);
             let next = next.map(|swell| self.timeline.time(swell.start));
             let back = notes.chain(next).min();
-            self.shape(staff, swell, back);
+            // Grace notes come before it.
+            let own = tones.iter().filter(|tone| swell.holds(tone));
+            let from = own.map(|tone| tone.from).min();
+            self.shape(staff, swell, from, back);
         }
     }
 
@@ -445,7 +473,12 @@ impl Player<'_> {
         let mut result = Vec::new();
         for (start, end) in written {
             let mut open: Option<(Fraction, Fraction)> = None;
+            let mut before = None;
             for step in &self.timeline.steps {
+                // When a repeated passage starts again, so does the stretch.
+                let goes_on = before
+                    .replace(step.measure)
+                    .is_some_and(|it| it < step.measure);
                 let from = self.index.starts[step.measure];
                 let start = (*start - from).max(Fraction::ZERO);
                 let end = (*end - from).min(step.length);
@@ -454,7 +487,7 @@ impl Player<'_> {
                 }
                 let (start, end) = (step.start + start, step.start + end);
                 match &mut open {
-                    Some((_, last)) if *last == start => *last = end,
+                    Some((_, last)) if goes_on && *last == start => *last = end,
                     _ => result.extend(open.replace((start, end))),
                 }
             }
@@ -526,9 +559,19 @@ impl Player<'_> {
             })
     }
 
-    /// Follows a hairpin with the volume, which goes back to full at `back`.
-    fn shape(&mut self, staff: StaffId, swell: &Swell, back: Option<Duration>) {
+    /// Follows a hairpin with the volume, which is ready at `from` and goes back
+    /// to full at `back`.
+    fn shape(
+        &mut self,
+        staff: StaffId,
+        swell: &Swell,
+        from: Option<Duration>,
+        back: Option<Duration>,
+    ) {
         let mut levels: Vec<_> = self.levels(staff, swell).collect();
+        if let (Some((start, _)), Some(from)) = (levels.first_mut(), from) {
+            *start = from.min(*start);
+        }
         levels.extend(back.map(|back| (back, swell.level)));
         let parts = self.numbers.iter();
         let parts: Vec<usize> = parts

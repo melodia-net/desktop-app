@@ -248,6 +248,106 @@ fn a_last_note_dies_away_softly() {
 }
 
 #[test]
+fn only_the_end_of_a_tied_note_is_short() {
+    let mut score = Score::new(2);
+    score.add(0, 0, Step::C, NoteValue::Whole, |entry| {
+        entry.notes[0].tie = Some(Tie::default());
+    });
+    let mark = Articulation {
+        id: score.0.ids.next(),
+        kind: ArticulationKind::Staccato,
+        placement: Placement::default(),
+    };
+    score.add(0, 1, Step::C, NoteValue::Quarter, |entry| {
+        entry.articulations.push(mark);
+    });
+    assert_eq!(score.notes(), [(72, 0, 2250, 75)]);
+}
+
+#[test]
+fn another_voice_does_not_break_a_tie() {
+    let mut score = Score::new(2);
+    let half = score.add(1, 0, Step::C, NoteValue::Half, |_| {});
+    let quarter = score.add(1, 0, Step::C, NoteValue::Quarter, |_| {});
+    assert_ne!(half, quarter);
+    let piece = &mut score.0.pieces[0];
+    let (treble, bass) = (piece.staves[0].id, piece.staves[1].id);
+    let other = std::mem::take(&mut piece.measures[0].staff_mut(bass).layers[0]);
+    piece.measures[0].staff_mut(treble).layers[1] = other;
+    score.add(0, 0, Step::C, NoteValue::Whole, |entry| {
+        entry.notes[0].tie = Some(Tie::default());
+    });
+    score.add(0, 1, Step::C, NoteValue::Half, |_| {});
+    // The second voice strikes the key again, the second measure does not.
+    let starts: Vec<u64> = score.notes().iter().map(|note| note.1).collect();
+    assert_eq!(starts, [0, 1000]);
+}
+
+#[test]
+fn closing_grace_notes_come_before_the_barline() {
+    let mut score = Score::new(2);
+    score.add(0, 0, Step::C, NoteValue::Whole, |_| {});
+    score.add(0, 0, Step::B, NoteValue::Eighth, |entry| {
+        entry.grace = Some(Grace { slashed: true });
+    });
+    let notes = score.notes();
+    assert_eq!((notes[1].0, notes[1].1), (83, 1937));
+}
+
+#[test]
+fn a_repeat_lifts_the_pedal() {
+    let mut score = Score::new(1);
+    let only = score.add(0, 0, Step::C, NoteValue::Quarter, |_| {});
+    let last = score.add(0, 0, Step::D, NoteValue::Whole, |entry| {
+        entry.duration.value = NoteValue::Half;
+    });
+    score.line(LineKind::Pedal(PedalStyle::Symbols), only, last);
+    score.0.pieces[0].measures[0].repeat_end = Some(2);
+    let first = score.notes()[0];
+    assert_eq!((first.1, first.2), (0, 1500));
+}
+
+#[test]
+fn a_mark_for_one_hand_leaves_the_others_shared() {
+    let mut score = Score::new(3);
+    for measure in 0..3 {
+        for staff in 0..2 {
+            score.add(staff, measure, Step::C, NoteValue::Whole, |_| {});
+        }
+    }
+    score.mark(0, 0, Fraction::ZERO, dynamic(Dynamic::Pp));
+    score.mark(0, 1, Fraction::ZERO, dynamic(Dynamic::P));
+    score.mark(1, 1, Fraction::ZERO, dynamic(Dynamic::F));
+    score.mark(0, 2, Fraction::ZERO, dynamic(Dynamic::Mf));
+    let mut velocities: Vec<_> = score.notes().iter().map(|note| (note.1, note.3)).collect();
+    velocities.sort_unstable();
+    let expected = [
+        (0, 36),
+        (0, 36),
+        (2000, 49),
+        (2000, 88),
+        (4000, 75),
+        (4000, 75),
+    ];
+    assert_eq!(velocities, expected);
+}
+
+#[test]
+fn a_grace_note_before_a_crescendo_is_soft() {
+    let mut score = Score::for_violin(2);
+    score.mark(0, 0, Fraction::ZERO, dynamic(Dynamic::P));
+    score.add(0, 1, Step::B, NoteValue::Eighth, |entry| {
+        entry.grace = Some(Grace { slashed: true });
+    });
+    let first = score.add(0, 1, Step::C, NoteValue::Whole, |_| {});
+    score.line(LineKind::Crescendo, first, first);
+    let performance = score.play();
+    let events = performance.events();
+    assert!(is_volume(events[0].event), "{events:?}");
+    assert_eq!(events[0].time, events[1].time);
+}
+
+#[test]
 fn the_pedal_holds_notes() {
     let mut score = Score::new(1);
     let first = score.add(0, 0, Step::C, NoteValue::Quarter, |_| {});

@@ -87,7 +87,9 @@ impl Timeline {
         let next = self.tempo.partition_point(|stretch| stretch.time <= time);
         let stretch = self.tempo[..next].last()?;
         let since = (time - stretch.time).as_nanos();
-        let since = since * FINE.unsigned_abs() as u128 / u128::from(stretch.pace.max(1));
+        // Moments are cut to whole nanoseconds, so rounding up here leads back
+        // to the place that they came from.
+        let since = (since * FINE.unsigned_abs() as u128).div_ceil(u128::from(stretch.pace.max(1)));
         let played = stretch.start + Fraction::new(i64::try_from(since).ok()?, FINE);
         let next = self.steps.partition_point(|step| step.start <= played);
         let step = self.steps[..next].last()?;
@@ -153,6 +155,24 @@ mod tests {
         place(3750, 1, 3, 4);
         place(9000, 1, 1, 1);
         assert_eq!(timeline.end(), Duration::from_secs(4));
+    }
+
+    #[test]
+    fn a_moment_leads_back_to_its_place() {
+        let steps = [0, 3, 6].map(|quarters| Step {
+            measure: usize::try_from(quarters).unwrap() / 3,
+            start: Fraction::new(quarters, 4),
+            length: Fraction::new(3, 4),
+        });
+        // 132 quarter notes a minute do not divide into whole nanoseconds.
+        let timeline = Timeline::new(steps.to_vec(), &[(Fraction::ZERO, 1_818_181_818)]);
+        for measure in 0..3 {
+            for at in [Fraction::ZERO, Fraction::new(1, 4)] {
+                let place = Place { measure, at };
+                let moment = timeline.moment(place).unwrap();
+                assert_eq!(timeline.place(moment), Some(place));
+            }
+        }
     }
 
     #[test]

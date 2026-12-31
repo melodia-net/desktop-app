@@ -1,6 +1,6 @@
 //! How loud each staff is at each moment of the score.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use melodia_model::{Dynamic, ExpressionKind, Fraction, LineKind, Piece, Scope, StaffId};
 
@@ -133,23 +133,34 @@ impl Loudness {
     }
 }
 
+/// A dynamic or a hairpin as it is written.
+struct Written<T> {
+    staff: StaffId,
+    measure: usize,
+    what: T,
+}
+
 /// The loudness of every staff.
 pub(crate) fn loudness(piece: &Piece, index: &Index) -> BTreeMap<StaffId, Loudness> {
-    let mut staves: BTreeMap<StaffId, Loudness> = BTreeMap::new();
     let mut general = Vec::new();
-    let mut hairpins: BTreeMap<StaffId, Vec<_>> = BTreeMap::new();
-    for (measure, start) in piece.measures.iter().zip(&index.starts) {
-        for expression in &measure.expressions {
+    let mut marks = Vec::new();
+    for (measure, start) in index.starts.iter().take(piece.measures.len()).enumerate() {
+        for expression in &piece.measures[measure].expressions {
             let ExpressionKind::Dynamic { dynamic, .. } = expression.kind else {
                 continue;
             };
-            let at = *start + expression.at;
+            let what = (*start + expression.at, dynamic);
             match expression.scope {
-                Scope::Staff(staff) => staves.entry(staff).or_default().add_mark(at, dynamic),
-                Scope::Piece => general.push((at, dynamic)),
+                Scope::Piece => general.push(what),
+                Scope::Staff(staff) => marks.push(Written {
+                    staff,
+                    measure,
+                    what,
+                }),
             }
         }
     }
+    let mut hairpins = Vec::new();
     for line in &piece.lines {
         let louder = match line.kind {
             LineKind::Crescendo => true,
@@ -159,35 +170,38 @@ pub(crate) fn loudness(piece: &Piece, index: &Index) -> BTreeMap<StaffId, Loudne
         if let Some((staff, start, end)) = index.line(line)
             && start < end
         {
-            staves.entry(staff).or_default();
-            let own = hairpins.entry(staff).or_default();
-            own.push((start, end, louder));
+            let next = index.starts.partition_point(|from| *from <= start);
+            hairpins.push(Written {
+                staff,
+                measure: next.saturating_sub(1),
+                what: (start, end, louder),
+            });
         }
     }
-    // The marks between the staves of a piano are for both hands.
-    for instrument in &piece.instruments {
-        let mut marked = instrument
-            .staves
-            .iter()
-            .filter(|staff| staves.contains_key(staff));
-        if let (Some(&only), None) = (marked.next(), marked.next()) {
-            for &staff in &instrument.staves {
-                staves.insert(staff, staves[&only].clone());
-                if let Some(own) = hairpins.get(&only) {
-                    hairpins.insert(staff, own.clone());
-                }
-            }
-        }
-    }
-    for staff in &piece.staves {
-        let own = staves.entry(staff.id).or_default();
-        for (at, dynamic) in &general {
+    let marked = marks.iter().map(|mark| (mark.staff, mark.measure));
+    let marked = marked.chain(hairpins.iter().map(|pin| (pin.staff, pin.measure)));
+    let marked: HashSet<(StaffId, usize)> = marked.collect();
+
+    let staves = piece.staves.iter().map(|staff| {
+        let staff = staff.id;
+        let instrument = piece.instrument_of(staff);
+        let together = instrument.map_or(&[][..], |instrument| &instrument.staves);
+        // The marks between the staves of a piano are for both hands, except in
+        // measures where a hand has its own.
+        let counts = |other: StaffId, measure: usize| {
+            other == staff || (together.contains(&other) && !marked.contains(&(staff, measure)))
+        };
+        let mut own = Loudness::default();
+        let marks = marks.iter().filter(|mark| counts(mark.staff, mark.measure));
+        for (at, dynamic) in marks.map(|mark| &mark.what).chain(&general) {
             own.add_mark(*at, *dynamic);
         }
         own.marks.sort_by_key(|(at, _)| *at);
-        own.add_hairpins(hairpins.remove(&staff.id).unwrap_or_default());
-    }
-    staves
+        let hairpins = hairpins.iter().filter(|pin| counts(pin.staff, pin.measure));
+        own.add_hairpins(hairpins.map(|pin| pin.what).collect());
+        (staff, own)
+    });
+    staves.collect()
 }
 
 #[cfg(test)]

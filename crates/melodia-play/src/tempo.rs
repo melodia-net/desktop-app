@@ -6,6 +6,10 @@ use crate::timeline::{Pace, Step};
 
 /// Nanoseconds in a minute.
 const MINUTE: u128 = 60_000_000_000;
+/// The limits of what can be played: from one to several thousand quarter notes
+/// a minute.
+const SLOW: Pace = quarters(1);
+const FAST: Pace = quarters(5000);
 /// The tempo of a piece that has no mark, in quarter notes per minute.
 const USUAL: u32 = 120;
 /// How long a gradual change goes on when nothing ends it, in measures.
@@ -39,14 +43,17 @@ const WORDS: [(&str, u32); 21] = [
 
 /// Words for slowing down and speeding up, with the pace at the end in percent
 /// of the pace at the start.
-const GRADUAL: [(&str, Pace); 9] = [
-    ("rit", 135),
+/// Longer words can follow, as in "ritardando", but "ritmico" is not one.
+const GRADUAL: [(&str, Pace); 11] = [
+    ("ritard", 135),
+    ("riten", 135),
     ("rall", 135),
+    ("calando", 135),
     ("allarg", 135),
     ("slow", 135),
     ("morendo", 135),
     ("accel", 75),
-    ("string", 75),
+    ("stringe", 75),
     ("stretto", 75),
     ("affrett", 75),
 ];
@@ -70,19 +77,37 @@ impl Hold {
     }
 }
 
+/// Words for a sudden change, with the new pace in percent of the old.
+const SUDDEN: [(&str, Pace); 3] = [("più mosso", 85), ("piu mosso", 85), ("meno mosso", 118)];
+
+#[derive(Clone, Copy)]
 enum Change {
     To(Pace),
+    /// At once, to this percentage.
+    By(Pace),
     /// Gradually, to this percentage.
     Towards(Pace),
     /// Back to the tempo before the last gradual change.
     Back,
     /// Back to the first tempo of the piece.
     First,
+    /// Back in the score, to the tempo that is written there.
+    Jump(Speed),
+}
+
+/// The tempo now, and the last one that was not reached gradually.
+#[derive(Clone, Copy)]
+struct Speed {
+    now: Pace,
+    steady: Pace,
 }
 
 /// The pace from each moment of a performance on.
 pub(crate) fn tempo(piece: &Piece, steps: &[Step], holds: &[Hold]) -> Vec<(Fraction, Pace)> {
-    let mut paces = follow(&changes(piece, steps), steps);
+    let mut paces: Vec<_> = follow(&changes(piece, steps), steps)
+        .into_iter()
+        .map(|(start, speed)| (start, speed.now))
+        .collect();
     for hold in holds {
         for moment in [hold.start, hold.end] {
             if let Err(place) = paces.binary_search_by_key(&moment, |(start, _)| *start) {
@@ -104,8 +129,19 @@ pub(crate) fn tempo(piece: &Piece, steps: &[Step], holds: &[Hold]) -> Vec<(Fract
 
 /// All tempo marks in the order in which they are played.
 fn changes(piece: &Piece, steps: &[Step]) -> Vec<(Fraction, Change)> {
+    let goes_back = |pair: &[Step]| pair[1].measure <= pair[0].measure;
+    let written = if steps.windows(2).any(goes_back) {
+        written(piece)
+    } else {
+        Vec::new()
+    };
     let mut changes = Vec::new();
+    let mut before = None;
     for step in steps {
+        if before.is_some_and(|before| step.measure <= before) {
+            changes.push((step.start, Change::Jump(written[step.measure])));
+        }
+        before = Some(step.measure);
         let mut own: Vec<_> = piece.measures[step.measure]
             .expressions
             .iter()
@@ -119,10 +155,34 @@ fn changes(piece: &Piece, steps: &[Step]) -> Vec<(Fraction, Change)> {
                 Some((step.start + expression.at, change))
             })
             .collect();
-        own.sort_by_key(|(at, _)| *at);
+        let is_gradual = |change: &Change| matches!(change, Change::Towards(_));
+        own.sort_by_key(|(at, change)| (*at, is_gradual(change)));
+        // Several staves can have the same words.
+        own.dedup_by(|(at, change), (last, before)| {
+            at == last && is_gradual(change) && is_gradual(before)
+        });
         changes.extend(own);
     }
     changes
+}
+
+/// The tempo at the start of each measure when the piece is read once from the
+/// start to the end.
+fn written(piece: &Piece) -> Vec<Speed> {
+    let starts = piece.measure_starts();
+    let steps: Vec<Step> = (0..piece.measures.len())
+        .map(|measure| Step {
+            measure,
+            start: starts[measure],
+            length: starts[measure + 1] - starts[measure],
+        })
+        .collect();
+    let speeds = follow(&changes(piece, &steps), &steps);
+    let at = |step: &Step| {
+        let next = speeds.partition_point(|(start, _)| *start <= step.start);
+        speeds[next.saturating_sub(1)].1
+    };
+    steps.iter().map(at).collect()
 }
 
 fn mark(tempo: &Tempo) -> Option<Change> {
@@ -139,10 +199,22 @@ fn mark(tempo: &Tempo) -> Option<Change> {
 
 fn gradual(text: &Text) -> Option<Change> {
     let words = text.to_plain().to_lowercase();
-    returning(&words).or_else(|| {
-        let known = GRADUAL.iter().find(|(word, _)| words.contains(word));
-        known.map(|(_, percent)| Change::Towards(*percent))
-    })
+    returning(&words)
+        .or_else(|| {
+            let sudden = SUDDEN.iter().find(|(word, _)| words.contains(word));
+            sudden.map(|(_, percent)| Change::By(*percent))
+        })
+        .or_else(|| {
+            words
+                .split(|letter: char| !letter.is_alphabetic())
+                .find_map(|word| {
+                    if word == "rit" {
+                        return Some(Change::Towards(135));
+                    }
+                    let known = GRADUAL.iter().find(|(start, _)| word.starts_with(start));
+                    known.map(|(_, percent)| Change::Towards(*percent))
+                })
+        })
 }
 
 fn returning(words: &str) -> Option<Change> {
@@ -156,8 +228,8 @@ fn returning(words: &str) -> Option<Change> {
     }
 }
 
-fn quarters(per_minute: u32) -> Pace {
-    4 * 60_000_000_000 / Pace::from(per_minute)
+const fn quarters(per_minute: u32) -> Pace {
+    4 * 60_000_000_000 / per_minute as Pace
 }
 
 /// The pace of a metronome mark, if it is one that can be played.
@@ -167,54 +239,56 @@ fn pace(metronome: Metronome) -> Option<Pace> {
     let top = MINUTE * 1000 * u128::try_from(unit.denominator()).ok()?;
     let bottom = beats * u128::try_from(unit.numerator()).ok()?;
     let pace = Pace::try_from(top.checked_div(bottom)?).ok()?;
-    // From one to several thousand quarter notes a minute.
-    (quarters(5000)..=quarters(1))
-        .contains(&pace)
-        .then_some(pace)
+    (FAST..=SLOW).contains(&pace).then_some(pace)
 }
 
-fn follow(changes: &[(Fraction, Change)], steps: &[Step]) -> Vec<(Fraction, Pace)> {
-    let first = changes.first().and_then(|(at, change)| match change {
-        Change::To(pace) if *at == Fraction::ZERO => Some(*pace),
+fn follow(changes: &[(Fraction, Change)], steps: &[Step]) -> Vec<(Fraction, Speed)> {
+    let first = changes.iter().find_map(|(_, change)| match change {
+        Change::To(pace) => Some(*pace),
         _ => None,
     });
     let first = first.unwrap_or_else(|| quarters(USUAL));
-    // The tempo now, and the last one that was not reached gradually.
-    let (mut now, mut steady) = (first, first);
-    let mut paces = vec![(Fraction::ZERO, first)];
-    let mut set = |at, pace| {
-        paces.retain(|(start, _)| *start < at);
-        paces.push((at, pace));
+    let even = |pace| Speed {
+        now: pace,
+        steady: pace,
+    };
+    let mut speed = even(quarters(USUAL));
+    let mut speeds = vec![(Fraction::ZERO, speed)];
+    let mut set = |at, speed| {
+        speeds.retain(|(start, _)| *start < at);
+        speeds.push((at, speed));
     };
     for (index, (at, change)) in changes.iter().enumerate() {
         match change {
-            Change::To(pace) => (now, steady) = (*pace, *pace),
-            Change::Back => now = steady,
-            Change::First => (now, steady) = (first, first),
+            Change::To(pace) => speed = even(*pace),
+            Change::By(percent) => speed = even((speed.steady * percent / 100).clamp(FAST, SLOW)),
+            Change::Back => speed = even(speed.steady),
+            Change::First => speed = even(first),
+            Change::Jump(written) => speed = *written,
             Change::Towards(percent) => {
+                let end = end_of_gradual(*at, steps);
                 let next = changes.get(index + 1).map(|(at, _)| *at);
-                let end = next.map_or_else(
-                    || end_of_gradual(*at, steps),
-                    |next| next.min(end_of_gradual(*at, steps)),
-                );
+                let end = next.map_or(end, |next| next.min(end));
                 // Many scores never say where the old tempo comes back, so
                 // several changes in a row must not add up without end.
-                let goal = (now * percent / 100).clamp(steady / 2, steady * 2);
+                let (slow, fast) = (speed.steady * 2, speed.steady / 2);
+                let goal = (speed.now * percent / 100).clamp(fast, slow);
                 let sixteenths = ((end - *at) * 16).floor().clamp(1, 512);
                 for part in 0..sixteenths {
                     let done = part.unsigned_abs();
                     let all = sixteenths.unsigned_abs();
-                    let pace = (now * (all - done) + goal * done) / all;
-                    set(*at + (end - *at) * Fraction::new(part, sixteenths), pace);
+                    let now = (speed.now * (all - done) + goal * done) / all;
+                    let place = *at + (end - *at) * Fraction::new(part, sixteenths);
+                    set(place, Speed { now, ..speed });
                 }
-                now = goal;
-                set(end, now);
+                speed.now = goal;
+                set(end, speed);
                 continue;
             }
         }
-        set(*at, now);
+        set(*at, speed);
     }
-    paces
+    speeds
 }
 
 /// Where a gradual change ends by itself.
@@ -239,6 +313,12 @@ mod tests {
         marks: Vec<(usize, ExpressionKind)>,
         holds: &[Hold],
     ) -> Vec<(Fraction, u64)> {
+        let document = score(measures, marks);
+        let route: Vec<usize> = (0..measures).collect();
+        play_route(&document, &route, holds)
+    }
+
+    fn score(measures: usize, marks: Vec<(usize, ExpressionKind)>) -> Document {
         let mut document = Document::with_instrument("Flute", &[Clef::TREBLE], measures);
         for (measure, kind) in marks {
             let expression = Expression {
@@ -253,10 +333,15 @@ mod tests {
                 .expressions
                 .push(expression);
         }
-        let steps: Vec<Step> = (0..measures)
-            .map(|measure| Step {
-                measure,
-                start: Fraction::from(i64::try_from(measure).unwrap()),
+        document
+    }
+
+    fn play_route(document: &Document, route: &[usize], holds: &[Hold]) -> Vec<(Fraction, u64)> {
+        let steps: Vec<Step> = (0..)
+            .zip(route)
+            .map(|(start, measure)| Step {
+                measure: *measure,
+                start: Fraction::from(start),
                 length: Fraction::WHOLE,
             })
             .collect();
@@ -319,6 +404,50 @@ mod tests {
         let slower = |measure| (measure, ExpressionKind::TempoChange(Text::plain("rit.")));
         let played = play(100, (1..100).map(slower).collect(), &[]);
         assert_eq!(played.last().map(|(_, speed)| *speed), Some(60));
+    }
+
+    fn change(words: &str) -> ExpressionKind {
+        ExpressionKind::TempoChange(Text::plain(words))
+    }
+
+    #[test]
+    fn a_repeat_goes_back_to_its_own_tempo() {
+        let marks = vec![(0, words("Allegro")), (2, change("rit."))];
+        let score = score(4, marks);
+        let played = play_route(&score, &[0, 1, 2, 1, 2, 3], &[]);
+        let at = |moment: i64| {
+            let next = played.partition_point(|(start, _)| *start <= Fraction::from(moment));
+            played[next - 1].1
+        };
+        assert_eq!((at(1), at(3), at(4), at(5)), (132, 132, 132, 112));
+    }
+
+    #[test]
+    fn words_in_two_staves_count_once() {
+        let once = play(3, vec![(0, change("rall."))], &[]);
+        let twice = play(3, vec![(0, change("rall.")), (0, change("rall."))], &[]);
+        assert_eq!(once, twice);
+    }
+
+    #[test]
+    fn only_words_for_the_tempo_change_it() {
+        let marks = vec![(0, change("Ritmico")), (1, change("Strings"))];
+        assert_eq!(play(2, marks, &[]), [(Fraction::ZERO, 120)]);
+        let sudden = vec![(1, change("Più mosso"))];
+        let expected = [(Fraction::ZERO, 120), (Fraction::from(1), 141)];
+        assert_eq!(play(2, sudden, &[]), expected);
+    }
+
+    #[test]
+    fn the_first_tempo_can_come_after_a_pickup() {
+        let marks = vec![
+            (1, words("Lento")),
+            (2, words("Presto")),
+            (3, words("Tempo I")),
+        ];
+        let expected = [(0, 120), (1, 52), (2, 176), (3, 52)];
+        let expected = expected.map(|(at, speed)| (Fraction::from(at), speed));
+        assert_eq!(play(4, marks, &[]), expected);
     }
 
     #[test]
