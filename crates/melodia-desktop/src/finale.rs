@@ -76,10 +76,20 @@ const fn description(loss: Loss) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     /// The other languages are compared with English in `melodia-app`.
-    const ENGLISH: &str = include_str!("../../melodia-app/locales/en.ftl");
+    fn english() -> String {
+        let locales = concat!(env!("CARGO_MANIFEST_DIR"), "/../melodia-app/locales");
+        let features = fs::read_dir(format!("{locales}/en")).unwrap();
+        let mut files: Vec<_> = features.map(|file| file.unwrap().path()).collect();
+        files.push(format!("{locales}/en.ftl").into());
+        let texts = files.iter().map(|file| fs::read_to_string(file).unwrap());
+        // A key is looked for at the start of a line.
+        texts.map(|text| format!("\n{text}")).collect()
+    }
 
     #[test]
     fn everything_it_says_has_a_text() {
@@ -91,9 +101,10 @@ mod tests {
             .filter(|part| part.starts_with("finale-") || part.starts_with("open-"))
             .collect();
         assert!(keys.len() > 30);
+        let english = english();
         for key in keys {
             let start = format!("\n{key} =");
-            assert!(ENGLISH.contains(&start), "no text for {key}");
+            assert!(english.contains(&start), "no text for {key}");
         }
     }
 
