@@ -5,16 +5,16 @@ use std::time::Duration;
 
 use melodia_model::{
     ArpeggioDirection, ArticulationKind, Entry, ExpressionKind, Fraction, LineKind, MarkId, Piece,
-    Scope, StaffId, TimedEntry, Tremolo, timed,
+    Scope, StaffId, TimedEntry, timed,
 };
 
 use crate::dynamics::{Loudness, loudness};
 use crate::index::Index;
 use crate::performance::{Note, Part, Performance, Sound, Volume};
 use crate::route::route;
-use crate::swing::{Late, Swing, late};
+use crate::swing::{Late, Swing, late, stroke};
 use crate::tempo::{Hold, tempo};
-use crate::timeline::{Step, Timeline};
+use crate::timeline::{Step, Timeline, time_of};
 
 /// The gap after a note that is not slurred: a part of its length, and a time
 /// that it is never longer than.
@@ -213,8 +213,13 @@ impl Player<'_> {
 
     /// When a staff plays something, with its swing.
     fn time(&self, staff: StaffId, played: Fraction) -> Duration {
-        let late = self.late.get(&(staff, played));
-        self.timeline.time(late.copied().unwrap_or(played))
+        let time = self.timeline.time(played);
+        let Some(late) = self.late.get(&(staff, played)) else {
+            return time;
+        };
+        // A fermata only starts with the note.
+        let before = time.saturating_sub(Duration::from_nanos(1));
+        time + time_of(*late - played, self.timeline.pace(before))
     }
 
     /// Everything that a staff plays, with ties joined.
@@ -413,10 +418,8 @@ impl Player<'_> {
                 is_tied: note.tie.is_some_and(|tie| !tie.let_ring),
                 ..*tone
             };
-            match entry.tremolo {
-                Some(Tremolo::Repeated(strokes @ 1..=5)) => {
-                    let flags = entry.duration.value.flags() + strokes;
-                    let stroke = Fraction::new(1, 4 << flags.min(8));
+            match stroke(entry) {
+                Some(stroke) => {
                     let mut start = tone.start;
                     while start < tone.end {
                         let end = (start + stroke).min(tone.end);
@@ -424,7 +427,7 @@ impl Player<'_> {
                             start,
                             last: start,
                             end,
-                            from: self.timeline.time(start).max(note.from),
+                            from: self.time(tone.staff, start).max(note.from),
                             touch: Touch::Full,
                             accent: if start == tone.start { note.accent } else { 0 },
                             is_tied: false,
@@ -433,7 +436,7 @@ impl Player<'_> {
                         start = end;
                     }
                 }
-                _ => tones.push(note),
+                None => tones.push(note),
             }
         }
     }
@@ -444,7 +447,7 @@ impl Player<'_> {
         let pedals: Vec<(Duration, Duration)> = self
             .played(self.pedals.get(&staff).map_or(&[][..], Vec::as_slice))
             .into_iter()
-            .map(|(start, end)| (self.timeline.time(start), self.timeline.time(end)))
+            .map(|(start, end)| (self.time(staff, start), self.time(staff, end)))
             .collect();
         for tone in tones {
             let length = self.time(staff, tone.end).saturating_sub(tone.from);
@@ -480,7 +483,7 @@ impl Player<'_> {
             let notes = tones.iter().filter(|tone| tone.start >= swell.end);
             let notes = notes.map(|tone| tone.from.min(self.time(staff, tone.start)));
             let next = swells.get(number + 1);
-            let next = next.map(|swell| self.timeline.time(swell.start));
+            let next = next.map(|swell| self.time(staff, swell.start));
             let back = notes.chain(next).min();
             // Grace notes come before it.
             let own = tones.iter().filter(|tone| swell.holds(tone));
@@ -574,10 +577,7 @@ impl Player<'_> {
     /// The loudness during a swell, in small steps.
     fn levels(&self, staff: StaffId, swell: &Swell) -> impl Iterator<Item = (Duration, u8)> {
         let loudness = &self.loudness[&staff];
-        let (start, end) = (
-            self.timeline.time(swell.start),
-            self.timeline.time(swell.end),
-        );
+        let (start, end) = (self.time(staff, swell.start), self.time(staff, swell.end));
         std::iter::successors(Some(start), |time| Some(*time + VOLUME_STEP))
             .take_while(move |time| *time < end)
             .filter_map(|time| {

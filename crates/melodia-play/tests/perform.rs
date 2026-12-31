@@ -561,7 +561,10 @@ fn eighth_notes_swing_where_the_score_says_so() {
     use NoteValue::{Eighth, N16th, Quarter};
     let mixed = [Eighth, Quarter, Eighth, Eighth, N16th, N16th, Quarter];
     eighths(&mut score, 0, &mixed);
-    eighths(&mut score, 1, &[Eighth, Eighth]);
+    // A tremolo stands for two eighth notes.
+    score.add(0, 1, Step::C, Quarter, |entry| {
+        entry.tremolo = Some(Tremolo::Repeated(1));
+    });
     let starts = |score: &Score, swing| {
         let all = perform_with(&score.0.pieces[0], |_| true, swing);
         let events = all.performance.events().iter();
@@ -580,7 +583,12 @@ fn eighth_notes_swing_where_the_score_says_so() {
             ..Tempo::default()
         })
     };
-    score.mark(0, 0, Fraction::ZERO, words("Medium Swing"));
+    score.mark(
+        0,
+        0,
+        Fraction::ZERO,
+        words("Straight-ahead swing, cup mutes"),
+    );
     score.mark(0, 0, Fraction::new(1, 4), words("Straight mute"));
     score.mark(0, 1, Fraction::ZERO, words("Straight 8ths"));
     let swung = [0, 333, 833, 1000, 1250, 1375, 1500, 2000, 2250];
