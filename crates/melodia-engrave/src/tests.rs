@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use melodia_text::smufl;
 
 use crate::{
-    Changed, Cropped, Excerpt, Instruction, Layouter, Page, PathStep, Point, Shape, excerpt,
-    layout, lines_of, strips,
+    Changed, Cropped, Excerpt, Instruction, Layouter, Page, PathStep, Point, Shape, StripLayouter,
+    excerpt, layout, lines_of, strips,
 };
 
 const fn pitch(step: Step, octave: i8) -> Pitch {
@@ -556,6 +556,50 @@ fn strips_hold_the_whole_piece_on_one_line() {
 }
 
 #[test]
+fn a_small_staff_is_smaller_but_keeps_time_with_the_others() {
+    let mut document = piano(3, &[NoteValue::Quarter; 4]);
+    document.layouts[0].page.size = 100;
+    document.pieces[0].staves[0].attributes.size = 50;
+    let pages = layout(&document);
+    let [upper, lower] = &pages[0].measures[0].staves[..] else {
+        panic!("a piano has two staves");
+    };
+    assert_eq!(upper.space * 2, lower.space);
+    // A system can make it smaller again.
+    let (piece, measure) = (document.pieces[0].id, document.pieces[0].measures[0].id);
+    let mut smaller = document.clone();
+    let own = SystemStaff {
+        size: Some(50),
+        ..SystemStaff::default()
+    };
+    let system = SystemSettings {
+        staves: [(document.pieces[0].staves[0].id, own)].into(),
+        ..SystemSettings::default()
+    };
+    let in_piece = smaller.layouts[0].pieces.entry(piece).or_default();
+    in_piece.systems.insert(measure, system);
+    let space = layout(&smaller)[0].measures[0].staves[0].space;
+    assert_eq!(space * 4, lower.space);
+
+    let head = |staff: usize, number: usize| {
+        let (_, note) = first_entries(&document, staff)[number];
+        let Shape::Glyphs(run) = &of(&pages, Element::Note(note))[0].shape else {
+            panic!("a notehead is a symbol");
+        };
+        (run.size, run.glyphs[0].at.x)
+    };
+    for number in 0..4 {
+        let ((small, x), (full, other)) = (head(0, number), head(1, number));
+        assert_eq!(small * 2, full);
+        // Rounded once more on the way.
+        assert!(
+            (x - other).abs() <= Length::from_units(2),
+            "{x:?} {other:?}"
+        );
+    }
+}
+
+#[test]
 fn rests_under_a_beam_stay_clear_of_it() {
     let mut document = piano(1, &[NoteValue::N16th; 3]);
     let staff = document.pieces[0].staves[0].id;
@@ -978,6 +1022,29 @@ fn following_changes_gives_the_same_pages_as_starting_again() {
     let layout = document.score().unwrap();
     layouter.update(&document, layout, Changed::Measures(&BTreeSet::new()));
     assert!(layouter.pages() == crate::layout(&document));
+}
+
+#[test]
+fn following_changes_gives_the_same_strips_as_starting_again() {
+    let mut document = piano(60, &[NoteValue::Eighth; 8]);
+    let mut layouter = StripLayouter::new(&document, document.score().unwrap());
+    let mut dice = Dice(5);
+    let mut kept = 0;
+    for turn in 0..25 {
+        let changed = change_something(&mut document, &mut dice);
+        let layout = document.score().unwrap();
+        let before = layouter.strips().to_vec();
+        let new = layouter.update(&document, layout, Changed::Measures(&changed));
+        let strips = strips(&document);
+        assert!(layouter.strips() == strips, "after change {turn}");
+        for (index, strip) in strips.iter().enumerate() {
+            if !new.contains(&index) {
+                assert!(before[index] == *strip);
+                kept += 1;
+            }
+        }
+    }
+    assert!(kept > 20, "{kept} strips were kept");
 }
 
 #[test]

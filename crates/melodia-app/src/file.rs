@@ -7,7 +7,7 @@ use std::sync::{
 };
 
 use melodia_edit::{Changed, State};
-use melodia_engrave::{Layouter, Page};
+use melodia_engrave::{Layouter, Page, StripLayouter};
 use melodia_model::{Document, LayoutId};
 
 use crate::backup::Found;
@@ -144,9 +144,11 @@ pub(crate) fn ending(name: &str) -> String {
         .map_or(String::new(), |(_, ending)| ending.to_lowercase())
 }
 
-/// The pages of the score, ready for edits.
+/// The score as one of the views shows it, ready for edits.
 pub(crate) enum Pages {
     Score(Layouter),
+    /// As one long system.
+    Strips(StripLayouter),
     /// Made up for the interface proof.
     Proof(Vec<Page>),
 }
@@ -158,8 +160,16 @@ impl Pages {
         Self::Score(layout.map_or_else(Layouter::default, |own| Layouter::new(document, own)))
     }
 
+    /// The same as one long system.
+    pub(crate) fn strips(document: &Document, layout: LayoutId) -> Self {
+        let layout = document.layout(layout);
+        let layouter = layout.map(|own| StripLayouter::new(document, own));
+        Self::Strips(layouter.unwrap_or_default())
+    }
+
     pub(crate) fn all(&self) -> &[Page] {
         match self {
+            Self::Strips(layouter) => layouter.strips(),
             Self::Score(layouter) => layouter.pages(),
             Self::Proof(pages) => pages,
         }
@@ -172,14 +182,18 @@ impl Pages {
         layout: LayoutId,
         changed: &Changed,
     ) -> Vec<usize> {
-        let (Self::Score(layouter), Some(layout)) = (self, document.layout(layout)) else {
+        let Some(layout) = document.layout(layout) else {
             return Vec::new();
         };
         let changed = match changed {
             Changed::Everything => melodia_engrave::Changed::Everything,
             Changed::Measures(measures) => melodia_engrave::Changed::Measures(measures),
         };
-        layouter.update(document, layout, changed)
+        match self {
+            Self::Score(layouter) => layouter.update(document, layout, changed),
+            Self::Strips(layouter) => layouter.update(document, layout, changed),
+            Self::Proof(_) => Vec::new(),
+        }
     }
 }
 
@@ -195,14 +209,14 @@ pub(crate) struct LaidOut {
     pub(crate) opened: Opened,
     pub(crate) pages: Pages,
     /// The score as one long system.
-    pub(crate) strips: Vec<Page>,
+    pub(crate) strips: Pages,
 }
 
 impl LaidOut {
     pub(crate) fn new(document: Document, warnings: Vec<Message>) -> Self {
         Self {
             pages: Pages::new(&document, score_of(&document)),
-            strips: melodia_engrave::strips(&document),
+            strips: Pages::strips(&document, score_of(&document)),
             opened: Opened { document, warnings },
         }
     }

@@ -11,6 +11,7 @@ use crate::bar::PlacedLine;
 use crate::chord::Chord;
 use crate::directions::dashes;
 use crate::ink::{Ink, Rect, sp, symbol_box, y_of};
+use crate::page::Size;
 use crate::system::{Placed, Score, StaffDrawing, System};
 use crate::{PathStep, Point};
 
@@ -58,11 +59,13 @@ pub(crate) fn roll_box(chord: &Chord<'_>, others: &[Rect]) -> Option<Rect> {
 
 /// Draws the lines of rolled chords. Each staff has its own, unless the roll
 /// goes on over the staves of an instrument.
-pub(crate) fn draw_rolls(score: &Score<'_>, system: &mut System<'_>) {
+/// Only on staves of one size.
+pub(crate) fn draw_rolls(score: &Score<'_>, system: &mut System<'_>, size: Size) {
     let engraving = score.context.engraving();
     let piece = score.context.piece;
     let mut found: Vec<(usize, &Placed<'_>, Roll, Rect)> = Vec::new();
-    for (index, staff) in system.staves.iter().enumerate() {
+    let own = |(_, staff): &(usize, &StaffDrawing<'_>)| staff.size() == size;
+    for (index, staff) in system.staves.iter().enumerate().filter(own) {
         for note in &staff.notes {
             let boxes = note.chord.boxes(engraving);
             if let Some(mark) = roll(&note.chord)

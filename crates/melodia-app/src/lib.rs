@@ -174,8 +174,8 @@ pub struct App {
     edited: Option<Changed>,
     page_view: Canvas,
     /// The score as one long system, if it can be shown that way.
-    strips: Vec<Page>,
-    strips_are_old: bool,
+    strips: Pages,
+    strips_edited: Option<Changed>,
     scroll_view: Canvas,
     /// Whether to scroll to where someone writes.
     reveals: bool,
@@ -361,11 +361,11 @@ impl App {
             may_close: false,
             page_view: Canvas::new(preferences.arrangement),
             strips: if proof {
-                placeholder::orchestral_strips(150)
+                Pages::Proof(placeholder::orchestral_strips(150))
             } else {
-                melodia_engrave::strips(&document)
+                Pages::strips(&document, file::score_of(&document))
             },
-            strips_are_old: false,
+            strips_edited: None,
             reveals: false,
             scroll_view: Canvas::new(Arrangement::Strips),
             player,
@@ -520,7 +520,7 @@ impl App {
             BTreeSet::new()
         };
         let (canvas, pages) = if self.in_scroll_view() {
-            (&mut self.scroll_view, self.strips.as_slice())
+            (&mut self.scroll_view, self.strips.all())
         } else {
             (&mut self.page_view, self.pages.all())
         };
@@ -629,13 +629,13 @@ impl App {
     }
 
     fn in_scroll_view(&self) -> bool {
-        self.preferences.scroll_view && !self.strips.is_empty()
+        self.preferences.scroll_view && !self.strips.all().is_empty()
     }
 
     /// The pages of the view that is open.
     fn shown(&self) -> &[Page] {
         if self.in_scroll_view() {
-            &self.strips
+            self.strips.all()
         } else {
             self.pages.all()
         }
@@ -718,7 +718,7 @@ impl App {
             }
             Action::Preferences => self.preferences_dialog.open(&self.preferences),
             Action::SwitchView => {
-                if !self.strips.is_empty() {
+                if !self.strips.all().is_empty() {
                     self.preferences.scroll_view = !self.preferences.scroll_view;
                 }
             }
@@ -878,7 +878,7 @@ impl App {
         }
         self.page_view.show_new_score();
         self.scroll_view.show_new_score();
-        (self.edited, self.strips_are_old) = (None, false);
+        (self.edited, self.strips_edited) = (None, None);
         self.layout = file::score_of(&opened.document);
         (self.last_layout, self.parts_dialog, self.page_dialog) = (None, None, None);
         self.print_dialog.forget_parts();

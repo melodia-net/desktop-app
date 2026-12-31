@@ -96,7 +96,7 @@ impl App {
             } else {
                 &[Action::PagesSingle, Action::PagesFacing, Action::PagesRows]
             };
-            let switch: &[Action] = if self.strips.is_empty() {
+            let switch: &[Action] = if self.strips.all().is_empty() {
                 &[]
             } else {
                 &[Action::SwitchView]

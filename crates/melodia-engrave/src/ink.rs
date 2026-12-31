@@ -49,6 +49,16 @@ impl Rect {
         }
     }
 
+    /// Applies a change to every distance from zero.
+    pub(crate) fn map(self, change: impl Fn(Length) -> Length) -> Self {
+        Self {
+            left: change(self.left),
+            top: change(self.top),
+            right: change(self.right),
+            bottom: change(self.bottom),
+        }
+    }
+
     pub(crate) fn width(self) -> Length {
         self.right - self.left
     }
@@ -248,6 +258,17 @@ impl Ink {
         self.add(element, Shape::Fill(steps));
     }
 
+    /// Draws everything at another size, from zero.
+    pub(crate) fn scaled(self, percent: u16) -> Self {
+        if percent == 100 {
+            return self;
+        }
+        let items = self.items.into_iter();
+        Self {
+            items: items.map(|item| item.scaled(percent)).collect(),
+        }
+    }
+
     pub(crate) fn append(&mut self, other: Self, x: Length, y: Length) {
         let moved = other.items.into_iter().map(|item| item.moved(x, y));
         self.items.extend(moved);
@@ -351,6 +372,23 @@ impl Profile {
             strips: Vec::new(),
             above,
         }
+    }
+
+    /// The same outline with every distance changed. Strips that a change pulls
+    /// apart stay together.
+    pub(crate) fn map(&self, change: impl Fn(Length) -> Length) -> Self {
+        let mut result = Self::new(self.above);
+        for (index, edge) in self.strips.iter().enumerate() {
+            let (Some(edge), Ok(index)) = (*edge, i32::try_from(index)) else {
+                continue;
+            };
+            let left = STRIP * index - sp(2000);
+            // Up to just before the next strip.
+            let right = left + STRIP - Length::from_units(1);
+            let (left, right, edge) = (change(left), change(right), change(edge));
+            result.add(Rect::new(left, edge, right, edge));
+        }
+        result
     }
 
     fn range(left: Length, right: Length) -> std::ops::Range<usize> {
