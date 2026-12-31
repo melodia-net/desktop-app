@@ -55,7 +55,10 @@ pub use editor::{Changed, Editor, State};
 pub use find::{entry_of, look_up};
 pub use marks::{Mark, MarkEdit, NewExpression, marks};
 pub use moves::moved;
-pub use pages::{LayoutEdit, NewPart, PartEdit, SystemEdit, missing_parts, parts};
+pub use pages::{
+    LayoutEdit, NewPart, NumberPlace, Numbering, PartEdit, SystemEdit, missing_parts, numbering,
+    parts,
+};
 pub use place::{Place, pitch_at, spell_at};
 pub use region::{Corner, Extend, Region, Selection, Stretch};
 pub use signatures::{Extent, KeyNotes};

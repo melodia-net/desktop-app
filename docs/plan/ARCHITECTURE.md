@@ -128,6 +128,8 @@ Played keys go from the MIDI thread straight to the sound thread, with the instr
 
 The app remembers which files it made from a score, and how, so that one command makes them all again after a correction. That list is in the settings of this computer and not in the score, because it holds paths, and exporting must not count as a change to the score. It works for Finale files too, which are never written.
 
+A whole folder of Finale files is converted by the program around the app, one file after the other on another thread. The results go into a new folder inside, so nothing that exists can be lost, and a file that fails is listed and does not stop the others.
+
 Work that is not saved is copied to the user's own data folder ten seconds after a change, by the program around the app. Each running program locks its copy, so a copy without a lock was left by a crash, and the next start offers it.
 
 **Sharing with other programs.** MusicXML is the open format that other notation programs, on the desktop and the web, read today, so any score can be saved as MusicXML. What it cannot hold is counted, as with Finale files. `.melodia` exists because MusicXML cannot hold everything, such as shared styles and all the layout choices. Its JSON is the score model itself, under the same names and with a version number, so nothing is lost and other programs can read it. A test compares it with a saved file, so the format cannot change unnoticed.

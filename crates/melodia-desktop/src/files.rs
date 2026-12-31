@@ -10,7 +10,7 @@ use std::{
 };
 
 use eframe::egui;
-use melodia_app::{Files, Inbox, Kind, Message, Write, Written};
+use melodia_app::{Files, FolderJob, Inbox, Kind, Message, Write, Written};
 use rfd::AsyncFileDialog;
 
 /// Keeps a dialog in front of the window it belongs to.
@@ -77,6 +77,19 @@ impl Files for DesktopFiles {
         let path = PathBuf::from(path);
         thread::spawn(move || save(&path, write, &inbox));
     }
+
+    fn has_folders(&self) -> bool {
+        true
+    }
+
+    fn convert_folder(&self, job: FolderJob) {
+        let chosen = (self.0)(AsyncFileDialog::new()).pick_folder();
+        thread::spawn(move || {
+            if let Some(folder) = pollster::block_on(chosen) {
+                convert_folder(folder.path(), &job);
+            }
+        });
+    }
 }
 
 fn deliver(path: &Path, inbox: &Inbox) {
@@ -93,6 +106,70 @@ fn save(path: &Path, write: Write, inbox: &Inbox) {
         Ok(written.warnings)
     });
     inbox.saved(&name(path), full(path), result);
+}
+
+/// Converts the files of a folder into a new folder inside it. Nothing that
+/// exists is changed.
+fn convert_folder(folder: &Path, job: &FolderJob) {
+    let mut files = Vec::new();
+    find(folder, job, &mut files);
+    job.starts(files.len());
+    if files.is_empty() {
+        return job.ends(Err(Message::new("folder-none")));
+    }
+    let results = free(folder, &job.folder, "");
+    if let Err(error) = fs::create_dir(&results) {
+        return job.ends(Err(reason(&error)));
+    }
+    for file in files {
+        if job.is_stopped() {
+            break;
+        }
+        // Files deeper down keep their place.
+        let inside = file.strip_prefix(folder).unwrap_or(&file);
+        let shown = inside.to_string_lossy();
+        job.convert(&shown, fs::read(&file), |contents| {
+            let place = inside
+                .parent()
+                .map_or(results.clone(), |at| results.join(at));
+            fs::create_dir_all(&place).map_err(|error| reason(&error))?;
+            // Song.mus and Song.musx can stand side by side.
+            let new = PathBuf::from(job.new_name(&name(&file)));
+            let stem = new.file_stem().unwrap_or_default().to_string_lossy();
+            let end = format!(".{}", ending(&new));
+            replace(&free(&place, &stem, &end), contents).map_err(|error| reason(&error))
+        });
+    }
+    let results = full(&results).unwrap_or_else(|| results.to_string_lossy().into_owned());
+    job.ends(Ok(results));
+}
+
+/// The files to convert, in the order of their names. What cannot be read, such
+/// as a folder that belongs to someone else, is left out.
+fn find(folder: &Path, job: &FolderJob, files: &mut Vec<PathBuf>) {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut entries: Vec<_> = entries.collect();
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        // Links to folders could lead round in circles.
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_folder && job.subfolders {
+            find(&entry.path(), job, files);
+        } else if !is_folder && job.takes(&entry.file_name().to_string_lossy()) {
+            files.push(entry.path());
+        }
+    }
+}
+
+/// A path that nothing has yet, with a number if the plain name is taken.
+fn free(folder: &Path, stem: &str, end: &str) -> PathBuf {
+    let numbered = (2..).map(|number| format!("{stem} {number}{end}"));
+    let mut names = std::iter::once(format!("{stem}{end}")).chain(numbered);
+    let free = names.find_map(|name| {
+        let path = folder.join(name);
+        (!path.exists()).then_some(path)
+    });
+    free.expect("numbers do not run out")
 }
 
 pub(crate) fn reason(error: &io::Error) -> Message {
@@ -287,5 +364,111 @@ pub(crate) mod tests {
         assert_eq!(ending("Op. 5"), named("Op. 5.melodia"));
         fs::write(folder.0.join("Op. 5.melodia"), b"old").expect("a file");
         assert_eq!(ending("Op. 5"), Err(Message::new("save-exists")));
+    }
+
+    /// Always "chooses" the same folder.
+    struct Chosen(PathBuf);
+
+    impl Files for Chosen {
+        fn choose(&self, _: &str, _: &[&'static str], _: Inbox) {}
+        fn load(&self, _: &str, _: Inbox) {}
+        fn take_dropped(&self, _: egui::DroppedFileHandle, _: Inbox) {}
+        fn save_as(&self, _: &str, _: Vec<Kind>, _: Write, _: Inbox) {}
+        fn save(&self, _: &str, _: Write, _: Inbox) {}
+        fn has_folders(&self) -> bool {
+            true
+        }
+        fn convert_folder(&self, job: FolderJob) {
+            convert_folder(&self.0, &job);
+        }
+    }
+
+    /// Stands in for the reader of Finale files.
+    fn read(contents: &[u8]) -> Result<melodia_app::Opened, Message> {
+        assert_ne!(contents, b"trap", "a mistake in the reader");
+        if contents == b"bad" {
+            return Err(Message::new("open-damaged"));
+        }
+        Ok(melodia_app::Opened {
+            document: Default::default(),
+            warnings: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn a_folder_is_converted_beside_what_is_there() {
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let folder = Folder::new("folder");
+        let inside = folder.0.join("Études");
+        fs::create_dir_all(&inside).expect("a folder");
+        fs::create_dir(folder.0.join("Converted")).expect("a folder of an earlier run");
+        for (file, contents) in [
+            ("Song.mus", "good"),
+            ("Song.MUSX", "good"),
+            ("Broken.mus", "bad"),
+            ("Trap.mus", "trap"),
+            ("Letter.txt", "good"),
+            ("Études/One.mus", "good"),
+        ] {
+            fs::write(folder.0.join(file), contents).expect("a file");
+        }
+        let mut setup = Some(melodia_app::Setup {
+            languages: vec!["en".to_owned()],
+            saved: None,
+            files: Box::new(Chosen(folder.0.clone())),
+            backups: None,
+            printers: None,
+            readers: vec![melodia_app::Reader {
+                extensions: &["musx", "mus"],
+                read: Box::new(read),
+            }],
+            sounds: None,
+            keyboards: None,
+            interface_proof: false,
+            test_build: None,
+        });
+        let mut window = Harness::builder()
+            .with_size([1200.0, 800.0])
+            .build_ui_state(
+                move |ui, app: &mut Option<melodia_app::App>| {
+                    let app = app.get_or_insert_with(|| {
+                        melodia_app::App::new(ui.ctx(), setup.take().expect("one app"))
+                    });
+                    app.ui(ui);
+                },
+                None,
+            );
+        window.run();
+        for label in [
+            "File",
+            "Convert Finale Files…",
+            "Also the folders inside it",
+            "OK",
+        ] {
+            window.get_by_label(label).click();
+            window.run();
+        }
+        window.get_by_label_contains("3 of 5 files are converted");
+        window.get_by_label("Broken.mus");
+        window.get_by_label("Trap.mus");
+
+        let results = folder.0.join("Converted 2");
+        let names = |folder: &Path| {
+            let files = fs::read_dir(folder).expect("the results");
+            let mut names: Vec<_> = files
+                .map(|file| name(&file.expect("a file").path()))
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            names(&results),
+            ["Song 2.melodia", "Song.melodia", "Études"]
+        );
+        assert_eq!(names(&results.join("Études")), ["One.melodia"]);
+        assert_eq!(names(&folder.0.join("Converted")), [""; 0]);
+        let old = fs::read(folder.0.join("Song.mus")).expect("the old file");
+        assert_eq!(old, b"good");
     }
 }

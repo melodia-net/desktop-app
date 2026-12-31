@@ -2184,6 +2184,7 @@ name = "melodia-desktop"
 version = "0.0.0"
 dependencies = [
  "eframe",
+ "egui_kittest",
  "melodia-app",
  "melodia-finale",
  "melodia-midi",

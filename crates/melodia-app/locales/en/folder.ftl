@@ -1,0 +1,15 @@
+file-convert-folder = Convert Finale Files…
+folder-title = Convert a folder of Finale files
+folder-about = Every Finale file in a folder is converted. The results go into a new folder inside it, and the Finale files stay as they are.
+folder-subfolders = Also the folders inside it
+folder-name = Converted
+folder-work-title = Converting Finale files
+folder-progress = { $done } of { $count } files
+folder-stopping = Stopping after this file…
+folder-report-title = Finale files converted
+folder-good = { $good } of { $count } files are converted. They are in this folder:
+folder-none = There are no Finale files in this folder.
+folder-failed = These files could not be converted:
+folder-incomplete = Please check these scores, because not everything came across:
+folder-crashed = Something in this file went wrong. Please tell us about it.
+dialog-stop = Stop

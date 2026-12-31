@@ -318,6 +318,7 @@ fn sample() -> Document {
     score.page.left_pages = Some(Margins::all(Length::from_mm(12)));
     score.page.first_page_top = Some(Length::from_mm(30));
     score.first_page_number = -1;
+    score.number_style = NumberStyle::Roman;
     score.concert_pitch = true;
     score.join_rests = Some(3);
     score.blank_pages_after = 1;

@@ -13,6 +13,7 @@ mod dialog;
 mod export;
 mod expression;
 mod file;
+mod folder;
 mod format;
 mod icon;
 mod info;
@@ -24,6 +25,7 @@ mod measure;
 mod menu;
 mod metatool;
 mod mixer;
+mod numbers;
 mod on_note;
 mod options;
 mod page;
@@ -66,6 +68,8 @@ use egui::Ui;
 use export::{PictureDialog, Round, WordDialog};
 use file::{Delivery, LaidOut, Pages};
 use fluent_bundle::FluentArgs;
+use folder::FolderDialog;
+pub use folder::FolderJob;
 use format::PageDialog;
 use marking::Marking;
 use measure::Unit;
@@ -76,6 +80,7 @@ use melodia_engrave::Page;
 use melodia_formats::{MelodiaError, MusicXmlError, MusicXmlOptions, read_melodia, read_musicxml};
 use melodia_midi::{Chords, KeyEvent, Keyboards};
 use melodia_model::{Document, LayoutId, LyricLine};
+use numbers::NumbersDialog;
 use options::OptionsDialog;
 use palette::Palettes;
 use parts::PartsDialog;
@@ -219,6 +224,8 @@ pub struct App {
     exported: Vec<Exported>,
     /// Which of those to make again, while the dialog is open.
     again: Option<Vec<bool>>,
+    folder: FolderDialog,
+    numbers: Option<NumbersDialog>,
     round: Option<Round>,
     printers: Option<Box<dyn Printers>>,
     print_dialog: PrintDialog,
@@ -395,6 +402,8 @@ impl App {
             word: WordDialog::default(),
             exported: Vec::new(),
             again: None,
+            folder: FolderDialog::default(),
+            numbers: None,
             round: None,
             printers: setup.printers,
             print_dialog: PrintDialog::default(),
@@ -673,6 +682,8 @@ impl App {
             Action::Save => self.save_score(),
             Action::SaveAs => self.save_score_as(),
             Action::ExportPdf => self.export_whole(Format::Pdf),
+            Action::PageNumbers => self.open_numbers_dialog(),
+            Action::ConvertFolder => self.folder.open(),
             Action::ExportAgain => self.open_again_dialog(),
             Action::ExportMarkdown => self.markdown.is_open = true,
             Action::ExportAllPdfs => self.export_whole(Format::AllPdfs),
@@ -781,6 +792,7 @@ impl App {
         while let Ok(delivery) = self.deliveries.try_recv() {
             match delivery {
                 Delivery::Recovered(found) => self.safety.found(found),
+                Delivery::Folder(news) => self.folder.receive(news),
                 Delivery::NotKept(reason) => self.copy_failed(reason),
                 Delivery::Started { name } => self.opening = Some(name),
                 Delivery::Done { name, path, result } => {
@@ -1052,6 +1064,8 @@ impl App {
         self.show_marking(ctx);
         self.export_dialogs(ctx);
         self.show_parts_dialog(ctx);
+        self.folder_dialog(ctx);
+        self.show_numbers_dialog(ctx);
         self.show_page_dialog(ctx);
         self.show_system_dialog(ctx);
         self.show_print_dialog(ctx);

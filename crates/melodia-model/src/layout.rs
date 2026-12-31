@@ -22,6 +22,9 @@ pub struct Layout {
     pub page: PageFormat,
     /// The number of the first page.
     pub first_page_number: i32,
+    /// How page numbers are written.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub number_style: NumberStyle,
     /// Shows every instrument as it sounds instead of as it is written.
     #[serde(default, skip_serializing_if = "is_default")]
     pub concert_pitch: bool,
@@ -57,6 +60,7 @@ impl Layout {
             name: name.into(),
             page: PageFormat::default(),
             first_page_number: 1,
+            number_style: NumberStyle::default(),
             concert_pitch: false,
             join_rests: None,
             pieces: BTreeMap::new(),
@@ -65,6 +69,57 @@ impl Layout {
             adjustments: Adjustments::default(),
             hidden_marks: BTreeSet::new(),
         }
+    }
+}
+
+/// How page numbers are written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NumberStyle {
+    /// 1, 2, 3.
+    #[default]
+    Arabic,
+    /// i, ii, iii, as in the front matter of a book.
+    Roman,
+    /// I, II, III.
+    LargeRoman,
+}
+
+impl NumberStyle {
+    /// Writes a number. Roman figures only go from 1 to 3999, so others stay
+    /// as they are.
+    #[must_use]
+    pub fn write(self, number: i32) -> String {
+        const FIGURES: [(i32, &str); 13] = [
+            (1000, "m"),
+            (900, "cm"),
+            (500, "d"),
+            (400, "cd"),
+            (100, "c"),
+            (90, "xc"),
+            (50, "l"),
+            (40, "xl"),
+            (10, "x"),
+            (9, "ix"),
+            (5, "v"),
+            (4, "iv"),
+            (1, "i"),
+        ];
+        if self == Self::Arabic || !(1..4000).contains(&number) {
+            return number.to_string();
+        }
+        let mut left = number;
+        let mut written = String::new();
+        for (value, figure) in FIGURES {
+            while left >= value {
+                written.push_str(figure);
+                left -= value;
+            }
+        }
+        if self == Self::LargeRoman {
+            written.make_ascii_uppercase();
+        }
+        written
     }
 }
 
@@ -362,5 +417,21 @@ impl Adjustments {
         self.0
             .iter()
             .map(|(&(element, handle), &offset)| (element, handle, offset))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NumberStyle;
+
+    #[test]
+    fn page_numbers_in_roman_figures() {
+        let written = [1, 4, 9, 14, 40, 1999, 3999].map(|number| NumberStyle::Roman.write(number));
+        let wanted = ["i", "iv", "ix", "xiv", "xl", "mcmxcix", "mmmcmxcix"];
+        assert_eq!(written, wanted);
+        assert_eq!(NumberStyle::LargeRoman.write(12), "XII");
+        assert_eq!(NumberStyle::Arabic.write(12), "12");
+        assert_eq!(NumberStyle::Roman.write(0), "0");
+        assert_eq!(NumberStyle::Roman.write(-3), "-3");
     }
 }

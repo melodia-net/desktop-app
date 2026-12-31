@@ -11,6 +11,7 @@ use melodia_engrave::{Layouter, Page};
 use melodia_model::{Document, LayoutId};
 
 use crate::backup::Found;
+use crate::folder::{self, FolderJob};
 use crate::recipe::Recipe;
 
 /// Something to tell people, in words from the translation files.
@@ -131,6 +132,15 @@ pub trait Files {
     /// Replaces the file at a path from an earlier delivery, and tells the
     /// inbox. The old file must survive if this fails.
     fn save(&self, path: &str, write: Write, inbox: Inbox);
+
+    /// Whether there are folders to get at.
+    fn has_folders(&self) -> bool {
+        false
+    }
+
+    /// Asks for a folder, and does the job on its files. Does nothing if nobody
+    /// chooses. It must not wait.
+    fn convert_folder(&self, _job: FolderJob) {}
 }
 
 /// A file's name without its ending.
@@ -214,6 +224,8 @@ pub(crate) enum Delivery {
     Recovered(Option<Found>),
     /// No copy could be made of unsaved work.
     NotKept(Message),
+    /// How the conversion of a folder goes on.
+    Folder(folder::News),
     Started {
         name: String,
     },
@@ -350,7 +362,7 @@ impl Inbox {
         });
     }
 
-    fn read(&self, name: &str, contents: &[u8]) -> Result<Opened, Message> {
+    pub(crate) fn read(&self, name: &str, contents: &[u8]) -> Result<Opened, Message> {
         let ending = ending(name);
         let reader = self
             .readers

@@ -14,7 +14,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | Milestone 1: Open and look | 34 | 26 | 0 |
 | Milestone 2: Write a piece | 5 | 15 | 23 |
 | Milestone 3: Everyday work | 8 | 3 | 27 |
-| Milestone 4: Book | 4 | 1 | 23 |
+| Milestone 4: Book | 6 | 1 | 21 |
 | Milestone 5: Windows 1.0 | 0 | 5 | 29 |
 | After 1.0 | 0 | 0 | 50 |
 | Later | 0 | 0 | 14 |
@@ -188,7 +188,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | OPT-08 | **Libraries:** save and load articulations, expressions, chords, clefs, staff styles, shapes, page formats, spacing, percussion layouts and options between documents | T2 | L | |
 | OPT-09 | Save a whole look as a style and apply it to an existing document. *Clearer than Finale's library files* | T2 | M | |
 | PAG-14 | Booklet printing in fold order, done by the program. *Finale leaves this to the printer or manual page lists* | T2 | S | working |
-| IO-04 | Convert a whole folder of Finale files | T2 | S | |
+| IO-04 | Convert a whole folder of Finale files | T2 | S | working |
 | IO-10 | Place graphics: PNG, JPEG, PDF, TIFF, EPS and others, on pages or measures, with missing-file check | T2 | M | |
 | IO-17 | **Word export (`.docx`):** whole pages or chosen excerpts, placed as sharp pictures at their true size. The music is a picture in Word, not editable notes | T2 | M | started |
 | IO-18 | Markdown export: a text file with the titles and lyrics, and the music as linked SVG or PNG pictures | T2 | S | working |
@@ -196,7 +196,7 @@ Every feature in the [Finale feature list](../finale-features/feature-list.md) h
 | BOOK-01 | **Several pieces in one document**, each with its own title, composer, instruments, keys, numbering and layout. *Dorico calls these flows* | T2 | XL | |
 | BOOK-02 | Title page, blank pages, text pages between pieces | T2 | M | |
 | BOOK-03 | Mirrored inside and outside margins, binding margin | T2 | S | |
-| BOOK-04 | Page numbers: outside edge, hidden on chosen pages, roman for front matter, any start number | T2 | M | |
+| BOOK-04 | Page numbers: outside edge, hidden on chosen pages, roman for front matter, any start number | T2 | M | working |
 | BOOK-05 | Running heads that show the current piece or chapter automatically | T2 | M | |
 | BOOK-06 | **Table of contents and index of titles or composers, always up to date.** *Finale has none that we found* | T2 | M | |
 | BOOK-07 | One look for the whole book, changed in one place | T2 | M | |

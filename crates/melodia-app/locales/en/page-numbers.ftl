@@ -1,0 +1,13 @@
+document-page-numbers = Page Numbers…
+numbers-title = Page numbers
+numbers-first = Number of the first page
+numbers-style = Figures
+numbers-place = Place
+numbers-none = No page numbers
+numbers-outside-top = Top, at the outside edge
+numbers-outside-bottom = Bottom, at the outside edge
+numbers-centre-top = Top, in the middle
+numbers-centre-bottom = Bottom, in the middle
+numbers-kept = As they are
+numbers-without = Pages at the start without one
+numbers-hint = Pages with an even number are left pages.

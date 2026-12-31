@@ -1,0 +1,13 @@
+document-page-numbers = Numéros de page…
+numbers-title = Numéros de page
+numbers-first = Numéro de la première page
+numbers-style = Chiffres
+numbers-place = Emplacement
+numbers-none = Pas de numéros de page
+numbers-outside-top = En haut, du côté extérieur
+numbers-outside-bottom = En bas, du côté extérieur
+numbers-centre-top = En haut, au milieu
+numbers-centre-bottom = En bas, au milieu
+numbers-kept = Tels quels
+numbers-without = Pages sans numéro au début
+numbers-hint = Les pages à numéro pair sont des pages de gauche.

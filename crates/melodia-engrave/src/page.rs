@@ -436,7 +436,7 @@ fn fill_in(document: &Document, layout: &Layout, insert: Insert, page: (i32, usi
         Insert::Arranger => text(|info| &info.arranger),
         Insert::Lyricist => text(|info| &info.lyricist),
         Insert::Copyright => text(|info| &info.copyright),
-        Insert::PageNumber => page.0.to_string(),
+        Insert::PageNumber => layout.number_style.write(page.0),
         Insert::PageCount => page.1.to_string(),
         Insert::LayoutName => layout.name.to_plain(),
     }

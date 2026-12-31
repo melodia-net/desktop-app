@@ -1,0 +1,15 @@
+file-convert-folder = Convertir des fichiers Finale…
+folder-title = Convertir un dossier de fichiers Finale
+folder-about = Tous les fichiers Finale d’un dossier sont convertis. Les résultats vont dans un nouveau dossier à l’intérieur, et les fichiers Finale restent tels quels.
+folder-subfolders = Aussi les dossiers qu’il contient
+folder-name = Convertis
+folder-work-title = Conversion des fichiers Finale
+folder-progress = { $done } fichiers sur { $count }
+folder-stopping = Arrêt après ce fichier…
+folder-report-title = Fichiers Finale convertis
+folder-good = { $good } fichiers sur { $count } sont convertis. Ils sont dans ce dossier :
+folder-none = Il n’y a pas de fichiers Finale dans ce dossier.
+folder-failed = Ces fichiers n’ont pas pu être convertis :
+folder-incomplete = Vérifiez ces partitions, car tout n’a pas été repris :
+folder-crashed = Un problème est survenu avec ce fichier. Merci de nous le signaler.
+dialog-stop = Arrêter
