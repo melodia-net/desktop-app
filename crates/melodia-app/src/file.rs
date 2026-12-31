@@ -6,6 +6,7 @@ use std::sync::{
     mpsc::{Receiver, Sender, channel},
 };
 
+use melodia_engrave::Page;
 use melodia_model::Document;
 
 /// Something to tell people, in words from the translation files.
@@ -96,6 +97,16 @@ pub(crate) fn ending(name: &str) -> String {
         .map_or(String::new(), |(_, ending)| ending.to_lowercase())
 }
 
+/// A score that is ready to show. Laying out a long one takes a while, so this
+/// happens where the file is read. On the desktop that is another thread, so the
+/// window goes on meanwhile.
+pub(crate) struct LaidOut {
+    pub(crate) opened: Opened,
+    pub(crate) pages: Vec<Page>,
+    /// The score as one long system.
+    pub(crate) strips: Vec<Page>,
+}
+
 /// What an [`Inbox`] sends to the app.
 pub(crate) enum Delivery {
     Started {
@@ -104,7 +115,7 @@ pub(crate) enum Delivery {
     Done {
         name: String,
         path: Option<String>,
-        result: Result<Box<Opened>, Message>,
+        result: Result<Box<LaidOut>, Message>,
     },
     Saved {
         /// The [`Inbox::score`] that was saved.
@@ -165,7 +176,13 @@ impl Inbox {
         self.send(Delivery::Done {
             name: name.to_owned(),
             path,
-            result: result.map(Box::new),
+            result: result.map(|opened| {
+                Box::new(LaidOut {
+                    pages: melodia_engrave::layout(&opened.document),
+                    strips: melodia_engrave::strips(&opened.document),
+                    opened,
+                })
+            }),
         });
     }
 

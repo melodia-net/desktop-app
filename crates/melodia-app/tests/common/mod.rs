@@ -79,3 +79,66 @@ pub fn open(builder: HarnessBuilder<Option<App>>, setup: Setup) -> Harness<'stat
     window.run();
     window
 }
+
+/// A made-up quartet as `MusicXML`, with eight notes in each measure.
+#[allow(
+    dead_code,
+    reason = "each test file is a program, and not all of them open it"
+)]
+pub fn quartet(measures: usize) -> String {
+    use std::fmt::Write as _;
+    let parts = [
+        ("Violin 1", 'G', 2, 5),
+        ("Violin 2", 'G', 2, 4),
+        ("Viola", 'C', 3, 4),
+        ("Cello", 'F', 4, 3),
+    ];
+    let mut score = String::from(
+        "<score-partwise version='4.0'><work><work-title>Quartet</work-title></work>\
+         <identification><creator type='composer'>Nobody</creator>\
+         <rights>In the public domain</rights></identification><part-list>",
+    );
+    for (index, (name, ..)) in parts.iter().enumerate() {
+        write!(
+            score,
+            "<score-part id='P{index}'><part-name>{name}</part-name></score-part>"
+        )
+        .expect("text can grow");
+    }
+    score.push_str("</part-list>");
+    for (index, (_, clef, line, octave)) in parts.iter().enumerate() {
+        write!(score, "<part id='P{index}'>").expect("text can grow");
+        for measure in 0..measures {
+            write!(score, "<measure number='{}'>", measure + 1).expect("text can grow");
+            if measure == 0 {
+                write!(
+                    score,
+                    "<attributes><divisions>2</divisions><key><fifths>-2</fifths></key>\
+                     <time><beats>4</beats><beat-type>4</beat-type></time>\
+                     <clef><sign>{clef}</sign><line>{line}</line></clef></attributes>"
+                )
+                .expect("text can grow");
+            }
+            for note in 0..8 {
+                let step = char::from(b"CDEFGABC"[(measure * 3 + note * (index + 1)) % 7]);
+                let beam = if note % 4 == 0 {
+                    "begin"
+                } else if note % 4 == 3 {
+                    "end"
+                } else {
+                    "continue"
+                };
+                write!(
+                    score,
+                    "<note><pitch><step>{step}</step><octave>{octave}</octave></pitch>\
+                     <duration>1</duration><type>eighth</type><beam number='1'>{beam}</beam></note>"
+                )
+                .expect("text can grow");
+            }
+            score.push_str("</measure>");
+        }
+        score.push_str("</part>");
+    }
+    score.push_str("</score-partwise>");
+    score
+}
